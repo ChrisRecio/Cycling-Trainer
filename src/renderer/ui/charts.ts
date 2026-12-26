@@ -11,6 +11,9 @@ export function gradeColor(g: number): string {
   return '#cf4631';
 }
 
+/** Grows markers and lines with the text size, which follows the screen while riding. */
+const unit = () => parseFloat(getComputedStyle(document.documentElement).fontSize) / 16;
+
 /** A canvas that matches its size on screen; returns a context in CSS pixels. */
 export function prepare(canvas: HTMLCanvasElement): { g: CanvasRenderingContext2D; w: number; h: number } {
   const w = canvas.clientWidth || 300;
@@ -79,7 +82,7 @@ export function drawMap(canvas: HTMLCanvasElement, course: Course, line: string,
   const k = Math.min((w - 2 * pad) / Math.max(1, x1 - x0), (h - 2 * pad) / Math.max(1, y1 - y0));
   const at = (x: number, y: number) => ({ x: w / 2 + (x - (x0 + x1) / 2) * k, y: h / 2 - (y - (y0 + y1) / 2) * k });
   g.strokeStyle = line;
-  g.lineWidth = width;
+  g.lineWidth = width * unit();
   g.lineJoin = 'round';
   g.beginPath();
   for (let i = 0; i < course.n; i += 2) {
@@ -92,7 +95,7 @@ export function drawMap(canvas: HTMLCanvasElement, course: Course, line: string,
 
 export function dot(g: CanvasRenderingContext2D, p: { x: number; y: number }, r: number, color: string, ring = '#10201d'): void {
   g.beginPath();
-  g.arc(p.x, p.y, r, 0, Math.PI * 2);
+  g.arc(p.x, p.y, r * unit(), 0, Math.PI * 2);
   g.fillStyle = color;
   g.fill();
   g.lineWidth = 1.5;

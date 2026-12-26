@@ -21,6 +21,15 @@ describe.each(['ironman-lake-placid', 'ironman-mont-tremblant'])('land around %s
     }
   });
 
+  it('never covers the drawn road on bends', () => {
+    for (let d = 0; d < course.lapLength; d += 29) {
+      for (const o of [-3.9, 0, 3.9]) {
+        const p = course.lane(d, o);
+        expect(ground.sample(p.x, p.y).height, `at ${d} m`).toBeLessThan(p.z);
+      }
+    }
+  });
+
   it('has no cliffs', () => {
     for (let d = 0; d < course.lapLength; d += 2111) {
       let prev: number | null = null;

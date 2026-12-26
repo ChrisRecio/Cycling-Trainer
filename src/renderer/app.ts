@@ -14,6 +14,7 @@ declare global { interface Window { api: Api } }
 type Tab = 'ride' | 'devices' | 'history' | 'settings';
 const TABS: [Tab, string][] = [['ride', 'Ride'], ['devices', 'Trainer and sensors'], ['history', 'Past rides'], ['settings', 'Settings']];
 const LINK_TEXT: Record<Link, string> = { none: 'Not set up', searching: 'Searching…', live: 'Connected', lost: 'No signal' };
+const linkText = (kind: SavedDevice['kind']) => (kind === 'heartRate' && devices.link[kind] === 'lost' ? 'No heartbeat' : LINK_TEXT[devices.link[kind]]);
 
 let settings: Settings;
 let courses: Course[] = [];
@@ -63,7 +64,7 @@ function go(next: Tab): void {
 }
 
 function linkChip(kind: SavedDevice['kind'], name: string): HTMLElement {
-  return h('button', { class: `chip ${devices.link[kind]}`, onClick: () => go('devices') }, `${name}: ${LINK_TEXT[devices.link[kind]]}`);
+  return h('button', { class: `chip ${devices.link[kind]}`, onClick: () => go('devices') }, `${name}: ${linkText(kind)}`);
 }
 
 /** Draw once the element is on the page and has a size. */
@@ -280,7 +281,7 @@ function devicesTab(): HTMLElement {
     return h('section', { class: 'panel' },
       h('h2', {}, title),
       h('p', { class: `status ${devices.link[kind]}` }, saved
-        ? `${saved.name} over ${saved.via === 'ant' ? 'ANT+' : 'Bluetooth'}. ${LINK_TEXT[devices.link[kind]]}.` : 'Nothing chosen yet.'),
+        ? `${saved.name} over ${saved.via === 'ant' ? 'ANT+' : 'Bluetooth'}. ${linkText(kind)}.` : 'Nothing chosen yet.'),
       saved ? h('div', { class: 'row' },
         saved.via === 'ble' && devices.link[kind] !== 'live' ? h('button', { class: 'primary', onClick: () => void pairBle(kind) }, 'Connect') : null,
         h('button', { onClick: () => { devices.forget(kind); void useDevice(kind, null); } }, 'Forget')) : null,

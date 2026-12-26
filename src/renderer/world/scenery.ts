@@ -173,6 +173,7 @@ export class Scenery {
 
 const HALF = 3.9;
 export const ROAD_CHUNK = 20; // samples per piece of road
+const SUB = 4; // drawn slices per sample
 
 function roadTexture(): THREE.Texture {
   const c = document.createElement('canvas');
@@ -247,22 +248,26 @@ export class Road {
     const top: number[] = [];
     const side: number[] = [];
     const posts: THREE.Matrix4[] = [];
-    for (let i = from; i <= to; i++) {
-      const [nx, ny, stretch] = this.normal(i);
+    const rows = (to - from) * SUB;
+    for (let r = 0; r <= rows; r++) {
+      const i = from + Math.min(to - from - 1, Math.floor(r / SUB));
+      const d = Math.min((from + r / SUB) * course.step, course.lapLength - 0.001);
+      // The same rounded line the riders follow, so bends are curves and they stay on the road.
+      const edge = (o: number) => course.lane(d, o);
       for (const p of profile) {
-        const o = p.o * (Math.abs(p.o) <= HALF ? stretch : 1);
-        pos.push(course.x[i] - wx + nx * o, course.z[i] + p.dz, -(course.y[i] - wy + ny * o));
-        uv.push((p.o + HALF) / (2 * HALF), (i * course.step) / 12);
+        const e = edge(p.o);
+        pos.push(e.x - wx, e.z + p.dz, -(e.y - wy));
+        uv.push((p.o + HALF) / (2 * HALF), d / 12);
       }
-      if (i < to && !(this.repeated[i] && this.repeated[i + 1])) {
-        const a = (i - from) * 6;
-        for (let k = 0; k < 5; k++) {
-          (k === 2 ? top : side).push(a + k, a + k + 1, a + k + 6, a + k + 1, a + k + 7, a + k + 6);
-        }
-        if (i % 3 === 0) {
-          for (const o of [-HALF - 1.4, HALF + 1.4]) {
-            posts.push(new THREE.Matrix4().makeTranslation(course.x[i] - wx + nx * o, course.z[i] + 0.25, -(course.y[i] - wy + ny * o)));
-          }
+      if (r === rows || (this.repeated[i] && this.repeated[i + 1])) continue;
+      const a = r * 6;
+      for (let k = 0; k < 5; k++) {
+        (k === 2 ? top : side).push(a + k, a + k + 1, a + k + 6, a + k + 1, a + k + 7, a + k + 6);
+      }
+      if (r % (3 * SUB) === 0) {
+        for (const o of [-HALF - 1.4, HALF + 1.4]) {
+          const e = edge(o);
+          posts.push(new THREE.Matrix4().makeTranslation(e.x - wx, e.z + 0.25, -(e.y - wy)));
         }
       }
     }
@@ -292,20 +297,6 @@ export class Road {
       if (o instanceof THREE.InstancedMesh) o.dispose();
       else if (o instanceof THREE.Mesh) o.geometry.dispose();
     });
-  }
-
-  /** Unit vector to the right of the road, plus how much to widen it on a corner. */
-  private normal(i: number): [number, number, number] {
-    const { x, y, n } = this.course;
-    const a = Math.max(0, i - 1);
-    const b = Math.min(n - 1, i + 1);
-    const h1 = Math.atan2(y[i] - y[a], x[i] - x[a]);
-    const h2 = Math.atan2(y[b] - y[i], x[b] - x[i]);
-    if (i === a) return [Math.sin(h2), -Math.cos(h2), 1];
-    const turn = Math.atan2(Math.sin(h2 - h1), Math.cos(h2 - h1));
-    if (i === b || Math.abs(turn) > 2) return [Math.sin(h1), -Math.cos(h1), 1];
-    const h = h1 + turn / 2;
-    return [Math.sin(h), -Math.cos(h), Math.min(1.5, 1 / Math.cos(turn / 2))];
   }
 }
 

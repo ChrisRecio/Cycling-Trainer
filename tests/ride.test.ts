@@ -98,6 +98,13 @@ describe('ride session', () => {
     expect(near / 60).toBeGreaterThan(6);
   });
 
+  it('does not stack simulated riders on the start line', () => {
+    for (const c of [new Course(bundled('ironman-lake-placid')), straight(20000, () => 100)]) {
+      const at = session(c, { bots: 14 }).bots.bots.map((b) => b.d).sort((a, b) => a - b);
+      at.slice(1).forEach((d, i) => expect(d - at[i]).toBeGreaterThan(0));
+    }
+  });
+
   it('rides both laps of Lake Placid to the finish', () => {
     const c = new Course(bundled('ironman-lake-placid'));
     const s = session(c, { laps: 2 });
