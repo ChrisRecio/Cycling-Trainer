@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { loadPack } from './assets';
 import type { Ground } from './ground';
 import { hash, noise, smoothstep } from './noise';
-import { SUN, SUN_COLOR } from './sky';
+import { glsl, light } from './sky';
 
 /** Trees: full models near the road, lighter models behind them, and pictures of themselves far away. */
 
@@ -53,10 +53,10 @@ export async function loadForest(texture: (name: string, color: boolean) => Prom
 }
 
 /** Light shining through leaves, seen when looking towards the sun. */
-const GLOW = `
-  vec3 sunView = normalize((viewMatrix * vec4(${SUN.toArray().map((v) => v.toFixed(4)).join(', ')}, 0.0)).xyz);
+const glow = (share: number) => `
+  vec3 sunView = normalize((viewMatrix * vec4(${glsl(light.sun)}, 0.0)).xyz);
   float through = pow(max(0.0, dot(-normalize(vViewPosition), sunView)), 3.0) * 0.9 + 0.12;
-  outgoingLight += diffuseColor.rgb * vec3(${SUN_COLOR.toArray().map((v) => v.toFixed(3)).join(', ')}) * vec3(1.25, 1.35, 0.45) * through * leafLight * leafLight * GLOW_SHARE;`;
+  outgoingLight += diffuseColor.rgb * ${glsl(light.sunColor)} * ${(light.sunPower / 4.6).toFixed(3)} * vec3(1.25, 1.35, 0.45) * through * leafLight * leafLight * ${share.toFixed(2)};`;
 
 const FADE_VERTEX = `
   vec3 stand = (modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
@@ -155,7 +155,7 @@ export class Forest {
         .replace('#include <normal_fragment_begin>', 'vec3 normal = normalize(vNormal); vec3 nonPerturbedNormal = normal; float faceDirection = 1.0;')
         .replace('#include <aomap_fragment>', `reflectedLight.indirectDiffuse *= vShade; reflectedLight.indirectSpecular *= 0.35 * vShade;
           reflectedLight.directDiffuse *= 0.45 + 0.55 * vShade; reflectedLight.directSpecular *= 0.45;`)
-        .replace('#include <opaque_fragment>', `${GLOW.replace('GLOW_SHARE', '0.85')}\n#include <opaque_fragment>`);
+        .replace('#include <opaque_fragment>', `${glow(0.85)}\n#include <opaque_fragment>`);
     };
     m.customProgramCacheKey = () => `leaf${from}`;
     return m;
@@ -260,7 +260,7 @@ export class Forest {
           vec3 normal = normalize((viewMatrix * vec4(world, 0.0)).xyz); vec3 nonPerturbedNormal = normal; float faceDirection = 1.0;`)
         .replace('#include <aomap_fragment>', `reflectedLight.indirectDiffuse *= 0.25 + 0.75 * leafLight; reflectedLight.indirectSpecular *= 0.2 * leafLight;
           reflectedLight.directDiffuse *= 0.35 + 0.65 * leafLight; reflectedLight.directSpecular *= 0.3;`)
-        .replace('#include <opaque_fragment>', `${GLOW.replace('GLOW_SHARE', '0.4')}\n#include <opaque_fragment>`);
+        .replace('#include <opaque_fragment>', `${glow(0.4)}\n#include <opaque_fragment>`);
     };
     m.customProgramCacheKey = () => 'picture';
     return m;
