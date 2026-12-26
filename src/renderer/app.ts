@@ -1,9 +1,9 @@
 import type { Api, RideWithEfforts, SavedDevice, Settings } from '../shared/api';
 import { Course, type CourseFile } from '../shared/course';
 import { stepSpeed } from '../shared/physics';
-import { bestEfforts, caloriesFor, Ghost, rideTotals, type Ride } from '../shared/rides';
+import { caloriesFor, Ghost, leaderboards, placeOf, rideTotals, type BoardEntry, type Ride } from '../shared/rides';
 import { RideSession } from '../shared/session';
-import { findSegments } from '../shared/segments';
+import { findSegments, type Segment } from '../shared/segments';
 import { Devices, type Link } from './devices';
 import { dot, drawMap, drawProfile, drawTrace } from './ui/charts';
 import { fmt, h, setUnits } from './ui/dom';
@@ -90,6 +90,26 @@ function confirmDelete(text: string, label: string, act: () => Promise<void>): v
   d.showModal();
 }
 
+/** All your efforts on one segment, fastest first. */
+function showBoard(segment: Segment, board: BoardEntry[], current = ''): void {
+  const d = h('dialog', { class: 'board' },
+    h('h2', {}, segment.name),
+    h('p', { class: 'small' }, `${segment.kind === 'climb' ? 'Climb' : 'Sprint'}, ${fmt.distU(segment.end - segment.start)} at ${fmt.pct(segment.avgGrade)}`),
+    board.length ? h('div', { class: 'board-rows' }, h('table', {},
+      h('thead', {}, h('tr', {}, ...['', 'Time', 'Behind', 'Avg watts', 'Avg bpm', 'Lap', 'Date', ''].map((t) => h('th', {}, t)))),
+      h('tbody', {}, ...board.map((e) => h('tr', { class: e.rideId === current ? 'current' : undefined },
+        h('td', {}, fmt.place(placeOf(e.seconds, board.map((x) => x.seconds)))), h('td', {}, h('b', {}, fmt.time(e.seconds))),
+        h('td', {}, e === board[0] ? '' : fmt.gap(e.seconds - board[0].seconds)),
+        h('td', {}, e.avgPower ? String(e.avgPower) : '--'), h('td', {}, e.avgHr ? String(e.avgHr) : '--'),
+        h('td', {}, String(e.lap + 1)), h('td', {}, fmt.date(e.startedAt)),
+        h('td', {}, e.rideId === current ? 'This ride' : summaryOpen ? '' : h('button', { onClick: () => { d.close(); void openPastRide(e.rideId, 'ride'); } }, 'Open ride')))))))
+      : h('p', {}, 'No times yet. Ride the whole segment from its start to get on the board.'),
+    h('button', { class: 'primary', onClick: () => d.close() }, 'Close'));
+  d.addEventListener('close', () => d.remove());
+  document.body.append(d);
+  d.showModal();
+}
+
 /* ---------- ride tab ---------- */
 
 const estimates = new Map<string, number>();
@@ -112,7 +132,7 @@ function estimateLap(c: Course): number {
 function rideTab(): HTMLElement {
   const c = course();
   const segments = findSegments(c);
-  const best = bestEfforts(rides, c.file.id);
+  const boards = leaderboards(rides, c.file.id);
   const finish = c.lapLength * choice.laps;
   const map = h('canvas', { class: 'course-map' });
   const profile = h('canvas', { class: 'course-profile', title: 'Click to choose where to start' });
@@ -169,10 +189,11 @@ function rideTab(): HTMLElement {
         }, 'Remove') : null),
       h('div', { class: 'course-figure' }, map,
         h('div', { class: 'segments' }, h('h3', {}, 'Climbs and sprints'),
-          h('ul', {}, ...(segments.length ? segments.map((s) => h('li', { class: s.kind },
+          h('ul', {}, ...(segments.length ? segments.map((s) => h('li', { class: s.kind }, h('button', { title: 'Show your leaderboard', onClick: () => showBoard(s, boards.get(s.id) ?? []) },
             h('strong', {}, s.name),
             h('span', {}, `${fmt.dist(s.start)} ${fmt.distUnit()}: ${fmt.distU(s.end - s.start)} at ${fmt.pct(s.avgGrade)}`),
-            h('b', {}, best.has(s.id) ? fmt.time(best.get(s.id)!) : 'No time yet'))) : [h('li', {}, 'This route is too short or flat for segments.')])))),
+            h('b', {}, boards.has(s.id) ? fmt.time(boards.get(s.id)![0].seconds) : 'No time yet'),
+            boards.has(s.id) ? h('em', {}, boards.get(s.id)!.length === 1 ? '1 effort' : `best of ${boards.get(s.id)!.length}`) : null))) : [h('li', {}, 'This route is too short or flat for segments.')])))),
       profile,
       h('div', { class: 'options' },
         c.maxLaps > 1 ? h('label', {}, 'Laps',
@@ -245,7 +266,8 @@ async function openRide(c: Course, assets: WorldAssets, demo: boolean): Promise<
     },
   });
   riding = new RideScreen({
-    session, course: c, assets, settings, devices, demo, best: bestEfforts(rides, c.file.id),
+    session, course: c, assets, settings, devices, demo, 
+    times: new Map([...leaderboards(rides, c.file.id)].map(([id, board]) => [id, board.map((e) => e.seconds)])),
     onDone: (ride) => void finishRide(ride),
   });
   (window as unknown as { __ride: unknown }).__ride = riding;
@@ -264,9 +286,9 @@ async function finishRide(ride: Ride): Promise<void> {
   showSummary(ride, saved, note || 'Saved.', 'ride');
 }
 
-async function openPastRide(id: string): Promise<void> {
+async function openPastRide(id: string, back: Tab = 'history'): Promise<void> {
   const ride = await window.api.ride(id);
-  if (ride) showSummary(ride, true, '', 'history');
+  if (ride) showSummary(ride, true, '', back);
   else notice('This ride could not be found.');
 }
 
@@ -282,7 +304,8 @@ function showSummary(ride: Ride, saved: boolean, note: string, back: Tab): void 
 function summary(ride: Ride, saved: boolean, note: string, close: () => void): HTMLElement {
   const c = courses.find((x) => x.file.id === ride.courseId); // an imported course may since have been deleted
   const segments = c ? findSegments(c) : [];
-  const before = bestEfforts(rides.filter((r) => r.startedAt < ride.startedAt), ride.courseId);
+  const before = leaderboards(rides.filter((r) => r.startedAt < ride.startedAt), ride.courseId);
+  const boards = leaderboards(rides, ride.courseId);
   const { samples: s } = ride;
   const totals = rideTotals(s);
   const kj = Math.round(totals.kilojoules);
@@ -315,13 +338,18 @@ function summary(ride: Ride, saved: boolean, note: string, close: () => void): H
       stat(totals.avgCadence ? String(totals.avgCadence) : '--', 'avg rpm')),
     figures,
     ride.efforts.length ? h('table', {},
-      h('thead', {}, h('tr', {}, ...['Segment', 'Lap', 'Time', 'Against your best'].map((t) => h('th', {}, t)))),
+      h('thead', {}, h('tr', {}, ...['Segment', 'Lap', 'Time', 'Against your best', 'Leaderboard'].map((t) => h('th', {}, t)))),
       h('tbody', {}, ...ride.efforts.map((e) => {
-        const b = before.get(e.segmentId);
+        const b = before.get(e.segmentId)?.[0].seconds;
+        const segment = segments.find((x) => x.id === e.segmentId);
+        const board = boards.get(e.segmentId) ?? [];
+        const place = placeOf(e.seconds, board.map((x) => x.seconds));
         return h('tr', {},
-          h('td', {}, segments.find((x) => x.id === e.segmentId)?.name ?? 'Segment'), h('td', {}, String(e.lap + 1)),
+          h('td', {}, segment?.name ?? 'Segment'), h('td', {}, String(e.lap + 1)),
           h('td', {}, fmt.time(e.seconds)),
-          h('td', { class: b === undefined || e.seconds < b ? 'gold' : '' }, b === undefined ? 'First time' : fmt.gap(e.seconds - b)));
+          h('td', { class: b === undefined || e.seconds < b ? 'gold' : '' }, b === undefined ? 'First time' : fmt.gap(e.seconds - b)),
+          h('td', {}, segment && board.length && !ride.demo
+            ? h('button', { onClick: () => showBoard(segment, board, ride.id) }, `${fmt.place(place)} of ${board.length}`) : '--'));
       }))) : null,
     ride.demo ? h('p', {}, 'This was a try-out without a trainer, so it does not count towards your best times.') : null,
     note || saved ? h('p', {}, [note, saved ? 'To add it to Garmin Connect, open connect.garmin.com, choose Import Data and drop in the FIT file.' : ''].filter(Boolean).join(' ')) : null,

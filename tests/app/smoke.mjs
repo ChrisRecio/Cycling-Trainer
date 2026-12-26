@@ -84,6 +84,7 @@ try {
       await shot(page, name);
     }
   }
+  const segmentId = await page.evaluate(() => window.__ride.o.session.timer.segments[0].id);
   const ridden = await page.evaluate(() => window.__ride.o.session.kilojoules);
   await page.keyboard.press('Escape');
   await page.evaluate(() => { window.__ride.frame(); }); // one turn of the real frame loop
@@ -107,6 +108,25 @@ try {
   await page.getByRole('button', { name: 'Done' }).click();
   await page.getByRole('button', { name: 'Show FIT file' }).waitFor();
   await shot(page, 'history');
+
+  // Three rides over the first segment, as if they had been done with a trainer.
+  const rideDir = path.join(dir, 'data', 'rides');
+  const saved = JSON.parse(fs.readFileSync(path.join(rideDir, fs.readdirSync(rideDir)[0]), 'utf8'));
+  [101, 95, 99].forEach((seconds, i) => fs.writeFileSync(path.join(rideDir, `ride-${i}.json`), JSON.stringify({
+    ...saved, id: `ride-${i}`, demo: false, startedAt: `2026-01-0${i + 1}T12:00:00.000Z`,
+    efforts: [{ segmentId, lap: 0, seconds, at: 10 }],
+  })));
+  await page.reload();
+  await page.getByRole('button', { name: /Mont-Tremblant/ }).click();
+  await page.getByText('best of 3').click();
+  const board = page.locator('dialog.board');
+  assert.deepEqual(await board.locator('tbody b').allTextContents(), ['1:35', '1:39', '1:41']);
+  await shot(page, 'leaderboard');
+  await board.getByRole('button', { name: 'Open ride' }).nth(1).click();
+  await page.getByRole('button', { name: '2nd of 3' }).click();
+  await board.getByText('This ride').waitFor();
+  await shot(page, 'leaderboard-summary');
+  await board.getByRole('button', { name: 'Close' }).click();
   assert.deepEqual(errors, []);
   console.log(`App check passed: ${Math.round(state.distance)} m ridden, ${fits[0]} saved.`);
 } catch (e) {

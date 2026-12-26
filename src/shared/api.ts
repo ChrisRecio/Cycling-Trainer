@@ -1,6 +1,6 @@
 import type { CourseFile } from './course';
 import type { TrainerData } from './fec';
-import type { Ride, RideHeader, RideSamples, RideSummary } from './rides';
+import type { EffortStats, Ride, RideHeader, RideSamples, RideSummary } from './rides';
 import type { SegmentEffort } from './segments';
 
 export interface SavedDevice { kind: 'trainer' | 'heartRate'; via: 'ant' | 'ble'; id: string; name: string }
@@ -28,7 +28,7 @@ export type AntEvent =
   | { type: 'signal'; kind: SavedDevice['kind']; live: boolean }
   | { type: 'status'; state: 'off' | 'scanning' | 'connected' | 'error'; message?: string };
 
-export type RideWithEfforts = RideSummary & { efforts: SegmentEffort[]; kilojoules: number };
+export type RideWithEfforts = RideSummary & { efforts: EffortStats[]; kilojoules: number };
 
 /** Everything the screens may ask of the desktop side. */
 export interface Api {

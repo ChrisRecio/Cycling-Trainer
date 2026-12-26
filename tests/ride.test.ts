@@ -7,7 +7,7 @@ import { Store } from '../src/main/store';
 import { Course } from '../src/shared/course';
 import { encodeFit } from '../src/shared/fit';
 import { CDA, CRR, steadySpeed } from '../src/shared/physics';
-import { bestEfforts, caloriesFor, Ghost, rideTotals, type RideHeader } from '../src/shared/rides';
+import { caloriesFor, effortStats, Ghost, leaderboards, placeOf, rideTotals, type RideHeader } from '../src/shared/rides';
 import { RideSession } from '../src/shared/session';
 import { bundled, straight } from './helpers';
 
@@ -77,8 +77,18 @@ describe('ride session', () => {
     const a = slow.timer.efforts.find((e) => e.segmentId.startsWith('climb'))!;
     const b = fast.timer.efforts.find((e) => e.segmentId.startsWith('climb'))!;
     expect(b.seconds).toBeLessThan(a.seconds);
-    const best = bestEfforts([slow.toRide(), fast.toRide(), { ...fast.toRide(), demo: true, efforts: [{ ...b, seconds: 1 }] }], 'test');
-    expect(best.get(a.segmentId)).toBe(b.seconds);
+    const rides = [
+      { ...slow.toRide(), id: 'slow' }, { ...fast.toRide(), id: 'fast' },
+      { ...fast.toRide(), id: 'demo', demo: true, efforts: [{ ...b, seconds: 1 }] },
+      { ...fast.toRide(), id: 'elsewhere', courseId: 'other' },
+    ].map((r) => ({ ...r, efforts: effortStats(r) }));
+    const board = leaderboards(rides, 'test').get(a.segmentId)!;
+    expect(board.map((e) => e.rideId)).toEqual(['fast', 'slow']);
+    expect(board[0].seconds).toBe(b.seconds);
+    expect(board[1]).toMatchObject({ avgPower: 180, avgHr: 140 });
+    expect(placeOf(a.seconds, [b.seconds])).toBe(2);
+    // Rides saved before efforts kept their start time still rank, without averages.
+    expect(effortStats({ ...rides[0], efforts: [{ segmentId: 'x', lap: 0, seconds: 9 }] })).toEqual([{ segmentId: 'x', lap: 0, seconds: 9 }]);
   });
 
   it('does not time a segment joined halfway', () => {

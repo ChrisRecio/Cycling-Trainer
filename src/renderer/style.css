@@ -54,10 +54,16 @@ main.ride { padding: 0; }
 .course-map { width: 100%; height: 100%; min-height: 240px; background: #1f4a3d; border-radius: 8px; }
 .segments { display: flex; flex-direction: column; gap: .5rem; min-height: 0; position: relative; }
 .segments ul { list-style: none; overflow: auto; flex: 1 1 0; }
-.segments li { display: grid; grid-template-columns: 1fr auto; gap: 0 .8rem; padding: .5rem .7rem; border-left: 4px solid var(--warm); margin-bottom: .4rem; background: var(--panel); }
+.segments li { border-left: 4px solid var(--warm); margin-bottom: .4rem; background: var(--panel); }
 .segments li.sprint { border-color: var(--gold); }
-.segments li span { color: var(--soft); font-size: .86rem; grid-row: 2; }
-.segments li b { grid-row: 1 / 3; grid-column: 2; align-self: center; font-weight: 500; }
+.segments li button { width: 100%; display: grid; grid-template-columns: 1fr auto; gap: 0 .8rem; padding: .5rem .7rem; text-align: left; background: none; border-color: transparent; border-radius: 0 6px 6px 0; }
+.segments li span, .segments li em { color: var(--soft); font-size: .86rem; font-style: normal; }
+.segments li b { grid-row: 1; grid-column: 2; font-weight: 500; text-align: right; }
+.segments li em { text-align: right; }
+dialog.board { max-width: min(860px, 92vw); width: max-content; }
+.board .board-rows { max-height: 60vh; overflow: auto; margin-bottom: 1.1rem; }
+.board td, .board th { white-space: nowrap; padding-right: 1.5rem; }
+.board .current { color: var(--gold); }
 .course-profile { width: 100%; height: 110px; background: var(--panel); border-radius: 8px; cursor: pointer; flex: none; }
 .options { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 1.2rem; align-items: end; }
 .go { display: flex; align-items: center; gap: .9rem; }
@@ -108,7 +114,9 @@ section.ride { position: fixed; inset: 0; overflow: hidden; }
 .segment-card.sprint { border-color: var(--gold); }
 .segment-card b { font-size: 1.4rem; grid-column: 2; grid-row: 1; text-align: right; }
 .segment-card span { color: var(--soft); }
-.segment-card span:last-child { text-align: right; }
+.segment-card span:nth-of-type(2) { text-align: right; }
+.top-times { list-style: none; grid-column: 1 / -1; display: flex; gap: 1.4rem; margin-top: .25rem; color: var(--soft); }
+.segment-card .top-times b { font-size: 1.05rem; color: var(--text); }
 .hud-right { right: 1.125rem; top: 1.125rem; width: 17.5rem; padding: .8rem; display: grid; gap: .6rem; }
 .mini-map { width: 100%; height: 10.625rem; }
 .nearby { list-style: none; }

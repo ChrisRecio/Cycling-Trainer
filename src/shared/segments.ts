@@ -86,7 +86,13 @@ function make(course: Course, kind: Segment['kind'], start: number, end: number,
   };
 }
 
-export interface SegmentEffort { segmentId: string; lap: number; seconds: number }
+export interface SegmentEffort {
+  segmentId: string;
+  lap: number;
+  seconds: number;
+  /** Ride time at the start of the segment. Missing in rides saved before version 0.3. */
+  at?: number;
+}
 
 /** Times the rider through segments. A segment joined partway is not timed. */
 export class SegmentTimer {
@@ -106,7 +112,7 @@ export class SegmentTimer {
       if (d1 >= end) {
         done = {
           segmentId: this.active.segment.id, lap: this.active.lap,
-          seconds: crossing(end) - this.active.startedAt,
+          seconds: crossing(end) - this.active.startedAt, at: this.active.startedAt,
         };
         this.efforts.push(done);
         this.active = null;
