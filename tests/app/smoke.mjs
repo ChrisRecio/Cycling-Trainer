@@ -74,6 +74,28 @@ try {
   await page.getByText('You are ahead of them').waitFor();
   await shot(page, 'ride');
 
+  // Hold a power instead of the hills, change it, and go back.
+  const held = await page.evaluate(() => {
+    const ride = window.__ride;
+    const { devices } = ride.o;
+    const sent = [];
+    devices.setLoad = (l) => sent.push(l);
+    for (const key of ['l', 'ArrowUp', 'l']) {
+      window.dispatchEvent(new KeyboardEvent('keydown', { key }));
+      ride.gradeAt = -1e9;
+      ride.step(1, { power: 220, cadence: 88, hr: 145 });
+    }
+    delete devices.setLoad;
+    return sent;
+  });
+  assert.deepEqual(held.slice(0, 2), [{ watts: 220 }, { watts: 225 }]);
+  assert.equal(typeof held[2].grade, 'number');
+  await page.keyboard.press('l');
+  await page.evaluate(() => { window.__ride.drawOnce(); });
+  await drawn(page);
+  await page.getByText('Holding your power').waitFor();
+  await shot(page, 'hold');
+
   if (shots) {
     for (const [name, d, view, course] of JSON.parse(process.env.VIEWS ?? '[]')) {
       void course;
@@ -159,11 +181,26 @@ try {
   const [own] = await page.evaluate(() => window.api.workouts());
   assert.deepEqual([own.name, own.steps.map((s) => s.kind).join()], ['Tuesday', 'warmup,intervals,steady,cooldown']);
 
+  // Import a Zwift workout beside a broken file, then start a plan.
+  const files = { good: '<workout_file><name>From Zwift</name><workout><SteadyState Duration="600" Power="0.8"/></workout></workout_file>', bad: '<gpx/>' };
+  for (const [name, text] of Object.entries(files)) fs.writeFileSync(path.join(dir, `${name}.zwo`), text);
+  await app.evaluate(({ dialog }, filePaths) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths }); },
+    Object.keys(files).map((n) => path.join(dir, `${n}.zwo`)));
+  await page.getByRole('button', { name: 'Import Zwift workouts' }).click();
+  await page.getByText('1 imported. These could not be read: bad: This is not a Zwift workout file.').waitFor();
+  await page.getByRole('button', { name: 'OK' }).click();
+  await page.getByText('10 min at 80% (200 W)').waitFor();
+  await page.getByRole('button', { name: /^Raise your FTP/ }).click();
+  await page.getByRole('button', { name: 'Start plan' }).click();
+  await page.getByLabel('Week 1, Sweet spot 3 × 10 done').check();
+  await page.getByText('Week 1 of 6, 1 of 18 rides done').waitFor();
+  await shot(page, 'plan');
+
   // Ride the ramp test to its result, as if on a trainer.
   await page.getByText('Ramp FTP test').first().click();
   await shot(page, 'ramp');
   await page.getByRole('button', { name: 'Try without a trainer' }).click();
-  await page.locator('section.ride .workout-card').waitFor({ timeout: 120000 });
+  await page.locator('section.ride .workout-progress').waitFor({ timeout: 120000 });
   const loads = await page.evaluate(() => {
     const ride = window.__ride;
     ride.hold();
@@ -190,6 +227,7 @@ try {
   await page.getByRole('button', { name: 'End and save ride' }).click();
   await page.getByText('FTP result: 260 W (250 W before the test).').waitFor();
   await shot(page, 'ramp-summary');
+  assert.deepEqual((await page.evaluate(() => window.api.plan())).done, ['1.1', '1.2']);
   assert.equal((await page.evaluate(() => window.api.settings())).ftp, 260);
   await page.getByRole('button', { name: 'Go back to 250 W' }).click();
   await page.getByText('Your FTP is back at 250 W.').waitFor();

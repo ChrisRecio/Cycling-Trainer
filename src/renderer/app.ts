@@ -312,6 +312,7 @@ async function finishRide(ride: Ride): Promise<void> {
     saved = !!(await window.api.endRide(ride));
     if (!saved) note = 'This ride was under 30 seconds, so it was not saved.';
   } catch (e) { note = `The ride could not be saved: ${(e as Error).message}`; }
+  if (saved && !ride.demo && ride.workout?.mainDone && ride.workout.id) await workouts.finished(ride.workout.id);
   rides = await window.api.rides();
   riding = null;
   showSummary(ride, saved, note || 'Saved.', 'ride');

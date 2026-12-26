@@ -10,7 +10,8 @@ const api = {
   pickBle: (id: string) => ipcRenderer.send('ble-pick', id),
   version: __APP_VERSION__,
   ...Object.fromEntries([
-    'settings', 'saveSettings', 'courses', 'importGpx', 'deleteCourse', 'workouts', 'saveWorkout', 'deleteWorkout', 'rides', 'ride', 'deleteRide',
+    'settings', 'saveSettings', 'courses', 'importGpx', 'deleteCourse', 'workouts', 'saveWorkout', 'deleteWorkout', 'importWorkouts', 'plan', 'savePlan',
+    'rides', 'ride', 'deleteRide',
     'beginRide', 'logRide', 'endRide', 'showFit', 'antScan', 'antConnect', 'antStop',
   ].map((name) => [name, call(name)])),
 };
