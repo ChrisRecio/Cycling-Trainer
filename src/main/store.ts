@@ -5,7 +5,7 @@ import { BIKES } from '../shared/bikes';
 import { DEFAULT_SETTINGS, type RideWithEfforts, type SavedRide, type Settings } from '../shared/api';
 import { Course, type CourseFile } from '../shared/course';
 import { encodeFit } from '../shared/fit';
-import { emptySamples, rideTotals, SAMPLE_KEYS, summarize, type Ride, type RideHeader, type RideSamples } from '../shared/rides';
+import { effortStats, emptySamples, rideTotals, SAMPLE_KEYS, summarize, type Ride, type RideHeader, type RideSamples } from '../shared/rides';
 import type { SegmentEffort } from '../shared/segments';
 import { cleanWorkout, FTP_RANGE, type Workout } from '../shared/workout';
 
@@ -82,7 +82,9 @@ export class Store {
   rides(): RideWithEfforts[] {
     return fs.readdirSync(this.rideDir).filter((f) => f.endsWith('.json'))
       .map((f) => readJson<Ride>(path.join(this.rideDir, f))).filter((r): r is Ride => !!r)
-      .map(({ samples, ...summary }) => ({ ...summary, kilojoules: rideTotals(samples).kilojoules }))
+      .map(({ samples, efforts, ...summary }) => ({
+        ...summary, efforts: effortStats({ samples, efforts }), kilojoules: rideTotals(samples).kilojoules,
+      }))
       .sort((a, b) => b.startedAt.localeCompare(a.startedAt));
   }
 

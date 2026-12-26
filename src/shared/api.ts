@@ -1,7 +1,7 @@
 import type { BikeId } from './bikes';
 import type { CourseFile } from './course';
 import type { TrainerData, TrainerLoad } from './fec';
-import type { Ride, RideHeader, RideSamples, RideSummary } from './rides';
+import type { EffortStats, Ride, RideHeader, RideSamples, RideSummary } from './rides';
 import type { SegmentEffort } from './segments';
 import type { Workout } from './workout';
 
@@ -43,7 +43,7 @@ export type UpdateStatus =
 /** What became of a finished ride. The ride itself is safe even when its FIT file could not be written. */
 export interface SavedRide { fitPath: string | null; fitError?: string }
 
-export type RideWithEfforts = RideSummary & { efforts: SegmentEffort[]; kilojoules: number };
+export type RideWithEfforts = RideSummary & { efforts: EffortStats[]; kilojoules: number };
 
 /** Everything the screens may ask of the desktop side. */
 export interface Api {

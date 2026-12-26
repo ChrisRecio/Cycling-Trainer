@@ -91,18 +91,44 @@ export function summarize(
   };
 }
 
-/** Best time for each segment over earlier rides. */
-export function bestEfforts(rides: Pick<Ride, 'courseId' | 'efforts' | 'demo'>[], courseId: string): Map<string, number> {
-  const best = new Map<string, number>();
+export interface EffortStats extends SegmentEffort { avgPower?: number; avgHr?: number }
+
+/** Adds average power and heart rate to each effort. */
+export function effortStats(ride: Pick<Ride, 'samples' | 'efforts'>): EffortStats[] {
+  const { t, power, hr } = ride.samples;
+  return ride.efforts.map((e) => {
+    if (e.at === undefined) return e;
+    const rows = t.flatMap((x, i) => (x > e.at! && x <= e.at! + e.seconds ? [i] : []));
+    if (!rows.length) return e;
+    return {
+      ...e, avgPower: Math.round(rows.reduce((sum, i) => sum + power[i], 0) / rows.length),
+      avgHr: meanPositive(rows.map((i) => hr[i])),
+    };
+  });
+}
+
+export interface BoardEntry extends EffortStats { rideId: string; startedAt: string }
+
+/** Every effort on each segment of a course, fastest first. Try-outs without a trainer do not count. */
+export function leaderboards(
+  rides: (Pick<Ride, 'id' | 'startedAt' | 'courseId' | 'demo'> & { efforts: EffortStats[] })[], courseId: string,
+): Map<string, BoardEntry[]> {
+  const boards = new Map<string, BoardEntry[]>();
   for (const r of rides) {
     if (r.courseId !== courseId || r.demo) continue;
     for (const e of r.efforts) {
-      const b = best.get(e.segmentId);
-      if (b === undefined || e.seconds < b) best.set(e.segmentId, e.seconds);
+      const board = boards.get(e.segmentId) ?? [];
+      board.push({ ...e, rideId: r.id, startedAt: r.startedAt });
+      boards.set(e.segmentId, board);
     }
   }
-  return best;
+  // A tie goes to whoever set the time first.
+  for (const b of boards.values()) b.sort((x, y) => x.seconds - y.seconds || x.startedAt.localeCompare(y.startedAt) || x.lap - y.lap);
+  return boards;
 }
+
+/** Place of a time among others: 1 for the fastest. */
+export const placeOf = (seconds: number, others: number[]): number => 1 + others.filter((x) => x < seconds).length;
 
 function interpolate(xs: number[], ys: number[], x: number): number {
   let lo = 0;
