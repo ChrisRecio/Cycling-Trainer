@@ -50,8 +50,10 @@ try {
   await page.getByRole('navigation').getByRole('button', { name: 'Ride', exact: true }).click();
   await page.getByRole('button', { name: /Mont-Tremblant/ }).click();
   await page.getByRole('heading', { name: 'Ironman Mont-Tremblant' }).waitFor();
+  // Draw only when asked. Without a graphics card the frame loop would keep the machine busy for minutes.
+  await page.evaluate(() => { window.requestAnimationFrame = () => 0; });
   await page.getByRole('button', { name: 'Try without a trainer' }).click();
-  await page.locator('section.ride canvas').first().waitFor({ timeout: 60000 });
+  await page.locator('section.ride canvas').first().waitFor({ timeout: 120000 });
 
   // Ride two minutes at once instead of waiting for them.
   const state = await page.evaluate(() => {
@@ -84,7 +86,7 @@ try {
   }
   const ridden = await page.evaluate(() => window.__ride.o.session.kilojoules);
   await page.keyboard.press('Escape');
-  await page.evaluate(() => { window.__ride.drawOnce(); });
+  await page.evaluate(() => { window.__ride.frame(); }); // one turn of the real frame loop
   await drawn(page);
   await page.getByRole('button', { name: 'End and save ride' }).click();
   await page.getByText('Saved. To add it to Garmin Connect').waitFor();
