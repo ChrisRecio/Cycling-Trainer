@@ -1,6 +1,6 @@
 import { UUID, FTMS_REQUEST_CONTROL, FTMS_START, decodeHeartRate, decodeIndoorBike, ftmsLoad, tacxFrame } from '../shared/ble';
 import { AntParser, ID } from '../shared/antMessage';
-import { decodeTrainerPage, loadPage, sameLoad, userConfigPage, type TrainerData, type TrainerLoad } from '../shared/fec';
+import { decodeTrainerPage, loadPage, sameLoad, userConfigPage, windResistancePage, type TrainerData, type TrainerLoad } from '../shared/fec';
 import type { AntEvent, SavedDevice, Settings } from '../shared/api';
 import type { RiderInput } from '../shared/session';
 
@@ -111,8 +111,8 @@ class BleLink {
   private closed = false;
   private reconnecting = false;
   private write: ((bytes: Uint8Array) => Promise<void>) | null = null;
-  private encode: (l: TrainerLoad) => Uint8Array = ftmsLoad;
-  private pending: Uint8Array | null = null;
+  private encode: (l: TrainerLoad) => Uint8Array[] = (l) => [ftmsLoad(l)];
+  private pending: Uint8Array[] | null = null;
   private busy = false;
   private load: TrainerLoad = { grade: 0 };
   private keepAlive: ReturnType<typeof setInterval> | null = null;
@@ -146,7 +146,7 @@ class BleLink {
     await listen(await service.getCharacteristic(UUID.indoorBikeData), (v) => this.onData(decodeIndoorBike(v)));
     const control = await service.getCharacteristic(UUID.controlPoint);
     await listen(control, () => {}); // the trainer refuses commands unless its replies are being listened to
-    this.encode = ftmsLoad;
+    this.encode = (l) => [ftmsLoad(l)];
     await control.writeValueWithResponse(FTMS_REQUEST_CONTROL);
     await control.writeValueWithResponse(FTMS_START);
     this.write = (b) => control.writeValueWithResponse(b as Uint8Array<ArrayBuffer>);
@@ -162,7 +162,7 @@ class BleLink {
       }
     });
     const tx = await service.getCharacteristic(UUID.tacxFecWrite);
-    this.encode = (l) => tacxFrame(loadPage(l));
+    this.encode = (l) => [...('grade' in l ? [windResistancePage(l.air)] : []), loadPage(l)].map(tacxFrame);
     const write = (b: Uint8Array) => tx.writeValue(b as Uint8Array<ArrayBuffer>);
     await write(tacxFrame(userConfigPage(this.settings.riderKg, this.settings.bikeKg)));
     this.write = write;
@@ -186,7 +186,7 @@ class BleLink {
     while (this.pending && this.write) {
       const next = this.pending;
       this.pending = null;
-      try { await this.write(next); } catch { break; } // the keep-alive sends it again
+      try { for (const b of next) await this.write(b); } catch { break; } // the keep-alive sends it again
     }
     this.busy = false;
   }

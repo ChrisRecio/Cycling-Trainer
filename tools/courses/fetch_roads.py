@@ -8,12 +8,10 @@ import pyarrow.compute as pc
 import pyarrow.fs as fs
 import pyarrow.parquet as pq
 
+from routes import AREAS
+
 RELEASE = "2026-12-16.0"
 ROOT = f"overturemaps-us-west-2/release/{RELEASE}/theme=transportation/type=segment"
-AREAS = {
-    "lake-placid": (-74.05, 44.20, -73.60, 44.50),
-    "mont-tremblant": (-74.90, 46.02, -74.35, 46.40),
-}
 COLUMNS = ["id", "geometry", "bbox", "names", "class", "subtype", "routes"]
 WORK = pathlib.Path(__file__).parent / "work"
 

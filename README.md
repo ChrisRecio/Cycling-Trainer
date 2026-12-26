@@ -2,10 +2,10 @@
 
 A single-player Windows game for riding real courses on a smart trainer. The road follows each course's real path and elevation, the trainer gets harder and easier with the hills, and everything stays on your PC.
 
-- **Courses:** Ironman Lake Placid and Ironman Mont-Tremblant (two laps each), plus any GPX route you import.
+- **Courses:** Ironman Lake Placid and Ironman Mont-Tremblant (two laps each), nine shorter routes, plus any GPX route you import.
 - **Hardware:** ANT+ through a USB stick, or Bluetooth. Built for the Garmin Tacx Flux 2 and a standard heart rate monitor.
-- **On the road:** climb and sprint segments with personal bests, your own past rides as ghosts, and simulated riders for company.
-- **The view:** the real hills, mountains and lakes around both bundled courses, with forests, grass, riders and light drawn in detail. Settings has a lighter option for slower PCs.
+- **On the road:** climb and sprint segments with a leaderboard of your own efforts, your own past rides as ghosts, simulated riders for company, and pace partners who hold the W/kg you choose.
+- **The view:** the real hills, mountains and lakes around every bundled course, with forests, grass, riders and light drawn in detail. Settings has a lighter option for slower PCs.
 - **Workouts:** a library with warm-ups, intervals and cool-downs, a builder for your own, and two FTP tests. The trainer holds the target power.
 - **Your data:** every ride is saved as a FIT file in `Documents\Cycling Trainer`, ready to import into Garmin Connect.
 
@@ -17,12 +17,30 @@ Download `Cycling-Trainer-Setup-….exe` from [Releases](../../releases) and run
 
 1. Plug in the ANT+ stick and close other cycling programs, because only one can use the stick at a time.
 2. Open **Trainer and sensors**, choose **Search ANT+**, turn the pedals and put on the heart rate strap. Pick your devices from the list. They are remembered.
-3. Enter your weight, bike weight and FTP under **Settings**.
+3. Enter your weight, bike weight and FTP under **Settings**. Speed is only as accurate as these, so see [Matching outdoor riding](#matching-outdoor-riding).
 4. Pick a course and a start point, then choose **Ride**.
 
 The ride screen shows average speed and kilojoules as you go. Afterwards you get a summary with calories, charts and segment times, and **Past rides** can reopen it. Calories are estimated from the work at the pedals, about one per kilojoule.
 
-During a ride, `C` changes the camera, `F` shows the frame rate and `Esc` pauses. `L` makes the trainer hold the power you are riding at instead of following the hills: the up and down arrows change it by 5 W, and `L` again brings the hills back. **Try without a trainer** lets you look around, with the arrow keys setting your power.
+**Pace partners** ride at the W/kg you pick with your own weight and bike, so holding their watts keeps you together on every hill. The ride screen tells you when you are dropping off, and `G` brings the group back to you.
+
+During a ride, `A` moves you on and off the aero bars if your bike has them, `C` changes the camera, `F` shows the frame rate and `Esc` pauses. `L` makes the trainer hold the power you are riding at instead of following the hills: the up and down arrows change it by 5 W, and `L` again brings the hills back. **Try without a trainer** lets you look around, with the arrow keys setting your power.
+
+## Routes
+
+| Route | Where | Length | Climbing |
+| --- | --- | --- | --- |
+| Presque Isle Loop | Erie, Pennsylvania | 20.9 km | 14 m |
+| Mirror Lake Loop | Lake Placid, New York | 4.4 km | 23 m |
+| River Road Loop | Lake Placid, New York | 14.9 km | 111 m |
+| Mercer Island Loop | Mercer Island, Washington | 21.3 km | 175 m |
+| Wilmington and Jay Loop | Wilmington, New York | 22.3 km | 235 m |
+| Tremblant Village Loop | Mont-Tremblant, Quebec | 26.1 km | 230 m |
+| Chemin Duplessis, out and back | Mont-Tremblant, Quebec | 27.7 km | 345 m |
+| Old La Honda Road | Woodside, California | 5.3 km | 401 m |
+| Whiteface Mountain Climb | Wilmington, New York | 12.9 km | 1,083 m |
+
+The list shows how long each lap takes at 70% of your FTP. Loops can be ridden for several laps; the last two are climbs that end at the top.
 
 ## Workouts and FTP
 
@@ -41,9 +59,22 @@ Two tests set your FTP for you:
 
 Stopping a test early, or trying one without a trainer, leaves your FTP alone. The ride summary can undo the change.
 
-The Flux 2 is listed as simulating climbs up to 16%. Neither bundled course is steeper than that.
+The Flux 2 is listed as simulating climbs up to 16%. No bundled course is steeper than that.
 
 If the ANT+ stick is not found, check in Device Manager that it has a driver. The app works with both the libusb-win32 driver from Garmin and WinUSB.
+
+## Matching outdoor riding
+
+The power on screen is the trainer's own reading, averaged over about three seconds and never scaled. Speed comes from that power, your total weight, the road's gradient, air drag, rolling resistance and the thinner air at altitude, with no wind. The trainer is sent the same values, so its resistance fits the speed you see. During a workout it holds the target power instead.
+
+Set these under **Settings**:
+
+- your weight dressed to ride, and your bike's weight with bottles and bags. They matter most on climbs.
+- air drag (CdA): about 0.32 on the hoods, 0.25 on aero bars. It matters most on flat roads. If you know yours from a test, use it.
+- rolling resistance (Crr): about 0.005 on ordinary asphalt.
+- hill strength: keep it at 100%.
+
+Drafting behind simulated riders is off unless you turn it on. Trainers read a little below pedal or crank power meters, because the chain takes some power first.
 
 ## Adding a ride to Garmin Connect
 
@@ -73,14 +104,16 @@ Work starts as a GitHub issue and is merged through a pull request once the chec
 
 ### How the courses were made
 
-`tools/courses` rebuilds them: `pip install -r requirements.txt`, then `python fetch_roads.py`, `python build_courses.py`, `python fetch_lakes.py` and `python fetch_terrain.py`. Building the courses drops their lakes, so always fetch the lakes again afterwards. It follows the published turn lists along OpenStreetMap roads (through Overture Maps) and reads the height every 15 metres from lidar-based government elevation models. They are not Ironman's own GPX files, and a race may change its course from year to year. The land heights and lakes around the courses are real. Trees, houses, fields and power lines are invented, and so are the hills around an imported GPX route.
+The routes are listed in `tools/courses/routes.py`, and each script takes route ids to work on just those. `tools/courses` rebuilds them: `pip install -r requirements.txt`, then `python fetch_roads.py`, `python build_courses.py`, `python fetch_lakes.py` and `python fetch_terrain.py`. Building the courses drops their lakes, so always fetch the lakes again afterwards. The Ironman courses follow the published turn lists along OpenStreetMap roads (through Overture Maps), the shorter routes the roads they are named after. Heights are read every 15 metres from lidar-based government elevation models. The Ironman courses are not Ironman's own GPX files, and a race may change its course from year to year. The land heights and lakes around the courses are real. Trees, houses, fields and power lines are invented, and so are the hills around an imported GPX route.
 
 ### How the graphics were made
 
 `tools/graphics` turns openly licensed models and photos into the files the ride draws. Each script says at its top which npm package it reads.
 
 - **Riders:** `build_riders.py` poses [MakeHuman](http://www.makehumancommunity.org) bodies (CC0) on the bike and dresses them.
-- **Bikes:** drawn by `src/renderer/world/bike.ts`. Their shapes follow well-known bikes, without brand names or logos on them, and they change nothing about your speed. This project is not affiliated with any bike maker.
+- **Sounds:** made while you ride by `src/renderer/ui/sound.ts`, from noise and clicks. There are no recordings, so nothing to license. Settings has a loudness for each kind.
+- **Weather:** five kinds of light, defined in `src/renderer/world/sky.ts` and chosen before each ride. They change only what you see and hear.
+- **Bikes:** drawn by `src/renderer/world/bike.ts`. Their shapes follow well-known bikes, without brand names or logos on them, and they change nothing about your speed, and neither do the aero bars. This project is not affiliated with any bike maker.
 - **Trees:** `build_trees.mjs` grows them with [EZ-Tree](https://github.com/dgreenheck/ez-tree) by Dan Greenheck (MIT).
 - **Surfaces and sky:** `build_textures.py` uses the pictures that come with EZ-Tree (bark from texturecan.com and Poly Haven) and a rock surface from the aframe-enviropacks package (MIT). It computes the asphalt, clouds, road wear and ripples.
 

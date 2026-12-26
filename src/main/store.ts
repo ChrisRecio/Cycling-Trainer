@@ -5,8 +5,11 @@ import { DEFAULT_SETTINGS, type RideWithEfforts, type Settings } from '../shared
 import { Course, type CourseFile } from '../shared/course';
 import { encodeFit } from '../shared/fit';
 import { cleanProgress, type PlanProgress } from '../shared/plans';
-import { emptySamples, rideTotals, SAMPLE_KEYS, summarize, type Ride, type RideHeader, type RideSamples } from '../shared/rides';
+import { PACE_RANGE } from '../shared/pace';
+import { effortStats, emptySamples, rideTotals, SAMPLE_KEYS, summarize, type Ride, type RideHeader, type RideSamples } from '../shared/rides';
 import type { SegmentEffort } from '../shared/segments';
+import { VOLUMES, type Volumes } from '../shared/sounds';
+import { isWeather } from '../shared/weather';
 import { cleanWorkout, FTP_RANGE, type Workout } from '../shared/workout';
 
 const MIN_RIDE_SECONDS = 30;
@@ -29,7 +32,8 @@ export class Store {
   }
 
   settings(): Settings {
-    return { ...DEFAULT_SETTINGS, ...(readJson<Partial<Settings>>(path.join(this.dataDir, 'settings.json')) ?? {}) };
+    const saved = readJson<Partial<Settings>>(path.join(this.dataDir, 'settings.json')) ?? {};
+    return { ...DEFAULT_SETTINGS, ...saved, volumes: { ...DEFAULT_SETTINGS.volumes, ...saved.volumes } };
   }
 
   saveSettings(s: Settings): Settings {
@@ -38,9 +42,13 @@ export class Store {
     const D = DEFAULT_SETTINGS;
     const clean: Settings = {
       riderKg: num(s.riderKg, 30, 200, D.riderKg), bikeKg: num(s.bikeKg, 4, 30, D.bikeKg),
+      cda: num(s.cda, 0.15, 0.7, D.cda), crr: num(s.crr, 0.002, 0.012, D.crr), drafting: !!s.drafting,
       ftp: Math.round(num(s.ftp, FTP_RANGE.min, FTP_RANGE.max, D.ftp)), units: s.units === 'imperial' ? 'imperial' : 'metric',
       trainerFeel: num(s.trainerFeel, 0, 1, 1), bots: Math.round(num(s.bots, 0, 40, D.bots)),
-      sound: !!s.sound, graphics: s.graphics === 'light' ? 'light' : 'full',
+      paceWkg: s.paceWkg ? num(s.paceWkg, PACE_RANGE.min, PACE_RANGE.max, 0) : 0,
+      sound: !!s.sound,
+      volumes: Object.fromEntries(VOLUMES.map(({ id }) => [id, num(s.volumes?.[id], 0, 1, D.volumes[id])])) as Volumes,
+      graphics: s.graphics === 'light' ? 'light' : 'full', weather: isWeather(s.weather) ? s.weather : D.weather,
       bike: BIKES.some((b) => b.id === s.bike) ? s.bike : D.bike, bikeColor: /^#[0-9a-f]{6}$/i.test(s.bikeColor) ? s.bikeColor : D.bikeColor,
       devices: Array.isArray(s.devices) ? s.devices : [],
     };
@@ -92,7 +100,9 @@ export class Store {
   rides(): RideWithEfforts[] {
     return fs.readdirSync(this.rideDir).filter((f) => f.endsWith('.json'))
       .map((f) => readJson<Ride>(path.join(this.rideDir, f))).filter((r): r is Ride => !!r)
-      .map(({ samples, ...summary }) => ({ ...summary, kilojoules: rideTotals(samples).kilojoules }))
+      .map(({ samples, efforts, ...summary }) => ({
+        ...summary, efforts: effortStats({ samples, efforts }), kilojoules: rideTotals(samples).kilojoules,
+      }))
       .sort((a, b) => b.startedAt.localeCompare(a.startedAt));
   }
 

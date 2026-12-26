@@ -1,12 +1,15 @@
 import type { Api, RideWithEfforts, SavedDevice, Settings } from '../shared/api';
 import { BIKES, type BikeId } from '../shared/bikes';
-import { Course, type CourseFile } from '../shared/course';
+import { Course, type CourseFile, type CourseKind } from '../shared/course';
+import { PACE_RANGE } from '../shared/pace';
 import { stepSpeed } from '../shared/physics';
-import { bestEfforts, caloriesFor, Ghost, rideTotals, type Ride } from '../shared/rides';
+import { caloriesFor, Ghost, leaderboards, placeOf, rideTotals, type BoardEntry, type Ride } from '../shared/rides';
 import { RideSession } from '../shared/session';
-import { findSegments } from '../shared/segments';
+import { findSegments, type Segment } from '../shared/segments';
+import { VOLUMES } from '../shared/sounds';
 import { Devices, type Link } from './devices';
 import { dot, drawMap, drawProfile, drawTrace } from './ui/charts';
+import { WEATHERS, type WeatherChoice } from '../shared/weather';
 import { FTP_RANGE, WorkoutRun, type Workout } from '../shared/workout';
 import { fmt, h, numberField, setUnits } from './ui/dom';
 import { RideScreen } from './ui/rideScreen';
@@ -45,7 +48,7 @@ const course = () => courses.find((c) => c.file.id === choice.courseId) ?? cours
 
 function selectCourse(c: Course): void {
   choice.courseId = c.file.id;
-  choice.laps = c.file.id.startsWith('gpx-') ? 1 : c.maxLaps;
+  choice.laps = c.usualLaps;
   choice.start = 0;
   choice.ghostId = '';
 }
@@ -58,9 +61,12 @@ async function save(patch: Partial<Settings>): Promise<void> {
 
 /* ---------- frame ---------- */
 
+let shownTab: Tab | null = null;
 function render(): void {
   if (riding || loading || summaryOpen) return;
   const body = { ride: rideTab, workouts: () => workouts.view(), devices: devicesTab, history: historyTab, settings: settingsTab }[tab]();
+  const scrolled = shownTab === tab ? root.querySelector('.course-list')?.scrollTop ?? 0 : 0;
+  shownTab = tab;
   root.replaceChildren(
     h('header', {},
       h('h1', {}, 'Cycling Trainer'),
@@ -69,6 +75,9 @@ function render(): void {
       }, name))),
       links()),
     h('main', { class: tab }, body));
+  // Choosing something redraws the page, so keep a long list where it was.
+  const list = root.querySelector('.course-list');
+  if (list) list.scrollTop = scrolled;
   root.dispatchEvent(new Event('shown'));
 }
 
@@ -104,12 +113,32 @@ function confirmDelete(text: string, label: string, act: () => Promise<void>): v
   d.showModal();
 }
 
+/** All your efforts on one segment, fastest first. */
+function showBoard(segment: Segment, board: BoardEntry[], current = ''): void {
+  const d = h('dialog', { class: 'board' },
+    h('h2', {}, segment.name),
+    h('p', { class: 'small' }, `${segment.kind === 'climb' ? 'Climb' : 'Sprint'}, ${fmt.distU(segment.end - segment.start)} at ${fmt.pct(segment.avgGrade)}`),
+    board.length ? h('div', { class: 'board-rows' }, h('table', {},
+      h('thead', {}, h('tr', {}, ...['', 'Time', 'Behind', 'Avg watts', 'Avg bpm', 'Lap', 'Date', ''].map((t) => h('th', {}, t)))),
+      h('tbody', {}, ...board.map((e) => h('tr', { class: e.rideId === current ? 'current' : undefined },
+        h('td', {}, fmt.place(placeOf(e.seconds, board.map((x) => x.seconds)))), h('td', {}, h('b', {}, fmt.time(e.seconds))),
+        h('td', {}, e === board[0] ? '' : fmt.gap(e.seconds - board[0].seconds)),
+        h('td', {}, e.avgPower ? String(e.avgPower) : '--'), h('td', {}, e.avgHr ? String(e.avgHr) : '--'),
+        h('td', {}, String(e.lap + 1)), h('td', {}, fmt.date(e.startedAt)),
+        h('td', {}, e.rideId === current ? 'This ride' : summaryOpen ? '' : h('button', { onClick: () => { d.close(); void openPastRide(e.rideId, 'ride'); } }, 'Open ride')))))))
+      : h('p', {}, 'No times yet. Ride the whole segment from its start to get on the board.'),
+    h('button', { class: 'primary', onClick: () => d.close() }, 'Close'));
+  d.addEventListener('close', () => d.remove());
+  document.body.append(d);
+  d.showModal();
+}
+
 /* ---------- ride tab ---------- */
 
 const estimates = new Map<string, number>();
 function estimateLap(c: Course): number {
   const power = settings.ftp * 0.7;
-  const key = `${c.file.id}/${power}/${settings.riderKg}/${settings.bikeKg}`;
+  const key = `${c.file.id}/${power}/${settings.riderKg}/${settings.bikeKg}/${settings.cda}/${settings.crr}`;
   let t = estimates.get(key);
   if (t === undefined) {
     let v = 5;
@@ -123,10 +152,12 @@ function estimateLap(c: Course): number {
   return t;
 }
 
+const GROUPS: [CourseKind | undefined, string][] = [['race', 'Race courses'], ['flat', 'Flat'], ['rolling', 'Rolling'], ['climb', 'Climbs'], [undefined, 'Imported']];
+
 function rideTab(): HTMLElement {
   const c = course();
   const segments = findSegments(c);
-  const best = bestEfforts(rides, c.file.id);
+  const boards = leaderboards(rides, c.file.id);
   const finish = c.lapLength * choice.laps;
   const map = h('canvas', { class: 'course-map' });
   const profile = h('canvas', { class: 'course-profile', title: 'Click to choose where to start' });
@@ -163,16 +194,19 @@ function rideTab(): HTMLElement {
   const live = devices.link.trainer === 'live';
   return h('div', { class: 'ride-layout' },
     h('aside', { class: 'course-list' },
-      ...courses.map((x) => h('button', {
-        class: x === c ? 'course on' : 'course', onClick: () => { selectCourse(x); render(); },
-      },
-      h('strong', {}, x.file.name), h('span', {}, x.file.location),
-      h('span', {}, `${fmt.distU(x.lapLength)} ${x.isLoop ? 'per lap' : 'one way'}, ${fmt.height(x.gainPerLap)} up`))),
+      ...GROUPS.flatMap(([kind, title]) => {
+        const list = courses.filter((x) => x.file.kind === kind);
+        return list.length ? [h('h3', {}, title), ...list.map((x) => h('button', {
+          class: x === c ? 'course on' : 'course', onClick: () => { selectCourse(x); render(); },
+        },
+        h('strong', {}, x.file.name), h('em', { title: `At ${Math.round(settings.ftp * 0.7)} W` }, fmt.about(estimateLap(x))), h('span', {}, x.file.location),
+        h('span', {}, `${fmt.distU(x.lapLength)}${x.maxLaps > 1 ? ' a lap' : ''}, ${fmt.height(x.gainPerLap)} up`)))] : [];
+      }),
       h('button', { onClick: () => void importGpx() }, 'Import a GPX route…')),
     h('section', { class: 'course-view' },
       h('div', { class: 'course-head' },
         h('div', {}, h('h2', {}, c.file.name),
-          h('p', {}, `${fmt.distU(finish)}, ${fmt.height(c.gainPerLap * choice.laps)} of climbing. About ${fmt.time(estimateLap(c) * choice.laps).replace(/:\d\d$/, '')} h at ${Math.round(settings.ftp * 0.7)} W.`)),
+          h('p', {}, `${fmt.distU(finish)}, ${fmt.height(c.gainPerLap * choice.laps)} of climbing. About ${fmt.about(estimateLap(c) * choice.laps)} at ${Math.round(settings.ftp * 0.7)} W.`)),
         c.file.id.startsWith('gpx-') ? h('button', {
           class: 'danger', onClick: () => confirmDelete(`Remove "${c.file.name}"? Rides on it stay, but can no longer be raced or exported.`, 'Remove route', async () => {
             await window.api.deleteCourse(c.file.id);
@@ -183,10 +217,11 @@ function rideTab(): HTMLElement {
         }, 'Remove') : null),
       h('div', { class: 'course-figure' }, map,
         h('div', { class: 'segments' }, h('h3', {}, 'Climbs and sprints'),
-          h('ul', {}, ...(segments.length ? segments.map((s) => h('li', { class: s.kind },
+          h('ul', {}, ...(segments.length ? segments.map((s) => h('li', { class: s.kind }, h('button', { title: 'Show your leaderboard', onClick: () => showBoard(s, boards.get(s.id) ?? []) },
             h('strong', {}, s.name),
             h('span', {}, `${fmt.dist(s.start)} ${fmt.distUnit()}: ${fmt.distU(s.end - s.start)} at ${fmt.pct(s.avgGrade)}`),
-            h('b', {}, best.has(s.id) ? fmt.time(best.get(s.id)!) : 'No time yet'))) : [h('li', {}, 'This route is too short or flat for segments.')])))),
+            h('b', {}, boards.has(s.id) ? fmt.time(boards.get(s.id)![0].seconds) : 'No time yet'),
+            boards.has(s.id) ? h('em', {}, boards.get(s.id)!.length === 1 ? '1 effort' : `best of ${boards.get(s.id)!.length}`) : null))) : [h('li', {}, 'This route is too short or flat for segments.')])))),
       profile,
       h('div', { class: 'options' },
         c.maxLaps > 1 ? h('label', {}, 'Laps',
@@ -198,7 +233,16 @@ function rideTab(): HTMLElement {
             h('option', { value: '' }, past.length ? 'No' : 'None from this start point yet'),
             ...past.map((r) => h('option', { value: r.id, selected: r.id === choice.ghostId },
               `${fmt.date(r.startedAt)}, ${fmt.distU(r.distance)} in ${fmt.time(r.seconds)}`)))),
-        numberField('Simulated riders', settings.bots, 0, 40, (v) => void save({ bots: v }))),
+        h('label', {}, 'Pace partners',
+          h('select', { onChange: (e: Event) => void save({ paceWkg: Number((e.target as HTMLSelectElement).value) }) },
+            h('option', { value: 0 }, 'None'),
+            ...Array.from({ length: Math.round((PACE_RANGE.max - PACE_RANGE.min) / PACE_RANGE.step) + 1 }, (_, i) => {
+              const wkg = Math.round((PACE_RANGE.min + i * PACE_RANGE.step) * 10) / 10;
+              return h('option', { value: wkg, selected: settings.paceWkg === wkg }, `${wkg.toFixed(1)} W/kg (${Math.round(wkg * settings.riderKg)} W)`);
+            }))),
+        numberField('Simulated riders', settings.bots, 0, 40, (v) => void save({ bots: v })),
+        h('label', {}, 'Weather', h('select', { onChange: (e: Event) => void save({ weather: (e.target as HTMLSelectElement).value as WeatherChoice }) },
+          ...[...WEATHERS, { id: 'surprise', name: 'Surprise me' }].map((w) => h('option', { value: w.id, selected: settings.weather === w.id }, w.name))))),
       h('div', { class: 'go' },
         h('button', { class: 'primary large', disabled: !live, onClick: () => void startRide(false) }, 'Ride'),
         h('button', { onClick: () => void startRide(true) }, 'Try without a trainer'),
@@ -245,14 +289,15 @@ async function openRide(c: Course, assets: WorldAssets, demo: boolean, workout?:
   }
   const session = new RideSession({
     course: c, laps: workout ? c.maxLaps : choice.laps, workout: workout ? new WorkoutRun(workout, settings.ftp) : null, botCount: settings.bots, ftp: settings.ftp, ghost,
-    body: { riderKg: settings.riderKg, bikeKg: settings.bikeKg },
+    body: { riderKg: settings.riderKg, bikeKg: settings.bikeKg, cda: settings.cda, crr: settings.crr }, drafting: settings.drafting, paceWkg: settings.paceWkg,
     header: {
       id: `ride-${Date.now()}`, courseId: c.file.id, courseName: c.file.name,
       startedAt: new Date().toISOString(), startDistance: start, demo,
     },
   });
   riding = new RideScreen({
-    session, course: c, assets, settings, devices, demo, best: bestEfforts(rides, c.file.id),
+    session, course: c, assets, settings, devices, demo,
+    times: new Map([...leaderboards(rides, c.file.id)].map(([id, board]) => [id, board.map((e) => e.seconds)])),
     onFtp: (ftp) => save({ ftp }),
     onDone: (ride) => void finishRide(ride),
   });
@@ -273,9 +318,9 @@ async function finishRide(ride: Ride): Promise<void> {
   showSummary(ride, saved, note || 'Saved.', 'ride');
 }
 
-async function openPastRide(id: string): Promise<void> {
+async function openPastRide(id: string, back: Tab = 'history'): Promise<void> {
   const ride = await window.api.ride(id);
-  if (ride) showSummary(ride, true, '', 'history');
+  if (ride) showSummary(ride, true, '', back);
   else notice('This ride could not be found.');
 }
 
@@ -291,7 +336,8 @@ function showSummary(ride: Ride, saved: boolean, note: string, back: Tab): void 
 function summary(ride: Ride, saved: boolean, note: string, close: () => void): HTMLElement {
   const c = courses.find((x) => x.file.id === ride.courseId); // an imported course may since have been deleted
   const segments = c ? findSegments(c) : [];
-  const before = bestEfforts(rides.filter((r) => r.startedAt < ride.startedAt), ride.courseId);
+  const before = leaderboards(rides.filter((r) => r.startedAt < ride.startedAt), ride.courseId);
+  const boards = leaderboards(rides, ride.courseId);
   const { samples: s } = ride;
   const totals = rideTotals(s);
   const kj = Math.round(totals.kilojoules);
@@ -325,13 +371,18 @@ function summary(ride: Ride, saved: boolean, note: string, close: () => void): H
     ride.workout ? workoutResult(ride.workout, ride.demo) : null,
     figures,
     ride.efforts.length ? h('table', {},
-      h('thead', {}, h('tr', {}, ...['Segment', 'Lap', 'Time', 'Against your best'].map((t) => h('th', {}, t)))),
+      h('thead', {}, h('tr', {}, ...['Segment', 'Lap', 'Time', 'Against your best', 'Leaderboard'].map((t) => h('th', {}, t)))),
       h('tbody', {}, ...ride.efforts.map((e) => {
-        const b = before.get(e.segmentId);
+        const b = before.get(e.segmentId)?.[0].seconds;
+        const segment = segments.find((x) => x.id === e.segmentId);
+        const board = boards.get(e.segmentId) ?? [];
+        const place = placeOf(e.seconds, board.map((x) => x.seconds));
         return h('tr', {},
-          h('td', {}, segments.find((x) => x.id === e.segmentId)?.name ?? 'Segment'), h('td', {}, String(e.lap + 1)),
+          h('td', {}, segment?.name ?? 'Segment'), h('td', {}, String(e.lap + 1)),
           h('td', {}, fmt.time(e.seconds)),
-          h('td', { class: b === undefined || e.seconds < b ? 'gold' : '' }, b === undefined ? 'First time' : fmt.gap(e.seconds - b)));
+          h('td', { class: b === undefined || e.seconds < b ? 'gold' : '' }, b === undefined ? 'First time' : fmt.gap(e.seconds - b)),
+          h('td', {}, segment && board.length && !ride.demo
+            ? h('button', { onClick: () => showBoard(segment, board, ride.id) }, `${fmt.place(place)} of ${board.length}`) : '--'));
       }))) : null,
     ride.demo ? h('p', {}, 'This was a try-out without a trainer, so it does not count towards your best times.') : null,
     note || saved ? h('p', {}, [note, saved ? 'To add it to Garmin Connect, open connect.garmin.com, choose Import Data and drop in the FIT file.' : ''].filter(Boolean).join(' ')) : null,
@@ -462,7 +513,7 @@ function settingsTab(): HTMLElement {
   };
   const feel = h('output', {}, `${Math.round(settings.trainerFeel * 100)}%`);
   return h('div', { class: 'panel settings-form' },
-    weight('Your weight', 'riderKg', 30, 200), weight('Bike weight', 'bikeKg', 4, 30),
+    weight('Your weight, dressed to ride', 'riderKg', 30, 200), weight('Bike weight, with bottles and bags', 'bikeKg', 4, 30),
     numberField('FTP, the watts you can hold for an hour', settings.ftp, FTP_RANGE.min, FTP_RANGE.max, (v) => void save({ ftp: v })),
     h('label', {}, 'Units', h('select', { onChange: (e: Event) => void save({ units: (e.target as HTMLSelectElement).value as Settings['units'] }).then(render) },
       h('option', { value: 'metric', selected: !lb }, 'Kilometres and kilograms'), h('option', { value: 'imperial', selected: lb }, 'Miles and pounds'))),
@@ -470,7 +521,13 @@ function settingsTab(): HTMLElement {
       h('input', { type: 'range', min: 0, max: 100, step: 5, value: Math.round(settings.trainerFeel * 100),
         onInput: (e: Event) => { feel.textContent = `${(e.target as HTMLInputElement).value}%`; },
         onChange: (e: Event) => void save({ trainerFeel: Number((e.target as HTMLInputElement).value) / 100 }) }),
-      h('span', { class: 'small' }, 'At 100% the trainer gets the real gradient. Lower it for easier gearing on steep climbs. Your speed on screen always uses the real hill.')),
+      h('span', { class: 'small' }, 'Keep this at 100% to match outdoors. Lower it for easier gearing on steep climbs. Your speed on screen always uses the real hill.')),
+    h('div', {}, numberField('Air drag (CdA, m²)', settings.cda, 0.15, 0.7, (v) => void save({ cda: v }), 0.005),
+      h('span', { class: 'small' }, 'About 0.32 with hands on the hoods and 0.25 on aero bars. This matters most on flat roads.')),
+    h('div', {}, numberField('Rolling resistance (Crr)', settings.crr, 0.002, 0.012, (v) => void save({ crr: v }), 0.0005),
+      h('span', { class: 'small' }, 'About 0.005 for road tyres on ordinary asphalt and 0.004 on very smooth roads.')),
+    h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: settings.drafting,
+      onChange: (e: Event) => void save({ drafting: (e.target as HTMLInputElement).checked }) }), 'Draft behind simulated riders, which makes you faster for the same power'),
     h('label', {}, 'Your bike in the ride', h('select', { onChange: (e: Event) => void save({ bike: (e.target as HTMLSelectElement).value as BikeId }) },
       ...BIKES.map((b) => h('option', { value: b.id, selected: settings.bike === b.id }, b.name))),
       h('span', { class: 'small' }, 'This changes the look only, not your speed.')),
@@ -481,7 +538,14 @@ function settingsTab(): HTMLElement {
       h('option', { value: 'light', selected: settings.graphics === 'light' }, 'Lighter, for slower PCs')),
       h('span', { class: 'small' }, 'If the picture still stutters, the ride lowers its sharpness by itself.')),
     h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: settings.sound,
-      onChange: (e: Event) => void save({ sound: (e.target as HTMLInputElement).checked }) }), 'Play sounds for segments and workout steps'),
+      onChange: (e: Event) => void save({ sound: (e.target as HTMLInputElement).checked }) }), 'Play a chime for segments and workout steps'),
+    ...VOLUMES.map(({ id, name }) => {
+      const shown = h('output', {}, `${Math.round(settings.volumes[id] * 100)}%`);
+      return h('label', {}, h('span', {}, `${name}, loudness `, shown),
+        h('input', { type: 'range', min: 0, max: 100, step: 5, value: Math.round(settings.volumes[id] * 100),
+          onInput: (e: Event) => { shown.textContent = `${(e.target as HTMLInputElement).value}%`; },
+          onChange: (e: Event) => void save({ volumes: { ...settings.volumes, [id]: Number((e.target as HTMLInputElement).value) / 100 } }) }));
+    }),
     h('p', { class: 'small' }, `Version ${window.api.version}`));
 }
 
@@ -491,6 +555,9 @@ async function loadCourses(): Promise<void> {
   courses = (await window.api.courses()).flatMap((f: CourseFile) => {
     try { return [new Course(f)]; } catch { return []; }
   });
+  // In the order the list shows them, shortest first within a group.
+  const rank = (c: Course) => GROUPS.findIndex(([kind]) => kind === c.file.kind);
+  courses.sort((a, b) => rank(a) - rank(b) || (a.file.kind === 'race' ? 0 : a.lapLength - b.lapLength));
 }
 
 async function main(): Promise<void> {

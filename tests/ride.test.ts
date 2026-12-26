@@ -7,11 +7,11 @@ import { Store } from '../src/main/store';
 import { Course } from '../src/shared/course';
 import { encodeFit } from '../src/shared/fit';
 import { CDA, CRR, steadySpeed } from '../src/shared/physics';
-import { bestEfforts, caloriesFor, Ghost, rideTotals, type RideHeader } from '../src/shared/rides';
+import { caloriesFor, effortStats, Ghost, leaderboards, placeOf, rideTotals, type RideHeader } from '../src/shared/rides';
 import { RideSession } from '../src/shared/session';
 import { bundled, straight } from './helpers';
 
-const body = { riderKg: 75, bikeKg: 9 };
+const body = { riderKg: 75, bikeKg: 9, cda: CDA, crr: CRR };
 const header = (o: Partial<RideHeader> = {}): RideHeader => ({
   id: 'ride-1', courseId: 'test', courseName: 'Test road', startedAt: '2026-12-26T15:00:00.000Z', startDistance: 0, demo: false, ...o,
 });
@@ -28,7 +28,7 @@ describe('physics', () => {
     const v = steadySpeed(body, power, grade);
     const slope = Math.atan(grade);
     const force = 84 * 9.80665 * (Math.sin(slope) + CRR * Math.cos(slope)) + 0.5 * 1.225 * CDA * v * v;
-    expect(force * v).toBeCloseTo(power * 0.976, 0);
+    expect(force * v).toBeCloseTo(power, 0);
   });
 
   it('gives familiar speeds', () => {
@@ -40,6 +40,56 @@ describe('physics', () => {
 });
 
 describe('ride session', () => {
+  it('sends the trainer the same road that sets the speed', () => {
+    const s = session(straight(9000, (d) => 600 + d * 0.05));
+    ride(s, 400, 250);
+    const road = s.road(1);
+    expect(road.grade).toBeCloseTo(5, 1);
+    // What a trainer would demand at this speed with these values is what the rider is putting out.
+    const slope = Math.atan(road.grade / 100);
+    const force = 84 * 9.80665 * (Math.sin(slope) + road.crr! * Math.cos(slope)) + 0.5 * road.air! * s.speed ** 2;
+    expect(force * s.speed).toBeCloseTo(250, -0.5);
+  });
+
+  it('keeps a pace group with a rider who matches it, and says when they slip', () => {
+    const c = new Course(bundled('ironman-lake-placid'));
+    const go = (power: number) => {
+      const s = new RideSession({ course: c, header: header(), body, laps: 1, botCount: 3, ftp: 200, ghost: null, seed: 7, paceWkg: 2.4 });
+      ride(s, 1500, power);
+      return s;
+    };
+    const matched = go(180);
+    expect(matched.pace!.watts).toBe(180);
+    expect(matched.pace!.state(matched.distance)).toBe('with');
+    expect(matched.bots.bots).toHaveLength(8);
+    const weak = go(150);
+    expect(weak.pace!.state(weak.distance)).toBe('dropped');
+    weak.pace!.rejoin(weak.distance, weak.speed);
+    expect(weak.pace!.state(weak.distance)).toBe('with');
+    ride(weak, 60, 150);
+    expect(weak.pace!.gap(weak.distance)).toBeGreaterThan(-9);
+    expect(go(230).pace!.state(go(230).distance)).toBe('ahead');
+  });
+
+  it('records the average power of each second', () => {
+    const s = session(straight(9000, () => 100));
+    for (let i = 0; i < 300; i++) s.tick(0.1, { power: i % 2 ? 300 : 100, cadence: 85, hr: 140 });
+    expect(s.samples.power.at(-2)).toBe(200);
+  });
+
+  it('gives shelter only when drafting is on', () => {
+    const go = (drafting: boolean) => {
+      const s = new RideSession({ course: straight(9000, () => 100), header: header(), body, laps: 1, botCount: 1, ftp: 200, ghost: null, seed: 7, drafting });
+      for (let i = 0; i < 600; i++) {
+        s.bots.bots[0].d = s.distance + 2; s.bots.bots[0].speed = 9;
+        s.tick(0.1, { power: 200, cadence: 85, hr: 140 });
+      }
+      return s;
+    };
+    expect(go(true).speed).toBeGreaterThan(go(false).speed);
+    expect(go(true).road(1).air! / go(false).road(1).air!).toBeCloseTo(0.75, 2);
+  });
+
   it('waits for pedalling, pauses by itself at a standstill and resumes', () => {
     const s = session(straight(3000, () => 100));
     ride(s, 5, 0);
@@ -77,8 +127,18 @@ describe('ride session', () => {
     const a = slow.timer.efforts.find((e) => e.segmentId.startsWith('climb'))!;
     const b = fast.timer.efforts.find((e) => e.segmentId.startsWith('climb'))!;
     expect(b.seconds).toBeLessThan(a.seconds);
-    const best = bestEfforts([slow.toRide(), fast.toRide(), { ...fast.toRide(), demo: true, efforts: [{ ...b, seconds: 1 }] }], 'test');
-    expect(best.get(a.segmentId)).toBe(b.seconds);
+    const rides = [
+      { ...slow.toRide(), id: 'slow' }, { ...fast.toRide(), id: 'fast' },
+      { ...fast.toRide(), id: 'demo', demo: true, efforts: [{ ...b, seconds: 1 }] },
+      { ...fast.toRide(), id: 'elsewhere', courseId: 'other' },
+    ].map((r) => ({ ...r, efforts: effortStats(r) }));
+    const board = leaderboards(rides, 'test').get(a.segmentId)!;
+    expect(board.map((e) => e.rideId)).toEqual(['fast', 'slow']);
+    expect(board[0].seconds).toBe(b.seconds);
+    expect(board[1]).toMatchObject({ avgPower: 180, avgHr: 140 });
+    expect(placeOf(a.seconds, [b.seconds])).toBe(2);
+    // Rides saved before efforts kept their start time still rank, without averages.
+    expect(effortStats({ ...rides[0], efforts: [{ segmentId: 'x', lap: 0, seconds: 9 }] })).toEqual([{ segmentId: 'x', lap: 0, seconds: 9 }]);
   });
 
   it('does not time a segment joined halfway', () => {

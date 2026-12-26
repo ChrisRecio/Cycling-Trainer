@@ -16,6 +16,10 @@ export interface LandTextures {
 export const THEMES: Record<string, { grass: THREE.Color; dry: THREE.Color; canopy: THREE.Color; conifers: number }> = {
   adirondack: { grass: new THREE.Color(0.72, 0.86, 0.5), dry: new THREE.Color(1.15, 1.02, 0.58), canopy: new THREE.Color(0.045, 0.085, 0.03), conifers: 0.5 },
   laurentian: { grass: new THREE.Color(0.78, 0.92, 0.5), dry: new THREE.Color(1.2, 1.08, 0.6), canopy: new THREE.Color(0.05, 0.095, 0.03), conifers: 0.42 },
+  erie: { grass: new THREE.Color(0.8, 0.88, 0.52), dry: new THREE.Color(1.3, 1.14, 0.74), canopy: new THREE.Color(0.055, 0.095, 0.03), conifers: 0.12 },
+  cascadia: { grass: new THREE.Color(0.66, 0.88, 0.48), dry: new THREE.Color(0.98, 0.98, 0.56), canopy: new THREE.Color(0.03, 0.07, 0.032), conifers: 0.72 },
+  boreal: { grass: new THREE.Color(0.7, 0.84, 0.5), dry: new THREE.Color(1.1, 0.98, 0.58), canopy: new THREE.Color(0.034, 0.07, 0.03), conifers: 0.8 },
+  redwood: { grass: new THREE.Color(0.86, 0.84, 0.48), dry: new THREE.Color(1.45, 1.15, 0.6), canopy: new THREE.Color(0.032, 0.066, 0.026), conifers: 0.78 },
 };
 
 /** The heights of a drawn tile, so grass can stand exactly on it. */

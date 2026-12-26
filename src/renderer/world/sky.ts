@@ -1,14 +1,76 @@
 import * as THREE from 'three';
+import type { Weather } from '../../shared/weather';
 
 /** Sunlight, sky and haze. Everything outdoors shares the values here. */
 
-export const SUN = new THREE.Vector3(-0.62, 0.62, 0.48).normalize(); // clouds.webp is lit from here too
-export const SUN_COLOR = new THREE.Color(1, 0.9, 0.76);
-export const SUN_POWER = 4.6;
-const HAZE = new THREE.Color(0.56, 0.69, 0.84);
-const HAZE_LENGTH = 4200; // metres over which haze hides about two thirds of a hill
+export interface Light {
+  sun: THREE.Vector3;
+  sunColor: THREE.Color;
+  sunPower: number;
+  /** The colour far hills fade to, and the sky just above them. */
+  haze: THREE.Color;
+  /** Metres over which haze hides about two thirds of a hill. */
+  hazeLength: number;
+  /** What the haze turns to in front of the sun. */
+  hazeSun: THREE.Color;
+  zenith: THREE.Color;
+  /** Thin white band along the horizon. */
+  rim: THREE.Color;
+  glow: THREE.Color;
+  cloudLit: THREE.Color;
+  cloudShade: THREE.Color;
+  /** 0 for scattered clouds, 1 for a closed grey sky. */
+  cover: number;
+  /** Strength of the light from the whole sky. */
+  sky: number;
+  exposure: number;
+  /** 0 for dry ground, 1 for rain. */
+  wet: number;
+}
 
-const glsl = (c: THREE.Color | THREE.Vector3) => `vec3(${c.toArray().map((v) => v.toFixed(5)).join(', ')})`;
+const from = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z).normalize();
+const c = (r: number, g: number, b: number) => new THREE.Color(r, g, b);
+const CLOUDS_LIT_FROM = Math.atan2(0.48, -0.62); // where the light comes from in clouds.webp
+
+const DAY: Light = {
+  sun: from(-0.62, 0.62, 0.48), sunColor: c(1, 0.9, 0.76), sunPower: 4.6,
+  haze: c(0.56, 0.69, 0.84), hazeLength: 4200, hazeSun: c(1, 0.88, 0.68),
+  zenith: c(0.075, 0.2, 0.52), rim: c(0.86, 0.88, 0.88), glow: c(1, 0.85, 0.62),
+  cloudLit: c(2.8, 2.576, 2.24), cloudShade: c(0.4284, 0.5304, 0.6732), cover: 0, sky: 1.2, exposure: 0.92, wet: 0,
+};
+const LIGHTS: Record<Weather, Light> = {
+  day: DAY,
+  morning: {
+    ...DAY, sun: from(0.86, 0.3, 0.42), sunColor: c(1, 0.8, 0.58), sunPower: 3.9,
+    haze: c(0.66, 0.7, 0.76), hazeLength: 950, hazeSun: c(1.25, 0.98, 0.7),
+    zenith: c(0.12, 0.25, 0.52), rim: c(0.98, 0.86, 0.72), glow: c(1, 0.78, 0.5),
+    cloudLit: c(2.5, 2.05, 1.65), cloudShade: c(0.46, 0.5, 0.6), sky: 1.25,
+  },
+  evening: {
+    ...DAY, sun: from(-0.93, 0.29, 0.2), sunColor: c(1, 0.62, 0.32), sunPower: 4.7,
+    haze: c(0.72, 0.6, 0.58), hazeLength: 3000, hazeSun: c(1.35, 0.78, 0.4),
+    zenith: c(0.08, 0.16, 0.4), rim: c(1.05, 0.72, 0.48), glow: c(1.1, 0.62, 0.28),
+    cloudLit: c(2.7, 1.62, 0.95), cloudShade: c(0.46, 0.42, 0.5), sky: 1.6, exposure: 1.15,
+  },
+  overcast: {
+    ...DAY, sun: from(-0.4, 0.85, 0.32), sunColor: c(1, 0.98, 0.95), sunPower: 0.7,
+    haze: c(0.6, 0.64, 0.68), hazeLength: 2600, hazeSun: c(0.64, 0.67, 0.7),
+    zenith: c(0.44, 0.48, 0.53), rim: c(0.72, 0.74, 0.76), glow: c(0.12, 0.12, 0.11),
+    cloudLit: c(1.1, 1.12, 1.15), cloudShade: c(0.42, 0.46, 0.52), cover: 1, sky: 1.35, exposure: 1.05,
+  },
+  rain: {
+    ...DAY, sun: from(-0.4, 0.85, 0.32), sunColor: c(0.95, 0.98, 1), sunPower: 0.3,
+    haze: c(0.42, 0.46, 0.5), hazeLength: 1100, hazeSun: c(0.44, 0.48, 0.52),
+    zenith: c(0.27, 0.3, 0.34), rim: c(0.5, 0.53, 0.56), glow: c(0.04, 0.04, 0.04),
+    cloudLit: c(0.7, 0.73, 0.77), cloudShade: c(0.25, 0.28, 0.32), cover: 1, sky: 1.35, exposure: 1.15, wet: 1,
+  },
+};
+
+/** The light of the ride being drawn. Set before a world is built, because its shaders are written from it. */
+export let light: Light = DAY;
+export function setWeather(w: Weather): void { light = LIGHTS[w]; }
+
+export const glsl = (c: THREE.Color | THREE.Vector3) => `vec3(${c.toArray().map((v) => v.toFixed(5)).join(', ')})`;
 
 /** Distant land fades to blue, and to gold towards the sun, instead of a flat colour. */
 export function installHaze(): void {
@@ -17,20 +79,21 @@ export function installHaze(): void {
   THREE.ShaderChunk.fog_pars_fragment = '#ifdef USE_FOG\n varying vec3 vHaze;\n uniform float fogDensity; uniform vec3 fogColor;\n#endif';
   THREE.ShaderChunk.fog_fragment = `#ifdef USE_FOG
     float hazeDepth = length(vHaze);
-    float towardSun = max(0.0, dot(vHaze / max(hazeDepth, 0.001), ${glsl(SUN)}));
-    vec3 hazeTint = mix(fogColor, vec3(1.0, 0.88, 0.68), 0.45 * pow(towardSun, 5.0));
+    float towardSun = max(0.0, dot(vHaze / max(hazeDepth, 0.001), ${glsl(light.sun)}));
+    vec3 hazeTint = mix(fogColor, ${glsl(light.hazeSun)}, 0.45 * pow(towardSun, 5.0));
     vec3 hazeKeep = exp(-hazeDepth * fogDensity * vec3(0.8, 1.0, 1.35));
     gl_FragColor.rgb = gl_FragColor.rgb * hazeKeep + hazeTint * (1.0 - hazeKeep);
   #endif`;
 }
 
-export const haze = () => new THREE.FogExp2(HAZE, 1 / HAZE_LENGTH);
+export const haze = () => new THREE.FogExp2(light.haze, 1 / light.hazeLength);
 
 export class Sky {
   readonly mesh: THREE.Mesh;
   private readonly uniforms;
 
   constructor(clouds: THREE.Texture) {
+    const turn = (CLOUDS_LIT_FROM - Math.atan2(light.sun.z, light.sun.x)) / (Math.PI * 2);
     clouds.generateMipmaps = false;
     clouds.minFilter = THREE.LinearFilter;
     clouds.wrapS = THREE.RepeatWrapping;
@@ -43,20 +106,20 @@ export class Sky {
         void main() {
           vec3 d = normalize(v);
           float h = max(d.y, 0.0);
-          float s = max(dot(d, ${glsl(SUN)}), 0.0);
-          vec3 zenith = vec3(0.075, 0.2, 0.52);
-          vec3 low = ${glsl(HAZE)};
+          float s = max(dot(d, ${glsl(light.sun)}), 0.0);
+          vec3 zenith = ${glsl(light.zenith)};
+          vec3 low = ${glsl(light.haze)};
           vec3 col = mix(low, zenith, 1.0 - exp(-h * 3.1));
-          col = mix(col, vec3(0.86, 0.88, 0.88), 0.45 * exp(-h * 11.0));
-          vec3 glow = vec3(1.0, 0.85, 0.62) * (0.16 * pow(s, 6.0) + 0.45 * pow(s, 60.0));
+          col = mix(col, ${glsl(light.rim)}, 0.45 * exp(-h * 11.0));
+          vec3 glow = ${glsl(light.glow)} * (0.16 * pow(s, 6.0) + 0.45 * pow(s, 60.0));
           col += glow;
-          col += disc * vec3(1.0, 0.92, 0.78) * 45.0 * smoothstep(0.99985, 0.99995, s);
-          vec2 at = vec2(atan(d.z, d.x) / 6.2831853 + 0.5 + drift, sqrt(asin(min(1.0, h)) / 1.5707963));
+          col += disc * ${(1 - light.cover).toFixed(1)} * ${glsl(light.glow)} * 45.0 * smoothstep(0.99985, 0.99995, s);
+          vec2 at = vec2(atan(d.z, d.x) / 6.2831853 + 0.5 + drift + ${turn.toFixed(4)}, sqrt(asin(min(1.0, h)) / 1.5707963));
           vec3 c = texture2D(clouds, at).rgb;
-          vec3 lit = c.r * 1.6 * vec3(1.0, 0.92, 0.80) * 1.75 + c.g * vec3(0.42, 0.52, 0.66) * 1.02;
+          vec3 lit = c.r * ${glsl(light.cloudLit)} + c.g * ${glsl(light.cloudShade)};
           float far = exp(-h * 9.0);
           lit = mix(lit, low * 1.12, far * 0.75);
-          col = mix(col, lit, c.b * (1.0 - 0.45 * far) * smoothstep(0.0, 0.03, h));
+          col = mix(col, lit, c.b * (1.0 - 0.45 * far) * smoothstep(0.0, 0.03, h) * ${(1 - light.cover * 0.72).toFixed(3)});
           if (d.y < 0.0) col = mix(low, vec3(0.12, 0.15, 0.08), smoothstep(0.0, -0.12, d.y)); // the ground's own glow
           gl_FragColor = vec4(col, 1.0);
         }`,

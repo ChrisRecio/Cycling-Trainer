@@ -46,11 +46,13 @@ try {
   await shot(page, 'devices');
 
   await page.getByRole('button', { name: 'Settings' }).click();
-  await page.getByLabel('Your bike in the ride').selectOption('aero');
+  await page.getByLabel('Your bike in the ride').selectOption('beam');
   await shot(page, 'settings');
   await page.getByRole('navigation').getByRole('button', { name: 'Ride', exact: true }).click();
-  await page.getByRole('button', { name: /Mont-Tremblant/ }).click();
+  await page.getByRole('button', { name: /^Ironman Mont-Tremblant/ }).click();
   await page.getByRole('heading', { name: 'Ironman Mont-Tremblant' }).waitFor();
+  await page.getByLabel('Pace partners').selectOption('2.5');
+  await page.getByLabel('Weather').selectOption('rain');
   // Draw only when asked. Without a graphics card the frame loop would keep the machine busy for minutes.
   await page.evaluate(() => { window.requestAnimationFrame = () => 0; });
   await page.getByRole('button', { name: 'Try without a trainer' }).click();
@@ -68,6 +70,8 @@ try {
   await drawn(page);
   assert.ok(state.distance > 700, `rode ${state.distance} m`);
   assert.ok(state.triangles > 500000, `drew ${state.triangles} triangles`);
+  await page.getByText('Pace group: 2.5 W/kg, 188 W').waitFor();
+  await page.getByText('You are ahead of them').waitFor();
   await shot(page, 'ride');
 
   // Hold a power instead of the hills, change it, and go back.
@@ -107,8 +111,11 @@ try {
       await shot(page, name);
     }
   }
+  const segmentId = await page.evaluate(() => window.__ride.o.session.timer.segments[0].id);
   const ridden = await page.evaluate(() => window.__ride.o.session.kilojoules);
   await page.keyboard.press('f');
+  await page.keyboard.press('a');
+  await page.getByRole('button', { name: 'Sit up (A)' }).waitFor();
   await page.keyboard.press('Escape');
   await page.evaluate(() => { window.__ride.frame(); }); // one turn of the real frame loop
   await page.getByText('fps, slowest frame').waitFor();
@@ -132,6 +139,27 @@ try {
   await page.getByRole('button', { name: 'Done' }).click();
   await page.getByRole('button', { name: 'Show FIT file' }).waitFor();
   await shot(page, 'history');
+
+  // Three rides over the first segment, as if they had been done with a trainer.
+  const rideDir = path.join(dir, 'data', 'rides');
+  const saved = JSON.parse(fs.readFileSync(path.join(rideDir, fs.readdirSync(rideDir)[0]), 'utf8'));
+  [101, 95, 99].forEach((seconds, i) => fs.writeFileSync(path.join(rideDir, `ride-${i}.json`), JSON.stringify({
+    ...saved, id: `ride-${i}`, demo: false, startedAt: `2026-01-0${i + 1}T12:00:00.000Z`,
+    efforts: [{ segmentId, lap: 0, seconds, at: 10 }],
+  })));
+  await page.reload();
+  await page.getByRole('button', { name: /^Ironman Mont-Tremblant/ }).click();
+  await page.getByText('best of 3').click();
+  const board = page.locator('dialog.board');
+  assert.deepEqual(await board.locator('tbody b').allTextContents(), ['1:35', '1:39', '1:41']);
+  await shot(page, 'leaderboard');
+  await board.getByRole('button', { name: 'Open ride' }).nth(1).click();
+  await page.getByRole('button', { name: '2nd of 3' }).click();
+  await board.getByText('This ride').waitFor();
+  await shot(page, 'leaderboard-summary');
+  await board.getByRole('button', { name: 'Close' }).click();
+  await page.getByRole('button', { name: 'Done' }).click();
+  await page.evaluate(() => { window.requestAnimationFrame = () => 0; }); // the reload brought it back
 
   // Set an FTP, build a workout and save it.
   await page.getByRole('navigation').getByRole('button', { name: 'Workouts' }).click();

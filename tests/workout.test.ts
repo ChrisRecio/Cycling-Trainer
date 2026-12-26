@@ -112,7 +112,7 @@ describe('riding a workout', () => {
   it('runs inside a ride and is kept with it', () => {
     const run = new WorkoutRun(mine, 200);
     const s = new RideSession({
-      course: straight(9000, () => 100), laps: 1, botCount: 0, ftp: 200, ghost: null, workout: run, body: { riderKg: 75, bikeKg: 9 },
+      course: straight(9000, () => 100), laps: 1, botCount: 0, ftp: 200, ghost: null, workout: run, body: { riderKg: 75, bikeKg: 9, cda: 0.32, crr: 0.005 },
       header: { id: 'r', courseId: 'test', courseName: 'Test', startedAt: '2026-12-26T15:00:00Z', startDistance: 0, demo: false },
     });
     for (let i = 0; i < 100; i++) s.tick(0.1, { power: 0, cadence: 0, hr: 0 });
