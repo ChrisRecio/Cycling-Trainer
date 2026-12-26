@@ -125,13 +125,33 @@ function createWindow(): void {
   });
 
   let pick: ((id: string) => void) | null = null;
+  let known: { id: string; name: string } | null = null;
   win.webContents.on('select-bluetooth-device', (event, devices, callback) => {
     event.preventDefault(); // the list keeps growing until something is picked
     pick = callback;
+    if (known) {
+      const { id, name } = known;
+      const d = devices.find((x) => x.deviceId === id) ?? devices.find((x) => x.deviceName === name);
+      if (d) { callback(d.deviceId); pick = null; }
+      return;
+    }
     win?.webContents.send('ble-found', devices.map((d) => ({ id: d.deviceId, name: d.deviceName })));
   });
   ipcMain.removeAllListeners('ble-pick');
-  ipcMain.on('ble-pick', (_e, id: string) => { pick?.(id); pick = null; });
+  ipcMain.on('ble-pick', (_e, id: string) => { known = null; pick?.(id); pick = null; });
+
+  ipcMain.removeHandler('bleReconnect');
+  ipcMain.handle('bleReconnect', async (_e, kind: SavedDevice['kind'], id: string, name: string) => {
+    known = { id, name };
+    const giveUp = setTimeout(() => { pick?.(''); pick = null; }, 20_000);
+    try {
+      // Chromium opens Bluetooth only after a click. The rider chose this device with one before.
+      await win?.webContents.executeJavaScript(`window.reconnectBle(${JSON.stringify(kind)})`, true);
+    } finally {
+      clearTimeout(giveUp);
+      known = null;
+    }
+  });
 
   void win.loadFile(path.join(__dirname, 'renderer', 'index.html'));
   win.on('closed', () => { win = null; });

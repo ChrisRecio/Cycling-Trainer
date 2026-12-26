@@ -14,7 +14,7 @@ import { RideScreen } from './ui/rideScreen';
 import { WorkoutsTab } from './ui/workouts';
 import { loadWorld, type WorldAssets } from './world/world';
 
-declare global { interface Window { api: Api } }
+declare global { interface Window { api: Api; reconnectBle: (kind: SavedDevice['kind']) => Promise<void> } }
 
 type Tab = 'ride' | 'workouts' | 'devices' | 'history' | 'settings';
 const TABS: [Tab, string][] = [['ride', 'Ride'], ['workouts', 'Workouts'], ['devices', 'Trainer and sensors'], ['history', 'Past rides'], ['settings', 'Settings']];
@@ -455,6 +455,8 @@ function showFit(id: string): void {
 
 let bleNote = '';
 let blePicking: SavedDevice['kind'] | null = null;
+/** What the search calls the chosen device. Unlike the page's own name for it, this stays the same between starts. */
+let picked = '';
 let bleFound: { id: string; name: string }[] = [];
 
 function devicesTab(): HTMLElement {
@@ -472,7 +474,7 @@ function devicesTab(): HTMLElement {
         h('button', { onClick: () => void useDevice(kind, d) }, 'Use this one')))),
       blePicking === kind ? h('div', {},
         h('ul', { class: 'found' }, ...bleFound.map((d) => h('li', {}, h('span', {}, `${d.name || 'Unnamed device'} (Bluetooth)`),
-          h('button', { onClick: () => window.api.pickBle(d.id) }, 'Use this one')))),
+          h('button', { onClick: () => { picked = d.id; window.api.pickBle(d.id); } }, 'Use this one')))),
         h('p', {}, 'Searching over Bluetooth…'),
         h('button', { onClick: () => window.api.pickBle('') }, 'Stop searching'))
         : h('button', { disabled: blePicking !== null, onClick: () => void pairBle(kind) }, 'Search Bluetooth'));
@@ -504,15 +506,19 @@ async function pairBle(kind: SavedDevice['kind']): Promise<void> {
   bleNote = '';
   bleFound = [];
   blePicking = kind;
+  picked = '';
+  devices.searching = true;
+  window.api.pickBle(''); // ends a search for known devices
   render();
   try {
-    await useDevice(kind, await devices.connectBle(kind));
+    await useDevice(kind, await devices.connectBle(kind, () => picked));
   } catch (e) {
     const { name, message } = e as Error;
     bleNote = name === 'NotFoundError' ? 'No Bluetooth device was chosen. Check that Bluetooth is on and that no other app is using the device.'
       : `Could not connect over Bluetooth: ${message}`;
   }
   blePicking = null;
+  devices.searching = false;
   render();
 }
 
@@ -633,6 +639,7 @@ async function main(): Promise<void> {
   });
   update = await window.api.updateStatus();
   window.api.onBleFound((list) => { bleFound = list; if (blePicking) render(); });
+  window.reconnectBle = async (kind) => { await devices.connectBle(kind, () => devices.saved(kind)?.id ?? ''); };
   await loadCourses();
   await workouts.load();
   rides = await window.api.rides();

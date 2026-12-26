@@ -13,7 +13,7 @@ const api = {
   version: __APP_VERSION__,
   ...Object.fromEntries([
     'settings', 'saveSettings', 'courses', 'importGpx', 'deleteCourse', 'workouts', 'saveWorkout', 'deleteWorkout', 'rides', 'ride', 'deleteRide',
-    'beginRide', 'logRide', 'endRide', 'recovered', 'showFit', 'updateStatus', 'checkForUpdate', 'setUpdateKey', 'installUpdate', 'antScan', 'antConnect', 'antStop',
+    'beginRide', 'logRide', 'endRide', 'recovered', 'showFit', 'updateStatus', 'checkForUpdate', 'setUpdateKey', 'installUpdate', 'bleReconnect', 'antScan', 'antConnect', 'antStop',
   ].map((name) => [name, call(name)])),
 };
 

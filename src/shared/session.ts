@@ -94,7 +94,8 @@ export class RideSession {
     this.sampled = { time: this.time, kilojoules: this.kilojoules };
   }
 
-  get running(): boolean { return !this.paused && !this.waiting && !this.finished; }
+  /** Without the trainer's signal the ride stands still, instead of coasting at zero watts. */
+  get running(): boolean { return !this.paused && !this.waiting && !this.finished && !this.input.lost; }
 
   private get shelter(): number { return this.drafting ? 0.75 : 1; }
   /** The road as the trainer should imitate it, so its resistance and the speed on screen agree. */

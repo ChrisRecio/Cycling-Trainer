@@ -92,5 +92,7 @@ export interface Api {
   /** Bluetooth devices seen while a search is open. */
   onBleFound(fn: (devices: { id: string; name: string }[]) => void): void;
   pickBle(id: string): void;
+  /** Look for a device used before, without a click. Runs `window.reconnectBle(kind)` once the search may start. */
+  bleReconnect(kind: SavedDevice['kind'], id: string, name: string): Promise<void>;
   version: string;
 }

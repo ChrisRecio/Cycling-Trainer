@@ -4,7 +4,7 @@ import { placeOf, SAMPLE_KEYS, type Ride, type RideSamples } from '../../shared/
 import type { PaceState } from '../../shared/pace';
 import type { RiderInput, RideSession } from '../../shared/session';
 import { lengthOf, previewBlocks, type RunEvent } from '../../shared/workout';
-import type { Devices } from '../devices';
+import type { Devices, Link } from '../devices';
 import { World, type WorldAssets } from '../world/world';
 import { dot, drawMap, drawProfile, drawWorkout, gradeColor } from './charts';
 import { fmt, h } from './dom';
@@ -305,10 +305,21 @@ export class RideScreen {
     this.drawNearby(distance, ghostD);
     this.drawWorkoutCard();
 
-    const lost = !demo && devices.link.trainer !== 'live';
-    const message = session.paused ? '' : lost ? 'Trainer signal lost. Reconnecting…' : session.waiting ? 'Start pedalling' : '';
+    const lost = !demo && (devices.link.trainer !== 'live' || session.input.lost);
+    const message = session.paused ? '' : lost ? devices.trouble : session.waiting ? 'Start pedalling' : '';
     this.banner.hidden = !message;
     this.banner.textContent = message;
+    this.watchHeart();
+  }
+
+  private heart: Link | null = null;
+  /** Say once when the heart rate goes quiet, and once when it is back. */
+  private watchHeart(): void {
+    const now = this.o.devices.link.heartRate;
+    if (this.o.demo || now === this.heart) return;
+    if (now === 'lost' && this.heart === 'live') this.toast('No heartbeat from your monitor. Looking for it…');
+    else if (now === 'live' && this.heart === 'lost') this.toast('Heart rate is back.');
+    if (now === 'live' || now === 'lost') this.heart = now;
   }
 
   /** Within 5% of what the step asked for counts as holding it. */
