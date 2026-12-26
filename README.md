@@ -4,7 +4,7 @@ A single-player Windows game for riding real courses on a smart trainer. The roa
 
 - **Courses:** Ironman Lake Placid and Ironman Mont-Tremblant (two laps each), nine shorter routes, plus any GPX route you import.
 - **Hardware:** ANT+ through a USB stick, or Bluetooth. Built for the Garmin Tacx Flux 2 and a standard heart rate monitor.
-- **On the road:** climb and sprint segments with personal bests, your own past rides as ghosts, and simulated riders for company.
+- **On the road:** climb and sprint segments with a leaderboard of your own efforts, your own past rides as ghosts, and simulated riders for company.
 - **The view:** the real hills, mountains and lakes around every bundled course, with forests, grass, riders and light drawn in detail. Settings has a lighter option for slower PCs.
 - **Workouts:** a library with warm-ups, intervals and cool-downs, a builder for your own, and two FTP tests. The trainer holds the target power.
 - **Your data:** every ride is saved as a FIT file in `Documents\Cycling Trainer`, ready to import into Garmin Connect.
