@@ -1,6 +1,7 @@
 """The real hills around each course, as a height grid the ride draws: src/renderer/public/world/land-<course>.pack.
 
 Heights sit on the course's own metre grid (see src/shared/course.ts), south row first.
+Usage: python fetch_terrain.py [route ids]
 """
 import json
 import math
@@ -15,6 +16,7 @@ from rasterio.vrt import WarpedVRT
 from scipy import ndimage
 
 import elevation
+from routes import chosen
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "graphics"))
 from pack import write_pack  # noqa: E402
@@ -37,10 +39,9 @@ def tiles(source, lon, lat):
             yield elevation.HRDEM.format(t=t)
 
 
-for name, source in (("lake-placid", "usgs"), ("mont-tremblant", "hrdem")):
-    if sys.argv[1:] and name not in sys.argv[1:]:
-        continue
-    pts = np.array(json.loads((ROOT / f"courses/ironman-{name}.json").read_text())["points"])
+for spec in chosen():
+    name, source = spec["id"], spec["elevation"]
+    pts = np.array(json.loads((ROOT / f"courses/{name}.json").read_text())["points"])
     lon0, lat0 = pts[0, :2]
     per_lon = PER_LAT * math.cos(math.radians(lat0))
     x, y = (pts[:, 0] - lon0) * per_lon, (pts[:, 1] - lat0) * PER_LAT
@@ -65,6 +66,6 @@ for name, source in (("lake-placid", "usgs"), ("mont-tremblant", "hrdem")):
     i, j = np.round((x - x0) / STEP).astype(int), np.round((y - y0) / STEP).astype(int)
     print(name, w, "x", h, f"heights {z.min():.0f}-{z.max():.0f} m, missing {missing.mean():.2%},",
           f"off the road by {np.abs(z[j, i] - pts[:, 2]).mean():.1f} m on average")
-    write_pack(ROOT / f"src/renderer/public/world/land-ironman-{name}.pack",
+    write_pack(ROOT / f"src/renderer/public/world/land-{name}.pack",
                {"x": float(x0), "y": float(y0), "step": STEP, "width": w, "height": h},
                {"decimetres": np.round(z * 10).astype("<i2")})

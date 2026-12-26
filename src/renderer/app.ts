@@ -1,6 +1,6 @@
 import type { Api, RideWithEfforts, SavedDevice, Settings, UpdateStatus } from '../shared/api';
 import { BIKES, type BikeId } from '../shared/bikes';
-import { Course, type CourseFile } from '../shared/course';
+import { Course, type CourseFile, type CourseKind } from '../shared/course';
 import { PACE_RANGE } from '../shared/pace';
 import { stepSpeed } from '../shared/physics';
 import { caloriesFor, Ghost, leaderboards, placeOf, rideTotals, type BoardEntry, type Ride } from '../shared/rides';
@@ -50,7 +50,7 @@ const course = () => courses.find((c) => c.file.id === choice.courseId) ?? cours
 
 function selectCourse(c: Course): void {
   choice.courseId = c.file.id;
-  choice.laps = c.file.id.startsWith('gpx-') ? 1 : c.maxLaps;
+  choice.laps = c.usualLaps;
   choice.start = 0;
   choice.ghostId = '';
 }
@@ -63,9 +63,12 @@ async function save(patch: Partial<Settings>): Promise<void> {
 
 /* ---------- frame ---------- */
 
+let shownTab: Tab | null = null;
 function render(): void {
   if (riding || loading || summaryOpen) return;
   const body = { ride: rideTab, workouts: () => workouts.view(), devices: devicesTab, history: historyTab, settings: settingsTab }[tab]();
+  const scrolled = shownTab === tab ? root.querySelector('.course-list')?.scrollTop ?? 0 : 0;
+  shownTab = tab;
   root.replaceChildren(
     h('header', {},
       h('h1', {}, 'Cycling Trainer', h('span', { class: 'version' }, window.api.version)),
@@ -74,6 +77,9 @@ function render(): void {
       }, name))),
       links()),
     h('main', { class: tab }, body));
+  // Choosing something redraws the page, so keep a long list where it was.
+  const list = root.querySelector('.course-list');
+  if (list) list.scrollTop = scrolled;
   root.dispatchEvent(new Event('shown'));
 }
 
@@ -150,6 +156,8 @@ function estimateLap(c: Course): number {
   return t;
 }
 
+const GROUPS: [CourseKind | undefined, string][] = [['race', 'Race courses'], ['flat', 'Flat'], ['rolling', 'Rolling'], ['climb', 'Climbs'], [undefined, 'Imported']];
+
 function rideTab(): HTMLElement {
   const c = course();
   const segments = findSegments(c);
@@ -190,17 +198,20 @@ function rideTab(): HTMLElement {
   const live = devices.link.trainer === 'live';
   return h('div', { class: 'ride-layout' },
     h('aside', { class: 'course-list' },
-      ...courses.map((x) => h('button', {
-        class: x === c ? 'course on' : 'course', onClick: () => { selectCourse(x); render(); },
-      },
-      h('strong', {}, x.file.name), h('span', {}, x.file.location),
-      h('span', {}, `${fmt.distU(x.lapLength)} ${x.isLoop ? 'per lap' : 'one way'}, ${fmt.height(x.gainPerLap)} up`))),
+      ...GROUPS.flatMap(([kind, title]) => {
+        const list = courses.filter((x) => x.file.kind === kind);
+        return list.length ? [h('h3', {}, title), ...list.map((x) => h('button', {
+          class: x === c ? 'course on' : 'course', onClick: () => { selectCourse(x); render(); },
+        },
+        h('strong', {}, x.file.name), h('em', { title: `At ${Math.round(settings.ftp * 0.7)} W` }, fmt.about(estimateLap(x))), h('span', {}, x.file.location),
+        h('span', {}, `${fmt.distU(x.lapLength)}${x.maxLaps > 1 ? ' a lap' : ''}, ${fmt.height(x.gainPerLap)} up`)))] : [];
+      }),
       h('button', { onClick: () => void importGpx() }, 'Import a GPX route…')),
     h('section', { class: 'course-view' },
       settings.profileSet ? null : profileCard(),
       h('div', { class: 'course-head' },
         h('div', {}, h('h2', {}, c.file.name),
-          h('p', {}, `${fmt.distU(finish)}, ${fmt.height(c.gainPerLap * choice.laps)} of climbing. About ${fmt.time(estimateLap(c) * choice.laps).replace(/:\d\d$/, '')} h at ${Math.round(settings.ftp * 0.7)} W.`)),
+          h('p', {}, `${fmt.distU(finish)}, ${fmt.height(c.gainPerLap * choice.laps)} of climbing. About ${fmt.about(estimateLap(c) * choice.laps)} at ${Math.round(settings.ftp * 0.7)} W.`)),
         c.file.id.startsWith('gpx-') ? h('button', {
           class: 'danger', onClick: () => confirmDelete(`Remove "${c.file.name}"? Rides on it stay, but can no longer be raced or exported.`, 'Remove route', async () => {
             await window.api.deleteCourse(c.file.id);
@@ -628,6 +639,9 @@ async function loadCourses(): Promise<void> {
   courses = (await window.api.courses()).flatMap((f: CourseFile) => {
     try { return [new Course(f)]; } catch { return []; }
   });
+  // In the order the list shows them, shortest first within a group.
+  const rank = (c: Course) => GROUPS.findIndex(([kind]) => kind === c.file.kind);
+  courses.sort((a, b) => rank(a) - rank(b) || (a.file.kind === 'race' ? 0 : a.lapLength - b.lapLength));
 }
 
 async function main(): Promise<void> {
