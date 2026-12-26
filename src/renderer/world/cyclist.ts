@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { loadPack, loadTexture } from './assets';
+import type { BikeId } from '../../shared/bikes';
 import { BB, bikeGeometry, CRANK_R, partsMaterial, PEDAL_Z, WHEEL_R, WHEELS } from './bike';
 
 /** A rider and road bike facing +X. The body comes from tools/graphics/build_riders.py. */
@@ -161,7 +162,7 @@ function ponytail(meta: RiderMeta): THREE.BufferGeometry {
   return onHead(g, meta);
 }
 
-export interface CyclistLook { jersey: number; accent?: number; frame?: number; skin?: number; hair?: number; female?: boolean; ghost?: boolean; shadows?: boolean }
+export interface CyclistLook { jersey: number; accent?: number; frame?: number; bike?: BikeId; skin?: number; hair?: number; female?: boolean; ghost?: boolean; shadows?: boolean }
 
 const lensMaterial = new THREE.MeshStandardMaterial({ color: 0x33211a, metalness: 0.85, roughness: 0.12, side: THREE.DoubleSide });
 
@@ -214,15 +215,15 @@ export class Cyclist {
       this.lean.add(o);
       return o;
     };
-    const bike = bikeGeometry();
+    const bike = bikeGeometry(look.bike ?? 'climber');
     const parts = partsMaterial();
-    mesh(bike.frame, this.keep(new THREE.MeshPhysicalMaterial({ color: look.frame ?? 0x23272d, roughness: 0.38, clearcoat: 1, clearcoatRoughness: 0.08 })));
+    mesh(bike.frame, this.keep(new THREE.MeshPhysicalMaterial({ color: look.frame ?? 0x23272d, vertexColors: true, roughness: 0.38, clearcoat: 1, clearcoatRoughness: 0.08 })));
     mesh(bike.fittings, parts);
-    for (const x of WHEELS) {
-      const w = mesh(bike.wheel, parts);
+    WHEELS.forEach((x, i) => {
+      const w = mesh(bike.wheels[i ? 0 : 1], parts); // WHEELS starts at the back
       w.position.set(x, WHEEL_R, 0);
       this.wheels.push(w);
-    }
+    });
     this.crank = mesh(bike.cranks, parts);
     this.crank.position.set(BB.x, BB.y, 0);
     for (let i = 0; i < 2; i++) this.pedals.push(mesh(bike.pedal, parts));

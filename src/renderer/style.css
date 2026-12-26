@@ -26,6 +26,7 @@ button:disabled, select:disabled { opacity: .5; cursor: default; }
 .primary { background: var(--gold); border-color: var(--gold); color: #1d1a08; font-weight: 700; }
 .large { font-size: 1.25rem; padding: .7rem 2.6rem; }
 .danger { color: #ffb7a3; }
+input[type=color] { width: 5rem; height: 2.2rem; padding: 2px; background: none; border: 1px solid var(--soft); border-radius: 5px; }
 input[type=range] { accent-color: var(--gold); width: 100%; }
 label { display: grid; gap: .35rem; color: var(--soft); font-size: .92rem; }
 label output { color: var(--text); }
