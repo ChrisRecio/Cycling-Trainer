@@ -50,7 +50,9 @@ export class BotField {
     this.rnd = random(seed);
     const { rnd } = this;
     for (let i = 0; i < count; i++) {
-      const d = playerD + (i + 0.5) * (900 / count) - 300 + (rnd() - 0.5) * 40;
+      let d = playerD + (i + 0.5) * (900 / count) - 300 + (rnd() - 0.5) * 40;
+      // Before the start line, a loop has road from the previous lap; other courses have none.
+      if (!course.isLoop && d < 0) d = 5 + rnd() * 295;
       this.bots.push({
         name: NAMES[i % NAMES.length],
         body: { riderKg: 55 + rnd() * 32, bikeKg: 8 },
@@ -64,7 +66,7 @@ export class BotField {
   }
 
   private clamp(d: number): number {
-    return this.course.isLoop ? Math.max(0, d) : Math.min(this.course.lapLength, Math.max(0, d));
+    return this.course.isLoop ? d : Math.min(this.course.lapLength, Math.max(0, d));
   }
 
   /** `playerWkg` is your recent average effort in W/kg. */

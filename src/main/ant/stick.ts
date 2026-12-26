@@ -46,6 +46,7 @@ export class AntStick extends EventEmitter {
   private sending: Uint8Array | null = null;
   private sentAt = 0;
   private ticker: ReturnType<typeof setInterval> | null = null;
+  private beats = -1;
   private body = { riderKg: 75, bikeKg: 9 };
   private closed = false;
 
@@ -86,6 +87,7 @@ export class AntStick extends EventEmitter {
   async connect(devices: AntDevice[], body: { riderKg: number; bikeKg: number }): Promise<void> {
     await this.init();
     this.body = body;
+    this.beats = -1;
     this.lastHeard = {};
     this.live = {};
     for (const { kind, id } of devices) {
@@ -188,6 +190,12 @@ export class AntStick extends EventEmitter {
     if (this.scanning) { this.reportFound(data); return; }
     const kind = (Object.keys(PROFILE) as DeviceKind[]).find((k) => PROFILE[k].channel === (data[0] & 0x1f));
     if (!kind) return;
+    if (kind === 'heartRate') {
+      // A monitor that has lost the pulse repeats its last rate for ever. Only a new beat is news.
+      const { beats } = decodeHeartRatePage(page);
+      if (beats === this.beats) return;
+      this.beats = beats;
+    }
     this.lastHeard[kind] = Date.now();
     if (!this.live[kind]) {
       this.live[kind] = true;
@@ -202,8 +210,8 @@ export class AntStick extends EventEmitter {
       const d = decodeTrainerPage(page);
       if (d) this.emit('data', d);
     } else {
-      const hr = decodeHeartRatePage(page);
-      if (hr !== null) this.emit('data', { hr });
+      const { hr } = decodeHeartRatePage(page);
+      if (hr > 0) this.emit('data', { hr });
     }
   }
 

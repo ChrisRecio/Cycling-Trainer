@@ -9,7 +9,7 @@ export function decodeTrainerPage(p: Uint8Array): TrainerData | null {
       const speed = p[4] | (p[5] << 8);
       const out: TrainerData = {};
       if (speed !== 0xffff) out.speed = speed / 1000;
-      if (p[6] !== 0xff && p[6] > 0) out.hr = p[6];
+      // Its heart rate byte is ignored: it can disagree with the rider's own monitor.
       return out;
     }
     case 0x19: { // trainer data
@@ -44,7 +44,7 @@ export function userConfigPage(riderKg: number, bikeKg: number): Uint8Array {
   return Uint8Array.of(0x37, user & 0xff, user >> 8, 0xff, 0x0f | ((bike & 0x0f) << 4), bike >> 4, wheelCm, 0x00);
 }
 
-/** Heart rate in beats per minute; every ANT+ heart rate page carries it in the last byte. */
-export function decodeHeartRatePage(p: Uint8Array): number | null {
-  return p[7] > 0 ? p[7] : null;
+/** Every ANT+ heart rate page ends with a running count of beats and the rate per minute. */
+export function decodeHeartRatePage(p: Uint8Array): { beats: number; hr: number } {
+  return { beats: p[6], hr: p[7] };
 }

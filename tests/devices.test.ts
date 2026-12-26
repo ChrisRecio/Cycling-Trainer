@@ -85,6 +85,16 @@ describe('ANT+ stick', () => {
     expect(gradeOf(usb.pages(0x33).at(-1)!)).toBeCloseTo(-3.25);
   });
 
+  it('stops trusting a heart rate that keeps repeating without new beats', async () => {
+    const usb = new FakeStick();
+    stick = new AntStick(usb);
+    const seen: number[] = [];
+    stick.on('data', (d: TrainerData) => { if (d.hr) seen.push(d.hr); });
+    await stick.connect([{ kind: 'heartRate', id: 777 }], body);
+    for (const [beats, hr] of [[9, 72], [9, 72], [9, 72], [10, 75], [10, 75]]) usb.page(1, [4, 0, 0, 0, 0, 0, beats, hr]);
+    expect(seen).toEqual([72, 75]);
+  });
+
   it('sends the hill again when the radio message fails', async () => {
     const usb = new FakeStick();
     stick = new AntStick(usb);
@@ -146,11 +156,12 @@ describe('messages', () => {
     const v = new DataView(ftmsSimulation(-4.25).buffer);
     expect(v.getUint8(0)).toBe(0x11);
     expect(v.getInt16(3, true)).toBe(-425);
-    // Speed 30.00 km/h, cadence 90 rpm, power 215 W, heart rate 150.
+    // Speed 30.00 km/h, cadence 90 rpm, power 215 W, and a heart rate that is ignored.
     const b = Uint8Array.of(0x44, 0x02, 0xb8, 0x0b, 180, 0, 215, 0, 150);
-    expect(decodeIndoorBike(new DataView(b.buffer))).toEqual({ speed: 30 / 3.6, cadence: 90, power: 215, hr: 150 });
+    expect(decodeIndoorBike(new DataView(b.buffer))).toEqual({ speed: 30 / 3.6, cadence: 90, power: 215 });
     expect(decodeHeartRate(new DataView(Uint8Array.of(0, 128).buffer))).toBe(128);
     expect(decodeHeartRate(new DataView(Uint8Array.of(1, 128, 0).buffer))).toBe(128);
+    expect(decodeHeartRate(new DataView(Uint8Array.of(0b100, 72).buffer))).toBeNull();
     expect([...tacxFrame(trackResistancePage(0))].slice(0, 5)).toEqual([0xa4, 9, 0x4f, 5, 0x33]);
   });
 });

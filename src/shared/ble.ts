@@ -25,7 +25,6 @@ export function decodeIndoorBike(v: DataView): TrainerData {
   if (has(6)) { out.power = Math.max(0, v.getInt16(at, true)); at += 2; }
   if (has(7)) at += 2; // average power
   if (has(8)) at += 5; // energy
-  if (has(9)) { const hr = v.getUint8(at); if (hr) out.hr = hr; }
   return out;
 }
 
@@ -45,7 +44,9 @@ export function ftmsSimulation(gradePercent: number, crr = 0.004, cw = 0.39): Ui
 }
 
 export function decodeHeartRate(v: DataView): number | null {
-  const bpm = v.getUint8(0) & 1 ? v.getUint16(1, true) : v.getUint8(1);
+  const flags = v.getUint8(0);
+  if ((flags & 0b110) === 0b100) return null; // the strap says it is not touching skin
+  const bpm = flags & 1 ? v.getUint16(1, true) : v.getUint8(1);
   return bpm > 0 ? bpm : null;
 }
 
