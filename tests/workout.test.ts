@@ -42,7 +42,7 @@ describe('workout targets', () => {
       const blocks = previewBlocks(w, 250);
       blocks.slice(1).forEach((b, i) => expect(b.start).toBe(blocks[i].end));
       expect(lengthOf(blocks) / 60).toBeGreaterThan(15);
-      expect(lengthOf(blocks) / 60).toBeLessThan(100);
+      expect(lengthOf(blocks) / 60).toBeLessThan(140);
       expect(blocks[0].label).toBe('Warm-up');
       expect(blocks.at(-1)!.label).toBe('Cool-down');
       if (!w.test) expect(cleanWorkout(w)).toEqual(w);
@@ -70,7 +70,7 @@ describe('riding a workout', () => {
     const events = go(run, 400, follow);
     expect(events.map((e) => e.type)).toEqual(['block', 'block', 'block', 'block', 'block', 'done']);
     expect(run.command).toBeNull();
-    expect(run.record()).toEqual({ name: 'Mine', completed: true, ftpBefore: 200 });
+    expect(run.record()).toEqual({ id: 'workout-1', mainDone: true, name: 'Mine', completed: true, ftpBefore: 200 });
   });
 
   it('waits when the rider stops pedalling and eases the load back in', () => {
@@ -119,7 +119,7 @@ describe('riding a workout', () => {
     expect(run.time).toBe(0);
     for (let i = 0; i < 3500; i++) s.tick(0.1, { power: follow(run.target), cadence: 90, hr: 140 });
     expect(s.workoutEvents.at(-1)).toEqual({ type: 'done' });
-    expect(s.toRide().workout).toEqual({ name: 'Mine', completed: true, ftpBefore: 200 });
+    expect(s.toRide().workout).toEqual({ id: 'workout-1', mainDone: true, name: 'Mine', completed: true, ftpBefore: 200 });
   });
 });
 

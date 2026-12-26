@@ -1,9 +1,12 @@
 /** Workouts: what they are made of, and how one is carried out second by second. */
 
+import { Easing } from './powerHold';
+
 export interface Target { unit: 'ftp' | 'watts'; value: number }
 
 export type Step =
-  | { kind: 'warmup' | 'cooldown'; seconds: number; from: Target; to: Target }
+  /** Power that moves evenly from one value to another. */
+  | { kind: 'warmup' | 'cooldown' | 'change'; seconds: number; from: Target; to: Target }
   | { kind: 'steady'; seconds: number; target: Target }
   | { kind: 'intervals'; repeat: number; on: { seconds: number; target: Target }; off: { seconds: number; target: Target } }
   | { kind: 'free'; seconds: number; label?: string; scored?: boolean }
@@ -22,9 +25,13 @@ export interface Workout {
 
 /** What a ride remembers about its workout. */
 export interface WorkoutRecord {
+  /** Missing on rides from version 0.3. */
+  id?: string;
   name: string;
   test?: TestKind;
   completed: boolean;
+  /** Everything but the cool-down was ridden. */
+  mainDone?: boolean;
   ftpBefore: number;
   /** Set when a test gave a result. */
   ftpAfter?: number;
@@ -64,6 +71,7 @@ export function blocksOf(workout: Pick<Workout, 'steps'>, ftp: number, rampTop =
     switch (s.kind) {
       case 'warmup': add('Warm-up', s.seconds, wattsOf(s.from, ftp), wattsOf(s.to, ftp)); break;
       case 'cooldown': add('Cool-down', s.seconds, wattsOf(s.from, ftp), wattsOf(s.to, ftp)); break;
+      case 'change': add('Ramp', s.seconds, wattsOf(s.from, ftp), wattsOf(s.to, ftp)); break;
       case 'steady': add('Steady', s.seconds, wattsOf(s.target, ftp)); break;
       case 'free': add(s.label ?? 'Free riding', s.seconds, null, null, { scored: !!s.scored }); break;
       case 'intervals':
@@ -95,6 +103,7 @@ const number = (v: unknown, lo: number, hi: number, fallback: number): number =>
 };
 
 export const TARGET_RANGE = { ftp: { min: 10, max: 300 }, watts: { min: 10, max: MAX_TARGET } };
+export const MAX_STEPS = 300;
 export const STEP_SECONDS = { min: 5, max: 4 * 3600 };
 
 export function cleanTarget(t: Partial<Target> | undefined): Target {
@@ -107,9 +116,9 @@ const cleanSeconds = (v: unknown, lo = STEP_SECONDS.min) => Math.round(number(v,
 
 /** A custom workout with every value in range. Tests are built in, so nothing here can change an FTP. */
 export function cleanWorkout(w: Workout): Workout {
-  const steps = (Array.isArray(w.steps) ? w.steps : []).slice(0, 100).flatMap((s): Step[] => {
+  const steps = (Array.isArray(w.steps) ? w.steps : []).slice(0, MAX_STEPS).flatMap((s): Step[] => {
     switch (s?.kind) {
-      case 'warmup': case 'cooldown':
+      case 'warmup': case 'cooldown': case 'change':
         return [{ kind: s.kind, seconds: cleanSeconds(s.seconds), from: cleanTarget(s.from), to: cleanTarget(s.to) }];
       case 'steady': return [{ kind: 'steady', seconds: cleanSeconds(s.seconds), target: cleanTarget(s.target) }];
       case 'free': return [{ kind: 'free', seconds: cleanSeconds(s.seconds) }];
@@ -131,8 +140,6 @@ export function cleanWorkout(w: Workout): Workout {
 /* ---------- carrying one out ---------- */
 
 const COAST_SECONDS = 3; // without pedalling before the clock waits
-const EASE_FLOOR = 0.5; // share of the target when setting off, so the pedals can be turned
-const EASE_SECONDS = 6;
 const RAMP_MISS = 0.75; // below this share of the target the step is being lost
 const RAMP_MISS_SECONDS = 10;
 const RAMP_STOP_SECONDS = 4;
@@ -154,7 +161,7 @@ export class WorkoutRun {
   private started = false;
   private idle = 0;
   private miss = 0;
-  private ease = EASE_FLOOR;
+  private easing = new Easing();
   /** Work and time in the 20-minute effort. A break counts as time at zero watts. */
   private joules = 0;
   private clock = 0;
@@ -193,7 +200,7 @@ export class WorkoutRun {
    */
   get command(): { watts: number } | { grade: number } | null {
     const { target } = this;
-    if (target !== null) return { watts: Math.round(target * this.ease) };
+    if (target !== null) return { watts: this.easing.of(target) };
     // The hills of a course would spoil an all-out effort, so tests are ridden on an even, gentle slope.
     return !this.done && this.workout.test ? { grade: 1 } : null;
   }
@@ -206,7 +213,7 @@ export class WorkoutRun {
 
     const pedalling = riding && (input.power > 0 || input.cadence > 0);
     this.idle = pedalling ? 0 : this.idle + dt;
-    this.ease = pedalling ? Math.min(1, this.ease + ((1 - EASE_FLOOR) * dt) / EASE_SECONDS) : EASE_FLOOR;
+    this.easing.tick(dt, pedalling);
     const { block } = this;
     if (block.scored) this.score(dt, riding ? input.power : 0, block.ramp);
     if (!riding || this.holding) return [];
@@ -237,8 +244,9 @@ export class WorkoutRun {
   }
 
   record(): WorkoutRecord {
-    const { workout: { name, test }, done, ftp, result } = this;
-    return { name, ...(test && { test }), completed: done, ftpBefore: ftp, ...(result !== null && { ftpAfter: result }) };
+    const { workout: { id, name, test }, done, ftp, result } = this;
+    const mainDone = done || (!this.next && this.workout.steps.at(-1)?.kind === 'cooldown');
+    return { id, mainDone, name, ...(test && { test }), completed: done, ftpBefore: ftp, ...(result !== null && { ftpAfter: result }) };
   }
 
   private advance(): RunEvent[] {

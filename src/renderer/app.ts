@@ -354,6 +354,8 @@ async function finishRide(ride: Ride): Promise<void> {
     failed = true;
     note = `The ride could not be saved: ${(e as Error).message} Free some disk space and try again. Closing the app is safe too: it keeps a backup and tries again at the next start.`;
   }
+  // The ride is safe by now, so a plan that cannot be saved must not hold up its summary.
+  if (saved && !ride.demo && ride.workout?.mainDone && ride.workout.id) await Promise.resolve(workouts.finished(ride.workout.id)).catch(() => {});
   rides = await window.api.rides();
   riding = null;
   showSummary(ride, saved, note, 'ride', failed ? () => void finishRide(ride) : undefined);

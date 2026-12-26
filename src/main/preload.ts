@@ -12,7 +12,8 @@ const api = {
   onUpdate: (fn: Parameters<Api['onUpdate']>[0]) => { ipcRenderer.on('update', (_e, v) => fn(v)); },
   version: __APP_VERSION__,
   ...Object.fromEntries([
-    'settings', 'saveSettings', 'courses', 'importGpx', 'deleteCourse', 'workouts', 'saveWorkout', 'deleteWorkout', 'rides', 'ride', 'deleteRide',
+    'settings', 'saveSettings', 'courses', 'importGpx', 'deleteCourse', 'workouts', 'saveWorkout', 'deleteWorkout', 'importWorkouts', 'plan', 'savePlan',
+    'rides', 'ride', 'deleteRide',
     'beginRide', 'logRide', 'endRide', 'recovered', 'showFit', 'updateStatus', 'checkForUpdate', 'setUpdateKey', 'installUpdate', 'bleReconnect', 'antScan', 'antConnect', 'antStop',
   ].map((name) => [name, call(name)])),
 };

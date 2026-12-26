@@ -33,7 +33,7 @@ The ride screen shows average speed and kilojoules as you go. Afterwards you get
 
 **Pace partners** ride at the W/kg you pick with your own weight and bike, so holding their watts keeps you together on every hill. The ride screen tells you when you are dropping off, and `G` brings the group back to you.
 
-During a ride, `A` moves you on and off the aero bars if your bike has them, `C` changes the camera, `H` hides the numbers, `F` shows the frame rate, `F11` fills the screen and `Esc` pauses. **Try without a trainer** lets you look around, with the arrow keys setting your power.
+During a ride, `A` moves you on and off the aero bars if your bike has them, `C` changes the camera, `H` hides the numbers, `F` shows the frame rate, `F11` fills the screen and `Esc` pauses. `L` makes the trainer hold the power you are riding at instead of following the hills: the up and down arrows change it by 5 W, and `L` again brings the hills back. **Try without a trainer** lets you look around, with the arrow keys setting your power.
 
 A ride is written to disk every few seconds. If the app or the PC stops, the ride is saved at the next start and you can carry on where it was cut off. A workout is saved too, but cannot be carried on. The summary of an unfinished ride can start a new one from where you stopped.
 
@@ -58,6 +58,10 @@ The list shows how long each lap takes at 70% of your FTP. Loops can be ridden f
 Open **Workouts**, choose one and a route to ride it on, then **Start workout**. Targets are fixed watts or a percentage of your FTP, and the watts follow when your FTP changes. Set your FTP on the same page. The workout's clock waits when you stop pedalling. The ride screen shows your average power for the current step: green within 5% of the target, orange below it and blue above.
 
 **Build a workout** puts together warm-ups, steady blocks, intervals, cool-downs and free riding. **Copy and edit** starts from a library workout.
+
+**Import Zwift workouts** reads `.zwo` files, one or many at a time. On-screen messages and cadence targets in them are left out, and an FTP test inside one does not change your FTP.
+
+**Training plans** put the library in order over four to eight weeks, with three rides a week and no fixed dates. A ride is ticked off when you finish its workout on the trainer, even if you skip the cool-down.
 
 Two tests set your FTP for you:
 
