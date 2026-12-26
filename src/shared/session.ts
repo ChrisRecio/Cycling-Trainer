@@ -44,6 +44,8 @@ export class RideSession {
   /** Smoothed power over about three seconds, for display. */
   power3s = 0;
   ascent = 0;
+  /** Work done at the pedals. */
+  kilojoules = 0;
   private effortWkg: number;
   private still = 0;
   private nextSample = 0;
@@ -61,6 +63,10 @@ export class RideSession {
   }
 
   get running(): boolean { return !this.paused && !this.waiting && !this.finished; }
+
+  /** Averages over ride time, so pauses do not count. */
+  get avgSpeed(): number { return this.time ? (this.distance - this.start) / this.time : 0; }
+  get avgPower(): number { return this.time ? (this.kilojoules * 1000) / this.time : 0; }
 
   /** Advance by `dt` real seconds. Returns a segment effort if one was just completed. */
   tick(dt: number, input: RiderInput): SegmentEffort | null {
@@ -81,6 +87,7 @@ export class RideSession {
       maxSpeed: course.safeSpeedAt(before), draft: this.drafting ? 0.75 : 1,
     }, dt);
     this.time += dt;
+    this.kilojoules += (input.power * dt) / 1000;
     this.distance = Math.min(this.finish, before + this.speed * dt);
     this.grade = course.gradeAt(this.distance);
     this.ascent += Math.max(0, course.elevation(this.distance) - elevation);

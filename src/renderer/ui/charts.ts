@@ -70,6 +70,36 @@ export function drawProfile(
   return at;
 }
 
+/** A sensor trace against ride distance, averaged per few pixels so it reads as a line, not noise. */
+export function drawTrace(canvas: HTMLCanvasElement, d: number[], v: number[], color: string): void {
+  const { g, w, h } = prepare(canvas);
+  const from = d[0];
+  const span = Math.max(1, d[d.length - 1] - from);
+  const bins = Math.max(1, Math.floor(w / 3));
+  const sum = new Float64Array(bins);
+  const count = new Uint32Array(bins);
+  v.forEach((x, i) => {
+    const b = Math.min(bins - 1, Math.floor(((d[i] - from) / span) * bins));
+    sum[b] += x;
+    count[b]++;
+  });
+  const points = [...sum].flatMap((s, b) => (count[b] ? [{ x: ((b + 0.5) / bins) * w, v: s / count[b] }] : []));
+  const hi = Math.max(1, ...points.map((p) => p.v)) * 1.05;
+  const y = (value: number) => h - (value / hi) * (h - 4);
+  g.beginPath();
+  points.forEach((p, i) => (i ? g.lineTo(p.x, y(p.v)) : g.moveTo(p.x, y(p.v))));
+  g.strokeStyle = color;
+  g.lineWidth = 2;
+  g.lineJoin = 'round';
+  g.stroke();
+  g.lineTo(points[points.length - 1].x, h);
+  g.lineTo(points[0].x, h);
+  g.globalAlpha = 0.18;
+  g.fillStyle = color;
+  g.fill();
+  g.globalAlpha = 1;
+}
+
 /** Course outline, north up. Returns the pixel of a world position. */
 export function drawMap(canvas: HTMLCanvasElement, course: Course, line: string, width = 2.5): (x: number, y: number) => { x: number; y: number } {
   const { g, w, h } = prepare(canvas);

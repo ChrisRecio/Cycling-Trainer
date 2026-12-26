@@ -75,8 +75,13 @@ table { border-collapse: collapse; width: 100%; }
 th { text-align: left; color: var(--soft); font-weight: 500; font-size: .88rem; }
 th, td { padding: .55rem .8rem .55rem 0; border-bottom: 1px solid var(--line); }
 td.gold { color: var(--gold); }
-.summary .panel { max-width: 860px; margin: 5vh auto; }
-.stats { display: flex; flex-wrap: wrap; gap: 2.2rem; }
+.summary .panel { max-width: 960px; margin: 2vh auto; justify-items: stretch; }
+.stats { display: grid; grid-template-columns: repeat(5, auto); justify-content: space-between; gap: 1rem 2rem; }
+.traces { display: grid; gap: .8rem; }
+.traces figure { margin: 0; }
+.traces figcaption { display: flex; justify-content: space-between; margin-bottom: .25rem; }
+.traces figcaption span { color: var(--soft); font-size: .88rem; }
+.traces canvas { display: block; width: 100%; height: 72px; background: var(--ground); border-radius: 6px; }
 dialog { background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 10px; padding: 1.4rem; max-width: 460px; }
 dialog::backdrop { background: rgb(6 14 12 / .6); }
 dialog p { margin-bottom: 1.1rem; line-height: 1.45; }
@@ -95,8 +100,8 @@ section.ride { position: fixed; inset: 0; overflow: hidden; }
 .hud-left .big { grid-column: 1 / -1; }
 .hud-left .big b { font-size: 4.6rem; line-height: .95; color: var(--gold); min-width: 3.2ch; }
 .hr b { color: #ff8f77; }
-.hud-top { top: 1.125rem; left: 50%; transform: translateX(-50%); padding: .7rem 1.5rem; display: flex; gap: 1.9rem; }
-.hud-top .cell { min-width: 4.9rem; }
+.hud-top { top: 1.125rem; left: calc(50% - 1.2rem); transform: translateX(-50%); padding: .7rem 1.3rem; display: flex; gap: 1.5rem; }
+.hud-top .cell { min-width: 4.7rem; }
 .hud-top b { white-space: nowrap; }
 .segment-card { top: 7.625rem; left: 50%; transform: translateX(-50%); padding: .7rem 1.2rem; border-left: 6px solid var(--warm); display: grid; grid-template-columns: 1fr auto; gap: .1rem 1.8rem; min-width: 25rem; }
 .segment-card.sprint { border-color: var(--gold); }

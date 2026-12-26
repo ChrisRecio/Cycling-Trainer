@@ -41,6 +41,25 @@ export function emptySamples(): RideSamples {
   return { t: [], wall: [], d: [], power: [], hr: [], cadence: [], speed: [] };
 }
 
+/** Work done and peaks, worked out from the samples so rides saved by older versions have them too. */
+export interface RideTotals { kilojoules: number; maxPower: number; maxHr: number; maxSpeed: number; avgCadence: number }
+
+export function rideTotals(s: RideSamples): RideTotals {
+  const max = (v: number[]) => v.reduce((a, b) => Math.max(a, b), 0);
+  let joules = 0;
+  for (let i = 0; i < s.t.length; i++) joules += s.power[i] * (s.t[i] - (i ? s.t[i - 1] : 0));
+  return {
+    kilojoules: joules / 1000, maxPower: max(s.power), maxHr: max(s.hr), maxSpeed: max(s.speed),
+    avgCadence: meanPositive(s.cadence),
+  };
+}
+
+/**
+ * Calories burned. Riders turn roughly 24% of what they burn into work at the pedals, and a
+ * kilocalorie is 4.184 kJ, so the two nearly cancel out: about one kilocalorie per kilojoule.
+ */
+export const caloriesFor = (kilojoules: number): number => kilojoules / 4.184 / 0.24;
+
 export const SAMPLE_KEYS = ['t', 'wall', 'd', 'power', 'hr', 'cadence', 'speed'] as const;
 
 /** Mean of the values above zero, so sensor dropouts don't drag heart rate down. */

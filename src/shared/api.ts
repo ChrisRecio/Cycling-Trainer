@@ -27,7 +27,7 @@ export type AntEvent =
   | { type: 'signal'; kind: SavedDevice['kind']; live: boolean }
   | { type: 'status'; state: 'off' | 'scanning' | 'connected' | 'error'; message?: string };
 
-export type RideWithEfforts = RideSummary & { efforts: SegmentEffort[] };
+export type RideWithEfforts = RideSummary & { efforts: SegmentEffort[]; kilojoules: number };
 
 /** Everything the screens may ask of the desktop side. */
 export interface Api {
