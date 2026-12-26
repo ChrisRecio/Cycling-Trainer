@@ -1,4 +1,5 @@
 import type { Api, RideWithEfforts, SavedDevice, Settings } from '../shared/api';
+import { BIKES, type BikeId } from '../shared/bikes';
 import { Course, type CourseFile } from '../shared/course';
 import { stepSpeed } from '../shared/physics';
 import { bestEfforts, caloriesFor, Ghost, rideTotals, type Ride } from '../shared/rides';
@@ -469,6 +470,11 @@ function settingsTab(): HTMLElement {
         onInput: (e: Event) => { feel.textContent = `${(e.target as HTMLInputElement).value}%`; },
         onChange: (e: Event) => void save({ trainerFeel: Number((e.target as HTMLInputElement).value) / 100 }) }),
       h('span', { class: 'small' }, 'At 100% the trainer gets the real gradient. Lower it for easier gearing on steep climbs. Your speed on screen always uses the real hill.')),
+    h('label', {}, 'Your bike in the ride', h('select', { onChange: (e: Event) => void save({ bike: (e.target as HTMLSelectElement).value as BikeId }) },
+      ...BIKES.map((b) => h('option', { value: b.id, selected: settings.bike === b.id }, b.name))),
+      h('span', { class: 'small' }, 'This changes the look only, not your speed.')),
+    h('label', {}, 'Bike colour', h('input', { type: 'color', value: settings.bikeColor,
+      onChange: (e: Event) => void save({ bikeColor: (e.target as HTMLInputElement).value }) })),
     h('label', {}, 'Graphics', h('select', { onChange: (e: Event) => void save({ graphics: (e.target as HTMLSelectElement).value as Settings['graphics'] }) },
       h('option', { value: 'full', selected: settings.graphics === 'full' }, 'Full detail'),
       h('option', { value: 'light', selected: settings.graphics === 'light' }, 'Lighter, for slower PCs')),

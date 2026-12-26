@@ -46,6 +46,7 @@ try {
   await shot(page, 'devices');
 
   await page.getByRole('button', { name: 'Settings' }).click();
+  await page.getByLabel('Your bike in the ride').selectOption('aero');
   await shot(page, 'settings');
   await page.getByRole('navigation').getByRole('button', { name: 'Ride', exact: true }).click();
   await page.getByRole('button', { name: /Mont-Tremblant/ }).click();
