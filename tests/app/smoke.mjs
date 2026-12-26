@@ -11,11 +11,13 @@ import { _electron } from 'playwright-core';
 const packaged = process.argv[2];
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ct-app-'));
 const shots = process.env.SHOTS;
+// Drawing in software is slow enough for Chromium to think the graphics have hung and restart them.
+const SOFTWARE_DRAWING = ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--disable-gpu-watchdog'];
 const env = { ...process.env, CYCLING_TRAINER_TEST_DIR: dir };
 delete env.NODE_OPTIONS;
 const app = await _electron.launch({
   ...(packaged ? { executablePath: packaged } : {}),
-  args: [...(packaged ? [] : ['.']), '--no-sandbox', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'],
+  args: [...(packaged ? [] : ['.']), '--no-sandbox', ...SOFTWARE_DRAWING],
   env,
 });
 const errors = [];
