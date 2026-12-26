@@ -6,6 +6,7 @@ import type { EffortStats, Ride, RideHeader, RideSamples, RideSummary } from './
 import type { SegmentEffort } from './segments';
 import type { PlanProgress } from './plans';
 import type { Volumes } from './sounds';
+import type { RideStats } from './training';
 import type { WeatherChoice } from './weather';
 import type { Workout } from './workout';
 
@@ -37,10 +38,12 @@ export interface Settings {
   bike: BikeId;
   bikeColor: string;
   devices: SavedDevice[];
+  /** The rider has checked weight and FTP, which start out as guesses. */
+  profileSet: boolean;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
-  riderKg: 75, bikeKg: 9, cda: CDA, crr: CRR, drafting: false, ftp: 200, units: 'metric', trainerFeel: 1, bots: 14, paceWkg: 0, sound: true, volumes: { road: 0.6, bike: 0.6, riders: 0.6, nature: 0.6 }, graphics: 'full', weather: 'day', bike: 'triathlon', bikeColor: '#1d5f7a', devices: [],
+  riderKg: 75, bikeKg: 9, cda: CDA, crr: CRR, drafting: false, ftp: 200, units: 'metric', trainerFeel: 1, bots: 14, paceWkg: 0, sound: true, volumes: { road: 0.6, bike: 0.6, riders: 0.6, nature: 0.6 }, graphics: 'full', weather: 'day', bike: 'triathlon', bikeColor: '#1d5f7a', devices: [], profileSet: false,
 };
 
 export type AntEvent =
@@ -49,7 +52,15 @@ export type AntEvent =
   | { type: 'signal'; kind: SavedDevice['kind']; live: boolean }
   | { type: 'status'; state: 'off' | 'scanning' | 'connected' | 'error'; message?: string };
 
-export type RideWithEfforts = RideSummary & { efforts: EffortStats[]; kilojoules: number };
+export type UpdateStatus =
+  | { state: 'off' | 'checking' | 'latest' | 'needsKey' }
+  | { state: 'downloading' | 'ready'; version: string }
+  | { state: 'error'; message: string };
+
+/** What became of a finished ride. The ride itself is safe even when its FIT file could not be written. */
+export interface SavedRide { fitPath: string | null; fitError?: string }
+
+export type RideWithEfforts = RideSummary & { efforts: EffortStats[]; kilojoules: number; stats: RideStats };
 
 /** Everything the screens may ask of the desktop side. */
 export interface Api {
@@ -74,7 +85,17 @@ export interface Api {
   beginRide(header: RideHeader): Promise<void>;
   logRide(rows: RideSamples, efforts: SegmentEffort[]): Promise<void>;
   /** Saves the finished ride and its FIT file; null when it was too short to keep. */
-  endRide(ride: Ride): Promise<{ fitPath: string } | null>;
+  endRide(ride: Ride): Promise<SavedRide | null>;
+  /** The ride that was cut off last time and has since been saved. Answers once. */
+  recovered(): Promise<Ride | null>;
+  /** The window is closing and the rider chose to end the ride. */
+  onEndRide(fn: () => void): void;
+  updateStatus(): Promise<UpdateStatus>;
+  onUpdate(fn: (s: UpdateStatus) => void): void;
+  checkForUpdate(): Promise<void>;
+  /** Stores a GitHub key that can read the private repository, then checks again. Empty removes it. */
+  setUpdateKey(key: string): Promise<void>;
+  installUpdate(): Promise<void>;
   showFit(rideId: string): Promise<boolean>;
   antScan(): Promise<void>;
   antConnect(): Promise<void>;
@@ -84,5 +105,7 @@ export interface Api {
   /** Bluetooth devices seen while a search is open. */
   onBleFound(fn: (devices: { id: string; name: string }[]) => void): void;
   pickBle(id: string): void;
+  /** Look for a device used before, without a click. Runs `window.reconnectBle(kind)` once the search may start. */
+  bleReconnect(kind: SavedDevice['kind'], id: string, name: string): Promise<void>;
   version: string;
 }

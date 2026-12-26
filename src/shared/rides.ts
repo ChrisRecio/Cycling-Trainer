@@ -30,6 +30,10 @@ export interface RideSummary {
   /** Ridden in demo mode, without a trainer. */
   demo: boolean;
   workout?: WorkoutRecord;
+  /** Laps chosen at the start, so a ride that was cut off can carry on to the same finish. */
+  laps?: number;
+  /** FTP on the day of the ride. */
+  ftp?: number;
 }
 
 export interface Ride extends RideSummary {
@@ -37,7 +41,7 @@ export interface Ride extends RideSummary {
   efforts: SegmentEffort[];
 }
 
-export type RideHeader = Pick<Ride, 'id' | 'courseId' | 'courseName' | 'startedAt' | 'startDistance' | 'demo' | 'workout'>;
+export type RideHeader = Pick<Ride, 'id' | 'courseId' | 'courseName' | 'startedAt' | 'startDistance' | 'demo' | 'workout' | 'laps' | 'ftp'>;
 
 export function emptySamples(): RideSamples {
   return { t: [], wall: [], d: [], power: [], hr: [], cadence: [], speed: [] };

@@ -34,6 +34,12 @@ export class Devices {
     return { power: fresh('power'), cadence: fresh('cadence'), hr: fresh('hr'), lost: now - this.heard.power >= STALE_MS };
   }
 
+  /** Why nothing is heard from the trainer, for the ride screen. */
+  get trouble(): string {
+    if (this.saved('trainer')?.via === 'ant' && this.antState.state === 'error') return `${this.antState.message} Your ride waits.`;
+    return 'No signal from the trainer. Your ride waits. Turn the pedals to wake it.';
+  }
+
   setLoad(load: TrainerLoad): void {
     this.load = load;
     window.api.setLoad(load);
@@ -46,9 +52,10 @@ export class Devices {
       const d = this.saved(kind);
       if (!d) this.link[kind] = 'none';
       else if (d.via === 'ant') this.link[kind] = 'searching'; // the stick starts afresh
-      else if (!this.ble[kind]) this.link[kind] = 'lost'; // Bluetooth needs a click to reconnect
+      else if (!this.ble[kind]) this.link[kind] = 'searching';
     }
     this.onChange();
+    void this.followBle();
     await window.api.antConnect();
   }
 
@@ -60,8 +67,30 @@ export class Devices {
     await window.api.antScan();
   }
 
-  /** Must be called from a click: Chromium requires one before it opens Bluetooth. */
-  async connectBle(kind: Kind): Promise<SavedDevice> {
+  private following = false;
+  /** A search the rider started comes first. */
+  searching = false;
+
+  /** Keep looking for saved Bluetooth devices until each has been found once. After that, its link reconnects itself. */
+  private async followBle(): Promise<void> {
+    if (this.following) return;
+    this.following = true;
+    const missing = () => (['trainer', 'heartRate'] as const).filter((k) => this.saved(k)?.via === 'ble' && !this.ble[k]);
+    while (missing().length) {
+      for (const kind of missing()) {
+        const d = this.saved(kind);
+        if (this.searching || !d) continue;
+        await window.api.bleReconnect(kind, d.id, d.name).catch(() => {});
+        if (!this.ble[kind] && this.link[kind] !== 'none') this.link[kind] = 'searching';
+        this.onChange();
+      }
+      await new Promise((r) => setTimeout(r, 5000));
+    }
+    this.following = false;
+  }
+
+  /** Must be called from a click: Chromium requires one before it opens Bluetooth. `id` is what the search called the device. */
+  async connectBle(kind: Kind, id: () => string): Promise<SavedDevice> {
     const device = await navigator.bluetooth.requestDevice(kind === 'trainer'
       ? { filters: [{ services: [UUID.ftms] }, { services: [UUID.tacxFec] }, { namePrefix: 'Tacx' }], optionalServices: [UUID.ftms, UUID.tacxFec] }
       : { filters: [{ services: [UUID.heartRate] }] });
@@ -82,7 +111,7 @@ export class Devices {
       this.onChange();
       throw e;
     }
-    return { kind, via: 'ble', id: device.id, name: device.name ?? (kind === 'trainer' ? 'Trainer' : 'Heart rate monitor') };
+    return { kind, via: 'ble', id: id() || device.id, name: device.name ?? (kind === 'trainer' ? 'Trainer' : 'Heart rate monitor') };
   }
 
   forget(kind: Kind): void {

@@ -25,10 +25,11 @@ jobs:
       - run: npm test
       - run: npm run build
       - run: xvfb-run -a -s "-screen 0 1600x900x24" npm run test:app
+      - run: xvfb-run -a -s "-screen 0 1600x900x24" npm run test:recovery
 
   windows:
     runs-on: windows-latest
-    timeout-minutes: 25
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -36,25 +37,59 @@ jobs:
       - run: npm ci
       - run: npm test
       - run: npm run dist
-      - name: Install it like a user would, then ride in the installed app
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-installer
+          path: |
+            release/Cycling-Trainer-Setup-*.exe
+            release/latest.yml
+          if-no-files-found: error
+
+  installed:
+    # The same installer, put through three checks at once.
+    name: installed (${{ matrix.check }})
+    needs: windows
+    runs-on: windows-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix: { check: [ride, recovery, update] }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - uses: actions/download-artifact@v4
+        with: { name: windows-installer, path: release }
+      - name: Install it like a user would
         shell: pwsh
         run: |
           $setup = Get-ChildItem release/Cycling-Trainer-Setup-*.exe | Select-Object -First 1
           Start-Process $setup.FullName -ArgumentList '/S' -Wait
           $app = Get-ChildItem "$env:LOCALAPPDATA/Programs" -Recurse -Filter 'Cycling Trainer.exe' | Select-Object -First 1
           if (-not $app) { throw 'The app was not installed.' }
-          node tests/app/smoke.mjs $app.FullName
-          if ($LASTEXITCODE -ne 0) { exit 1 }
-      - uses: actions/upload-artifact@v4
-        with:
-          name: windows-installer
-          path: release/Cycling-Trainer-Setup-*.exe
-          if-no-files-found: error
+          "APP=$($app.FullName)" >> $env:GITHUB_ENV
+      - if: matrix.check == 'ride'
+        shell: pwsh
+        run: node tests/app/smoke.mjs $env:APP
+      - if: matrix.check == 'recovery'
+        shell: pwsh
+        run: node tests/app/recovery.mjs $env:APP
+      - name: Build a newer version for the installed one to find
+        if: matrix.check == 'update'
+        shell: bash # PowerShell splits the -c options at their dots
+        env: { BUILD_VERSION: 99.0.0 }
+        run: |
+          npm run build
+          npx electron-builder --win --x64 --publish never -c.extraMetadata.version=99.0.0 -c.directories.output=release-next
+      - if: matrix.check == 'update'
+        shell: pwsh
+        run: node tests/app/update.mjs $env:APP release-next 99.0.0
 
   release:
     # A merge that raises the version in package.json publishes a download.
     if: github.event_name == 'push'
-    needs: [test, windows]
+    needs: [test, installed]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -69,5 +104,5 @@ jobs:
           if gh release view "$version" >/dev/null 2>&1; then
             echo "$version is already published."
           else
-            gh release create "$version" Cycling-Trainer-Setup-*.exe --target "$GITHUB_SHA" --title "Cycling Trainer $version" --generate-notes
+            gh release create "$version" Cycling-Trainer-Setup-*.exe latest.yml --target "$GITHUB_SHA" --title "Cycling Trainer $version" --generate-notes
           fi

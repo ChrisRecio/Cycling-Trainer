@@ -13,18 +13,29 @@ A single-player Windows game for riding real courses on a smart trainer. The roa
 
 Download `Cycling-Trainer-Setup-….exe` from [Releases](../../releases) and run it. The installer is not code-signed, so Windows SmartScreen may warn you: choose **More info**, then **Run anyway**.
 
+The app shows its version next to its name. It looks for a newer one when it starts, and never during a ride. When one is ready, choose **Restart to update**.
+
+This repository is private, so the app needs a key to see its releases:
+
+1. On GitHub, open [Fine-grained tokens](https://github.com/settings/personal-access-tokens/new).
+2. Under **Repository access**, choose **Only select repositories** and pick this one.
+3. Under **Permissions**, give **Contents** read-only access. Generate the token and copy it.
+4. In the app, open **Settings**, paste it under **GitHub key** and choose **Save key**. It is stored encrypted on your PC.
+
 ## First ride
 
 1. Plug in the ANT+ stick and close other cycling programs, because only one can use the stick at a time.
 2. Open **Trainer and sensors**, choose **Search ANT+**, turn the pedals and put on the heart rate strap. Pick your devices from the list. They are remembered.
-3. Enter your weight, bike weight and FTP under **Settings**. Speed is only as accurate as these, so see [Matching outdoor riding](#matching-outdoor-riding).
+3. On the **Ride** page, check your weight, bike weight and FTP. Speed is only as accurate as these, so see [Matching outdoor riding](#matching-outdoor-riding).
 4. Pick a course and a start point, then choose **Ride**.
 
-The ride screen shows average speed and kilojoules as you go. Afterwards you get a summary with calories, charts and segment times, and **Past rides** can reopen it. Calories are estimated from the work at the pedals, about one per kilojoule.
+The ride screen shows average speed and kilojoules as you go. Afterwards you get a summary with calories, charts and segment times, and **Past rides** can reopen it. That page also adds up your weeks and shows your best power, your time in power zones and how your fitness is moving. Calories are estimated from the work at the pedals, about one per kilojoule.
 
 **Pace partners** ride at the W/kg you pick with your own weight and bike, so holding their watts keeps you together on every hill. The ride screen tells you when you are dropping off, and `G` brings the group back to you.
 
-During a ride, `A` moves you on and off the aero bars if your bike has them, `C` changes the camera, `F` shows the frame rate and `Esc` pauses. `L` makes the trainer hold the power you are riding at instead of following the hills: the up and down arrows change it by 5 W, and `L` again brings the hills back. **Try without a trainer** lets you look around, with the arrow keys setting your power.
+During a ride, `A` moves you on and off the aero bars if your bike has them, `C` changes the camera, `H` hides the numbers, `F` shows the frame rate, `F11` fills the screen and `Esc` pauses. `L` makes the trainer hold the power you are riding at instead of following the hills: the up and down arrows change it by 5 W, and `L` again brings the hills back. **Try without a trainer** lets you look around, with the arrow keys setting your power.
+
+A ride is written to disk every few seconds. If the app or the PC stops, the ride is saved at the next start and you can carry on where it was cut off. A workout is saved too, but cannot be carried on. The summary of an unfinished ride can start a new one from where you stopped.
 
 ## Routes
 
@@ -89,6 +100,7 @@ npm ci
 npm start            # build and open the app
 npm test             # unit tests
 npm run test:app     # rides in the real app (run `npm run build` first)
+npm run test:recovery  # cuts rides off in the real app and checks that they survive
 npm run dist         # Windows installer, in release/
 ```
 

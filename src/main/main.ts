@@ -13,6 +13,7 @@ import { parseZwo } from '../shared/zwo';
 import { AntStick, type AntDevice } from './ant/stick';
 import { openStick } from './ant/usb';
 import { Store } from './store';
+import { Updates } from './updates';
 
 const TEST_DIR = process.env.CYCLING_TRAINER_TEST_DIR; // keeps automated tests away from real rides
 if (TEST_DIR) app.setPath('userData', path.join(TEST_DIR, 'data'));
@@ -20,6 +21,11 @@ if (!app.requestSingleInstanceLock()) app.quit();
 
 let win: BrowserWindow | null = null;
 let store: Store;
+let updates: Updates;
+/** The ride the last crash cut off, until the screen has asked for it. */
+let recovered: Ride | null = null;
+let riding = false;
+let awake: number | null = null;
 
 /* ---------- ANT+ ---------- */
 
@@ -100,17 +106,92 @@ function createWindow(): void {
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   win.webContents.on('will-navigate', (e) => e.preventDefault());
 
+  win.on('close', (e) => {
+    if (!riding) return;
+    e.preventDefault();
+    void askToClose();
+  });
+  win.webContents.on('render-process-gone', (_e, { reason }) => {
+    if (reason === 'clean-exit' || !win) return;
+    rideOver();
+    recoverRide();
+    // Start the screens again, unless they keep failing.
+    crashes = [...crashes.filter((t) => t > Date.now() - 60_000), Date.now()];
+    if (crashes.length <= 3) win.webContents.reload();
+    else dialog.showErrorBox('Cycling Trainer keeps stopping', 'Your ride is saved. Close the app and start it again.');
+  });
+  win.webContents.on('before-input-event', (e, key) => {
+    if (key.type !== 'keyDown' || key.key !== 'F11' || !win) return;
+    e.preventDefault();
+    win.setFullScreen(!win.isFullScreen());
+  });
+
   let pick: ((id: string) => void) | null = null;
+  let known: { id: string; name: string } | null = null;
   win.webContents.on('select-bluetooth-device', (event, devices, callback) => {
     event.preventDefault(); // the list keeps growing until something is picked
     pick = callback;
+    if (known) {
+      const { id, name } = known;
+      const d = devices.find((x) => x.deviceId === id) ?? devices.find((x) => x.deviceName === name);
+      if (d) { callback(d.deviceId); pick = null; }
+      return;
+    }
     win?.webContents.send('ble-found', devices.map((d) => ({ id: d.deviceId, name: d.deviceName })));
   });
   ipcMain.removeAllListeners('ble-pick');
-  ipcMain.on('ble-pick', (_e, id: string) => { pick?.(id); pick = null; });
+  ipcMain.on('ble-pick', (_e, id: string) => { known = null; pick?.(id); pick = null; });
+
+  ipcMain.removeHandler('bleReconnect');
+  ipcMain.handle('bleReconnect', async (_e, kind: SavedDevice['kind'], id: string, name: string) => {
+    known = { id, name };
+    const giveUp = setTimeout(() => { pick?.(''); pick = null; }, 20_000);
+    try {
+      // Chromium opens Bluetooth only after a click. The rider chose this device with one before.
+      await win?.webContents.executeJavaScript(`window.reconnectBle(${JSON.stringify(kind)})`, true);
+    } finally {
+      clearTimeout(giveUp);
+      known = null;
+    }
+  });
 
   void win.loadFile(path.join(__dirname, 'renderer', 'index.html'));
   win.on('closed', () => { win = null; });
+}
+
+let crashes: number[] = [];
+let asking = false;
+
+async function askToClose(): Promise<void> {
+  if (asking || !win) return;
+  asking = true;
+  const { response } = await dialog.showMessageBox(win, {
+    type: 'question', message: 'End your ride and close?', detail: 'The ride is saved up to this point.',
+    buttons: ['End and save', 'Keep riding'], defaultId: 1, cancelId: 1, noLink: true,
+  });
+  asking = false;
+  if (response !== 0 || !win) return;
+  if (!riding) { win.close(); return; }
+  closing = true;
+  win.webContents.send('end-ride');
+  // A screen still busy drawing may not answer in time. The log on disk has all but the last few seconds.
+  setTimeout(() => {
+    if (!win) return;
+    rideOver();
+    recoverRide();
+    win.destroy();
+  }, 10_000);
+}
+let closing = false;
+
+function rideOver(): void {
+  riding = false;
+  if (awake !== null) powerSaveBlocker.stop(awake);
+  awake = null;
+}
+
+function recoverRide(): void {
+  try { recovered = store.recover() ?? recovered; } catch (e) { console.error('Could not recover the last ride:', e); }
 }
 
 function registerIpc(): void {
@@ -162,17 +243,22 @@ function registerIpc(): void {
   handle('ride', (id: string) => store.ride(id));
   handle('deleteRide', (id: string) => store.deleteRide(id));
 
-  let awake: number | null = null;
   handle('beginRide', (h: RideHeader) => {
-    store.beginRide(h);
+    riding = true;
     awake ??= powerSaveBlocker.start('prevent-display-sleep');
+    store.beginRide(h);
   });
   handle('logRide', (rows: RideSamples, efforts: SegmentEffort[]) => store.logRide(rows, efforts));
   handle('endRide', (ride: Ride) => {
-    if (awake !== null) powerSaveBlocker.stop(awake);
-    awake = null;
+    rideOver();
+    if (closing) setImmediate(() => win?.close());
     return store.endRide(ride);
   });
+  handle('recovered', () => { const r = recovered; recovered = null; return r; });
+  handle('updateStatus', () => updates.status);
+  handle('checkForUpdate', () => updates.check());
+  handle('setUpdateKey', (key: string) => updates.setKey(key));
+  handle('installUpdate', () => { if (!riding) updates.install(); });
   handle('showFit', (id: string) => {
     const p = store.fitPath(id);
     if (p) shell.showItemInFolder(p);
@@ -192,9 +278,11 @@ void app.whenReady().then(() => {
   Menu.setApplicationMenu(null);
   const fitDir = TEST_DIR ? path.join(TEST_DIR, 'fit') : path.join(app.getPath('documents'), 'Cycling Trainer');
   store = new Store(app.getPath('userData'), path.join(app.getAppPath(), 'courses'), fitDir);
-  try { store.recover(); } catch (e) { console.error('Could not recover the last ride:', e); }
+  recoverRide();
+  updates = new Updates(app.getPath('userData'), (s) => { if (win && !win.isDestroyed()) win.webContents.send('update', s); });
   registerIpc();
   createWindow();
+  void updates.check();
 });
 
 app.on('window-all-closed', () => {

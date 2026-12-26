@@ -7,13 +7,13 @@ import type { RiderInput, RideSession } from '../../shared/session';
 import type { Heard } from '../../shared/sounds';
 import { pickWeather } from '../../shared/weather';
 import { lengthOf, previewBlocks, type RunEvent } from '../../shared/workout';
-import type { Devices } from '../devices';
+import type { Devices, Link } from '../devices';
 import { LANE, World, type WorldAssets } from '../world/world';
-import { dot, drawMap, drawProfile, drawWorkout, gradeColor } from './charts';
+import { dot, drawEffort, drawMap, drawProfile, drawWorkout, effortColor, gradeColor, zoneName } from './charts';
 import { fmt, h } from './dom';
 import { RideSound } from './sound';
 
-const LOG_EVERY = 10; // seconds of riding between crash-safe saves
+const LOG_EVERY = 5; // seconds of riding between crash-safe saves
 const AHEAD = 4000;
 const MAX_STEP = 0.1;
 /** Shortest time between drawn frames, ms. A 60 Hz screen draws every frame; a 144 Hz one every second frame, so the graphics card can rest. */
@@ -48,6 +48,7 @@ export class RideScreen {
   private hudAt = 0;
   private gradeAt = 0;
   private logged = 0;
+  private logging = false;
   private demoPower: number;
   private ended = false;
   private readonly text = new Map<string, HTMLElement>();
@@ -63,6 +64,7 @@ export class RideScreen {
   private readonly lock = new PowerLock();
   private readonly lockCard = h('div', { class: 'workout-card', hidden: true });
   private readonly workoutChart = h('canvas', { class: 'workout-progress' });
+  private readonly effort = h('canvas', { class: 'effort', title: 'Your power over the last five minutes. The dashed line is your FTP.' });
   private readonly workoutText = h('div', { class: 'workout-text' });
   private readonly endTest = h('button', { hidden: true, onClick: () => { this.togglePause(); this.finishRamp(); } }, 'I am done, work out my FTP');
   private readonly pauseMenu: HTMLElement;
@@ -82,14 +84,15 @@ export class RideScreen {
         h('h2', {}, 'Paused'),
         h('button', { class: 'primary', onClick: () => this.togglePause() }, 'Keep riding'),
         this.endTest,
-        h('button', { onClick: () => void this.end() }, 'End and save ride')));
+        h('button', { onClick: () => this.end() }, 'End and save ride')));
     const host = h('div', { class: 'world' });
     this.el = h('section', { class: 'ride' }, host,
       h('div', { class: 'left-column' },
         h('div', { class: 'hud-left' },
           cell('power', 'watts', 'big'),
           cell('hr', 'bpm', 'hr'), cell('cadence', 'rpm'),
-          cell('kj', 'kJ'), cell('avgPower', 'avg watts')),
+          cell('kj', 'kJ'), cell('avgPower', 'avg watts'),
+          cell('wkg', 'W/kg'), cell('zone', 'power zone', 'zone'), this.effort),
         session.workout ? h('div', { class: 'workout-card' }, this.workoutText, this.workoutChart) : null,
         this.lockCard),
       h('div', { class: 'hud-top' },
@@ -99,7 +102,7 @@ export class RideScreen {
       h('div', { class: 'hud-right' }, this.map, session.pace ? this.paceCard : null, this.nearby),
       h('div', { class: 'hud-bottom' }, this.aheadProfile, this.lapProfile),
       this.toasts, this.banner, this.tuckButton,
-      h('div', { class: 'hints' }, o.demo ? `↑ ↓ ${session.workout ? 'free power' : 'power'}   L hold power   A aero bars   C camera   F frame rate   Esc pause` : 'L hold power   A aero bars   C camera   F frame rate   Esc pause', session.pace ? '   G bring group back' : '', this.rate),
+      h('div', { class: 'hints' }, o.demo ? `↑ ↓ ${session.workout ? 'free power' : 'power'}   L hold power   A aero bars   C camera   H hide numbers   F frame rate   F11 full screen   Esc pause` : 'L hold power   A aero bars   C camera   H hide numbers   F frame rate   F11 full screen   Esc pause', session.pace ? '   G bring group back' : '', this.rate),
       this.pauseMenu);
     document.body.append(this.el);
     this.world = new World(course, session, host, o.assets, o.settings.graphics,
@@ -108,7 +111,8 @@ export class RideScreen {
     this.tuckButton.hidden = !this.world.canTuck;
     this.world.preload(session.distance);
     window.addEventListener('keydown', this.key);
-    void window.api.beginRide(session.toRide());
+    const { samples: _samples, efforts: _efforts, ...header } = session.toRide();
+    window.api.beginRide(header).catch(this.notBackedUp);
     this.background = setInterval(() => {
       // Keeps the ride moving when the window is minimised and drawing stops.
       if (performance.now() - this.last > 300) this.advance();
@@ -186,17 +190,29 @@ export class RideScreen {
       this.gradeAt = performance.now();
       this.o.devices.setLoad((session.paused ? null : session.workout?.command ?? this.lock.command) ?? session.road(this.o.settings.trainerFeel));
     }
-    if (session.samples.t.length - this.logged >= LOG_EVERY) this.log();
-    if (session.finished) void this.end();
+    if (session.samples.t.length - this.logged >= LOG_EVERY && !this.logging) void this.log();
+    if (session.finished) this.end();
   }
 
-  private log(): void {
+  /** Seconds that could not be written are sent again with the next ones. */
+  private async log(): Promise<void> {
     const { samples, timer } = this.o.session;
-    const rows = Object.fromEntries(SAMPLE_KEYS.map((k) => [k, samples[k].slice(this.logged)])) as unknown as RideSamples;
-    this.logged = samples.t.length;
-    window.api.logRide(rows, [...timer.efforts])
-      .catch(() => this.toast('This ride is not being backed up. Check that your disk has free space.'));
+    const upTo = samples.t.length;
+    const rows = Object.fromEntries(SAMPLE_KEYS.map((k) => [k, samples[k].slice(this.logged, upTo)])) as unknown as RideSamples;
+    this.logging = true;
+    try {
+      await window.api.logRide(rows, [...timer.efforts]);
+      this.logged = upTo;
+    } catch { this.notBackedUp(); }
+    this.logging = false;
   }
+
+  private warnedAt = -Infinity;
+  private notBackedUp = (): void => {
+    if (performance.now() - this.warnedAt < 60_000) return;
+    this.warnedAt = performance.now();
+    this.toast('This ride is not being backed up. Check that your disk has free space.');
+  };
 
   private celebrate(id: string, seconds: number): void {
     const segment = this.o.session.timer.segments.find((s) => s.id === id)!;
@@ -264,6 +280,7 @@ export class RideScreen {
     else if (e.key.toLowerCase() === 'c') this.world.nextView();
     else if (e.key.toLowerCase() === 'e' && this.o.session.workout?.inRamp && !this.o.session.paused) this.finishRamp();
     else if (e.key.toLowerCase() === 'g' && this.o.session.pace) this.o.session.pace.rejoin(this.o.session.distance, this.o.session.speed);
+    else if (e.key.toLowerCase() === 'h') this.el.classList.toggle('bare');
     else if (e.key.toLowerCase() === 'f') this.rate.hidden = !this.rate.hidden;
     else if (e.key.toLowerCase() === 'l' && !e.repeat && !this.inWorkout) this.toggleLock();
     else if (this.lock.watts !== null && e.key === 'ArrowUp') this.lock.change(LOCK_STEP);
@@ -307,6 +324,12 @@ export class RideScreen {
     this.set('avgSpeed', fmt.speed(session.avgSpeed));
     this.set('kj', Math.round(session.kilojoules).toLocaleString());
     this.set('avgPower', String(Math.round(session.avgPower)));
+    const { ftp, riderKg } = this.o.settings;
+    const watts = session.running ? session.power3s : session.input.power;
+    this.set('wkg', (watts / riderKg).toFixed(1));
+    this.set('zone', zoneName(watts / ftp));
+    this.text.get('zone')!.style.borderColor = effortColor(watts / ftp);
+    drawEffort(this.effort, session.samples.t, session.samples.power, ftp, session.time, 300);
     this.set('grade', fmt.pct(session.grade));
     this.text.get('grade')!.style.color = gradeColor(session.grade);
     this.set('dist', fmt.dist(distance - this.o.session.start, 2));
@@ -336,10 +359,21 @@ export class RideScreen {
     this.drawWorkoutCard();
     this.drawLock();
 
-    const lost = !demo && devices.link.trainer !== 'live';
-    const message = session.paused ? '' : lost ? 'Trainer signal lost. Reconnecting…' : session.waiting ? 'Start pedalling' : '';
+    const lost = !demo && (devices.link.trainer !== 'live' || session.input.lost);
+    const message = session.paused ? '' : lost ? devices.trouble : session.waiting ? 'Start pedalling' : '';
     this.banner.hidden = !message;
     this.banner.textContent = message;
+    this.watchHeart();
+  }
+
+  private heart: Link | null = null;
+  /** Say once when the heart rate goes quiet, and once when it is back. */
+  private watchHeart(): void {
+    const now = this.o.devices.link.heartRate;
+    if (this.o.demo || now === this.heart) return;
+    if (now === 'lost' && this.heart === 'live') this.toast('No heartbeat from your monitor. Looking for it…');
+    else if (now === 'live' && this.heart === 'lost') this.toast('Heart rate is back.');
+    if (now === 'live' || now === 'lost') this.heart = now;
   }
 
   /** Within 5% of what the step asked for counts as holding it. */
@@ -426,10 +460,10 @@ export class RideScreen {
       h('span', { class: 'gap' }, r.cls === 'me' ? '' : `${r.gap >= 0 ? '+' : '−'}${fmt.near(Math.abs(r.gap))}`))));
   }
 
-  private async end(): Promise<void> {
+  /** Stop riding and hand the ride over to be saved. */
+  end(): void {
     if (this.ended) return;
     this.ended = true;
-    this.log();
     this.o.devices.setLoad({ grade: 0 });
     const ride = this.o.session.toRide();
     cancelAnimationFrame(this.raf);

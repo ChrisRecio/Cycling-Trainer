@@ -1,7 +1,8 @@
+import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { BIKES } from '../shared/bikes';
-import { DEFAULT_SETTINGS, type RideWithEfforts, type Settings } from '../shared/api';
+import { DEFAULT_SETTINGS, type RideWithEfforts, type SavedRide, type Settings } from '../shared/api';
 import { Course, type CourseFile } from '../shared/course';
 import { encodeFit } from '../shared/fit';
 import { cleanProgress, type PlanProgress } from '../shared/plans';
@@ -9,6 +10,7 @@ import { PACE_RANGE } from '../shared/pace';
 import { effortStats, emptySamples, rideTotals, SAMPLE_KEYS, summarize, type Ride, type RideHeader, type RideSamples } from '../shared/rides';
 import type { SegmentEffort } from '../shared/segments';
 import { VOLUMES, type Volumes } from '../shared/sounds';
+import { rideStats } from '../shared/training';
 import { isWeather } from '../shared/weather';
 import { cleanWorkout, FTP_RANGE, type Workout } from '../shared/workout';
 
@@ -50,7 +52,7 @@ export class Store {
       volumes: Object.fromEntries(VOLUMES.map(({ id }) => [id, num(s.volumes?.[id], 0, 1, D.volumes[id])])) as Volumes,
       graphics: s.graphics === 'light' ? 'light' : 'full', weather: isWeather(s.weather) ? s.weather : D.weather,
       bike: BIKES.some((b) => b.id === s.bike) ? s.bike : D.bike, bikeColor: /^#[0-9a-f]{6}$/i.test(s.bikeColor) ? s.bikeColor : D.bikeColor,
-      devices: Array.isArray(s.devices) ? s.devices : [],
+      devices: Array.isArray(s.devices) ? s.devices : [], profileSet: !!s.profileSet,
     };
     writeAtomic(path.join(this.dataDir, 'settings.json'), JSON.stringify(clean, null, 2));
     return clean;
@@ -99,11 +101,25 @@ export class Store {
 
   rides(): RideWithEfforts[] {
     return fs.readdirSync(this.rideDir).filter((f) => f.endsWith('.json'))
-      .map((f) => readJson<Ride>(path.join(this.rideDir, f))).filter((r): r is Ride => !!r)
-      .map(({ samples, efforts, ...summary }) => ({
-        ...summary, efforts: effortStats({ samples, efforts }), kilojoules: rideTotals(samples).kilojoules,
-      }))
+      .map((f) => this.rideRow(path.join(this.rideDir, f))).filter((r) => r !== null)
       .sort((a, b) => b.startedAt.localeCompare(a.startedAt));
+  }
+
+  /** A ride file never changes unless its size or time does, and reading every second of every ride is slow. */
+  private readonly rows = new Map<string, { stamp: string; row: RideWithEfforts | null }>();
+  private rideRow(p: string): RideWithEfforts | null {
+    const { mtimeMs, size } = fs.statSync(p);
+    const stamp = `${mtimeMs}/${size}`;
+    const known = this.rows.get(p);
+    if (known?.stamp === stamp) return known.row;
+    const ride = readJson<Ride>(p);
+    let row: RideWithEfforts | null = null;
+    if (ride) {
+      const { samples, efforts, ...summary } = ride;
+      row = { ...summary, efforts: effortStats({ samples, efforts }), kilojoules: rideTotals(samples).kilojoules, stats: rideStats(samples) };
+    }
+    this.rows.set(p, { stamp, row });
+    return row;
   }
 
   ride(id: string): Ride | null {
@@ -117,45 +133,65 @@ export class Store {
   /* ---------- crash-safe ride log ---------- */
 
   beginRide(header: RideHeader): void {
-    fs.writeFileSync(this.journal, `${JSON.stringify({ header })}\n`);
+    // A log that is still here belongs to a ride that could not be saved. Keep it for the next recovery.
+    if (fs.existsSync(this.journal)) fs.renameSync(this.journal, path.join(this.dataDir, `ride-in-progress-${randomUUID()}.jsonl`));
+    fs.writeFileSync(this.journal, `${JSON.stringify({ header })}\n`, { flush: true });
   }
 
   logRide(rows: RideSamples, efforts: SegmentEffort[]): void {
-    fs.appendFileSync(this.journal, `${JSON.stringify({ rows, efforts })}\n`);
+    // Starts on a new line, in case the write before it was cut short.
+    fs.appendFileSync(this.journal, `\n${JSON.stringify({ rows, efforts })}\n`, { flush: true });
   }
 
-  endRide(ride: Ride): { fitPath: string } | null {
-    let result: { fitPath: string } | null = null;
-    if (ride.seconds >= MIN_RIDE_SECONDS) {
-      writeAtomic(path.join(this.rideDir, `${safeId(ride.id)}.json`), JSON.stringify(ride));
-      result = { fitPath: this.writeFit(ride) };
-    }
+  endRide(ride: Ride): SavedRide | null {
+    const saved = this.saveRide(ride);
     fs.rmSync(this.journal, { force: true });
-    return result;
+    return saved;
   }
 
-  /** Save a ride left behind by a crash or power cut. */
+  private saveRide(ride: Ride): SavedRide | null {
+    if (ride.seconds < MIN_RIDE_SECONDS) return null;
+    writeAtomic(path.join(this.rideDir, `${safeId(ride.id)}.json`), JSON.stringify(ride));
+    try {
+      return { fitPath: this.writeFit(ride) };
+    } catch (e) {
+      return { fitPath: null, fitError: (e as Error).message };
+    }
+  }
+
+  /** Save rides left behind by a crash or power cut. Returns the newest one. */
   recover(): Ride | null {
-    let lines: string[];
-    try { lines = fs.readFileSync(this.journal, 'utf8').split('\n').filter(Boolean); } catch { return null; }
+    const rides: Ride[] = [];
+    for (const f of fs.readdirSync(this.dataDir).filter((n) => /^ride-in-progress.*\.jsonl$/.test(n))) {
+      const p = path.join(this.dataDir, f);
+      try {
+        const ride = this.readJournal(p);
+        // A ride that was carried on may already be saved with more in it than its new log.
+        const known = ride ? this.ride(ride.id)?.samples.t.length ?? 0 : 0;
+        if (ride && ride.samples.t.length > known && this.saveRide(ride)) rides.push(ride);
+        fs.rmSync(p, { force: true });
+      } catch (e) {
+        console.error(`Could not recover ${f}, so it stays for the next start:`, e);
+      }
+    }
+    return rides.sort((a, b) => b.startedAt.localeCompare(a.startedAt))[0] ?? null;
+  }
+
+  private readJournal(p: string): Ride | null {
     let header: RideHeader | null = null;
     let efforts: SegmentEffort[] = [];
     const samples = emptySamples();
-    for (const line of lines) {
+    for (const line of fs.readFileSync(p, 'utf8').split('\n').filter(Boolean)) {
       let entry: { header?: RideHeader; rows?: RideSamples; efforts?: SegmentEffort[] };
       try { entry = JSON.parse(line); } catch { continue; } // the last line may be cut short
       if (entry.header) header = entry.header;
       if (entry.rows) for (const k of SAMPLE_KEYS) samples[k].push(...entry.rows[k]);
       if (entry.efforts) efforts = entry.efforts;
     }
-    const file = header && this.courses().find((c) => c.id === header!.courseId);
-    if (!header || !file || samples.t.length < 2) {
-      fs.rmSync(this.journal, { force: true });
-      return null;
-    }
-    const course = new Course(file);
-    const ride = summarize(header, samples, efforts, (d) => course.elevation(d), false);
-    return this.endRide(ride) ? ride : null;
+    if (!header || samples.t.length < 2) return null;
+    const file = this.courses().find((c) => c.id === header!.courseId);
+    const course = file && new Course(file);
+    return summarize(header, samples, efforts, (d) => course?.elevation(d) ?? 0, false);
   }
 
   /** The ride's FIT file, written again if it was moved or deleted. */
@@ -194,6 +230,6 @@ function readJson<T>(p: string): T | null {
 }
 
 function writeAtomic(p: string, text: string): void {
-  fs.writeFileSync(`${p}.tmp`, text);
+  fs.writeFileSync(`${p}.tmp`, text, { flush: true }); // on disk before it replaces the old file
   fs.renameSync(`${p}.tmp`, p);
 }

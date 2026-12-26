@@ -3,7 +3,7 @@ import { BotField } from './bots';
 import type { Road } from './fec';
 import { PaceGroup } from './pace';
 import { airDrag, stepSpeed, type RiderBody } from './physics';
-import { emptySamples, summarize, type Ghost, type Ride, type RideHeader } from './rides';
+import { emptySamples, rideTotals, SAMPLE_KEYS, summarize, type Ghost, type Ride, type RideHeader } from './rides';
 import type { WorkoutRun, RunEvent } from './workout';
 import { findSegments, SegmentTimer, type SegmentEffort } from './segments';
 
@@ -23,6 +23,8 @@ export interface SessionOptions {
   ghost: Ghost | null;
   workout?: WorkoutRun | null;
   seed?: number;
+  /** Carry on this ride, which was cut off `away` real seconds after its last sample. */
+  resume?: { ride: Ride; away: number } | null;
 }
 
 const AUTO_PAUSE_AFTER = 4; // seconds standing still
@@ -66,7 +68,7 @@ export class RideSession {
   constructor(private readonly opts: SessionOptions) {
     this.course = opts.course;
     this.start = opts.header.startDistance;
-    this.distance = this.start;
+    this.distance = opts.resume?.ride.samples.d.at(-1) ?? this.start;
     this.finish = opts.course.lapLength * Math.min(opts.laps, opts.course.maxLaps);
     this.timer = new SegmentTimer(opts.course, findSegments(opts.course));
     this.effortWkg = (opts.ftp * 0.65) / opts.body.riderKg;
@@ -75,9 +77,25 @@ export class RideSession {
     this.ghost = opts.ghost;
     this.workout = opts.workout ?? null;
     this.grade = opts.course.gradeAt(this.distance);
+    if (opts.resume) this.restore(opts.resume.ride, opts.resume.away);
   }
 
-  get running(): boolean { return !this.paused && !this.waiting && !this.finished; }
+  private restore({ samples, efforts, ascent }: Ride, away: number): void {
+    for (const k of SAMPLE_KEYS) this.samples[k].push(...samples[k]);
+    const { t, d, wall } = samples;
+    // Going over the road again finds the segment the rider was in the middle of.
+    for (let i = 1; i < t.length; i++) this.timer.update(d[i - 1], d[i], t[i], t[i] - t[i - 1]);
+    this.timer.efforts.splice(0, Infinity, ...efforts);
+    this.time = t.at(-1)!;
+    this.wall = wall.at(-1)! + Math.max(0, away);
+    this.kilojoules = rideTotals(samples).kilojoules;
+    this.ascent = ascent;
+    this.nextSample = Math.floor(this.time) + 1;
+    this.sampled = { time: this.time, kilojoules: this.kilojoules };
+  }
+
+  /** Without the trainer's signal the ride stands still, instead of coasting at zero watts. */
+  get running(): boolean { return !this.paused && !this.waiting && !this.finished && !this.input.lost; }
 
   private get shelter(): number { return this.drafting ? 0.75 : 1; }
   /** The road as the trainer should imitate it, so its resistance and the speed on screen agree. */
