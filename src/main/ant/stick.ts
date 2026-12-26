@@ -45,6 +45,7 @@ export class AntStick extends EventEmitter {
   private lastHeard: Partial<Record<DeviceKind, number>> = {};
   private live: Partial<Record<DeviceKind, boolean>> = {};
   private load: TrainerLoad = { grade: 0 };
+  private air: number | undefined;
   private outbox: Uint8Array[] = [];
   private sending: Uint8Array | null = null;
   private sentAt = 0;
@@ -113,7 +114,10 @@ export class AntStick extends EventEmitter {
 
   setLoad(load: TrainerLoad): void {
     if (sameLoad(load, this.load)) return;
+    const { air } = this;
+    if ('grade' in load && load.air !== undefined) this.air = load.air;
     this.load = load;
+    if (this.air !== air) this.queue(windResistancePage(this.air));
     this.queue(loadPage(load));
   }
 
@@ -204,7 +208,7 @@ export class AntStick extends EventEmitter {
       this.emit('signal', kind, true);
       if (kind === 'trainer') {
         this.queue(userConfigPage(this.body.riderKg, this.body.bikeKg));
-        this.queue(windResistancePage());
+        this.queue(windResistancePage(this.air));
         this.queue(loadPage(this.load));
       }
     }

@@ -83,6 +83,10 @@ describe('ANT+ stick', () => {
     stick.setLoad({ grade: -3.25 });
     await tick();
     expect(gradeOf(usb.pages(0x33).at(-1)!)).toBeCloseTo(-3.25);
+    stick.setLoad({ grade: -3.25, air: 0.25, crr: 0.004 });
+    await tick();
+    expect([...usb.pages(0x32).at(-1)!].slice(5)).toEqual([25, 127, 100]);
+    expect(usb.pages(0x33).at(-1)![7]).toBe(80);
   });
 
   it('holds a power, and never sends an old slope or power after a new one', async () => {
@@ -167,7 +171,7 @@ describe('messages', () => {
   });
 
   it('encodes FE-C pages as the profile describes', () => {
-    expect([...trackResistancePage(0)]).toEqual([0x33, 255, 255, 255, 255, 0x20, 0x4e, 80]);
+    expect([...trackResistancePage(0)]).toEqual([0x33, 255, 255, 255, 255, 0x20, 0x4e, 100]);
     expect(decodeTrainerPage(Uint8Array.of(0x10, 25, 0, 0, 0x10, 0x27, 0xff, 0))).toEqual({ speed: 10 });
     const p = userConfigPage(80, 10);
     expect((p[4] >> 4) | (p[5] << 4)).toBe(200); // 10 kg in 0.05 kg units

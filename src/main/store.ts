@@ -4,6 +4,7 @@ import { BIKES } from '../shared/bikes';
 import { DEFAULT_SETTINGS, type RideWithEfforts, type Settings } from '../shared/api';
 import { Course, type CourseFile } from '../shared/course';
 import { encodeFit } from '../shared/fit';
+import { PACE_RANGE } from '../shared/pace';
 import { effortStats, emptySamples, rideTotals, SAMPLE_KEYS, summarize, type Ride, type RideHeader, type RideSamples } from '../shared/rides';
 import type { SegmentEffort } from '../shared/segments';
 import { VOLUMES, type Volumes } from '../shared/sounds';
@@ -40,8 +41,10 @@ export class Store {
     const D = DEFAULT_SETTINGS;
     const clean: Settings = {
       riderKg: num(s.riderKg, 30, 200, D.riderKg), bikeKg: num(s.bikeKg, 4, 30, D.bikeKg),
+      cda: num(s.cda, 0.15, 0.7, D.cda), crr: num(s.crr, 0.002, 0.012, D.crr), drafting: !!s.drafting,
       ftp: Math.round(num(s.ftp, FTP_RANGE.min, FTP_RANGE.max, D.ftp)), units: s.units === 'imperial' ? 'imperial' : 'metric',
       trainerFeel: num(s.trainerFeel, 0, 1, 1), bots: Math.round(num(s.bots, 0, 40, D.bots)),
+      paceWkg: s.paceWkg ? num(s.paceWkg, PACE_RANGE.min, PACE_RANGE.max, 0) : 0,
       sound: !!s.sound,
       volumes: Object.fromEntries(VOLUMES.map(({ id }) => [id, num(s.volumes?.[id], 0, 1, D.volumes[id])])) as Volumes,
       graphics: s.graphics === 'light' ? 'light' : 'full', weather: isWeather(s.weather) ? s.weather : D.weather,

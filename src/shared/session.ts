@@ -1,6 +1,8 @@
 import type { Course } from './course';
 import { BotField } from './bots';
-import { stepSpeed, type RiderBody } from './physics';
+import type { Road } from './fec';
+import { PaceGroup } from './pace';
+import { airDrag, stepSpeed, type RiderBody } from './physics';
 import { emptySamples, summarize, type Ghost, type Ride, type RideHeader } from './rides';
 import type { WorkoutRun, RunEvent } from './workout';
 import { findSegments, SegmentTimer, type SegmentEffort } from './segments';
@@ -14,6 +16,10 @@ export interface SessionOptions {
   laps: number;
   botCount: number;
   ftp: number;
+  /** Get shelter behind simulated riders. */
+  drafting?: boolean;
+  /** Ride with a group that holds this many W/kg. */
+  paceWkg?: number;
   ghost: Ghost | null;
   workout?: WorkoutRun | null;
   seed?: number;
@@ -26,6 +32,7 @@ export class RideSession {
   readonly course: Course;
   readonly timer: SegmentTimer;
   readonly bots: BotField;
+  readonly pace: PaceGroup | null;
   readonly ghost: Ghost | null;
   readonly workout: WorkoutRun | null;
   /** What happened in the workout since the screen last looked. */
@@ -54,6 +61,7 @@ export class RideSession {
   private effortWkg: number;
   private still = 0;
   private nextSample = 0;
+  private sampled = { time: 0, kilojoules: 0 };
 
   constructor(private readonly opts: SessionOptions) {
     this.course = opts.course;
@@ -62,13 +70,24 @@ export class RideSession {
     this.finish = opts.course.lapLength * Math.min(opts.laps, opts.course.maxLaps);
     this.timer = new SegmentTimer(opts.course, findSegments(opts.course));
     this.effortWkg = (opts.ftp * 0.65) / opts.body.riderKg;
-    this.bots = new BotField(opts.course, opts.botCount, this.distance, this.effortWkg, opts.seed);
+    this.pace = opts.paceWkg ? new PaceGroup(opts.course, opts.paceWkg, opts.body, this.distance) : null;
+    this.bots = new BotField(opts.course, opts.botCount, this.distance, this.effortWkg, opts.seed, this.pace);
     this.ghost = opts.ghost;
     this.workout = opts.workout ?? null;
     this.grade = opts.course.gradeAt(this.distance);
   }
 
   get running(): boolean { return !this.paused && !this.waiting && !this.finished; }
+
+  private get shelter(): number { return this.drafting ? 0.75 : 1; }
+  /** The road as the trainer should imitate it, so its resistance and the speed on screen agree. */
+  road(gradeShare: number): Road {
+    const { body } = this.opts;
+    return {
+      grade: this.paused ? 0 : this.grade * 100 * gradeShare, crr: body.crr,
+      air: airDrag(body, this.course.elevation(this.distance), this.shelter),
+    };
+  }
 
   /** Averages over ride time, so pauses do not count. */
   get avgSpeed(): number { return this.time ? (this.distance - this.start) / this.time : 0; }
@@ -88,10 +107,10 @@ export class RideSession {
     const elevation = course.elevation(before);
     this.power3s += (input.power - this.power3s) * Math.min(1, dt / 1.5);
     this.effortWkg += (input.power / this.opts.body.riderKg - this.effortWkg) * Math.min(1, dt / 180);
-    this.drafting = this.bots.bots.some((b) => b.d - before > 0.8 && b.d - before < 5 && b.speed > 4);
+    this.drafting = !!this.opts.drafting && this.bots.bots.some((b) => b.d - before > 0.8 && b.d - before < 5 && b.speed > 4);
     this.speed = stepSpeed(this.opts.body, {
       speed: this.speed, power: input.power, grade: course.gradeAt(before), elevation,
-      maxSpeed: course.safeSpeedAt(before), draft: this.drafting ? 0.75 : 1,
+      maxSpeed: course.safeSpeedAt(before), draft: this.shelter,
     }, dt);
     this.time += dt;
     this.kilojoules += (input.power * dt) / 1000;
@@ -113,7 +132,10 @@ export class RideSession {
     s.t.push(round(this.time, 2));
     s.wall.push(round(this.wall, 2));
     s.d.push(round(this.distance, 2));
-    s.power.push(Math.round(this.input.power));
+    // The average since the last sample, so nothing between two samples is lost.
+    const seconds = this.time - this.sampled.time;
+    s.power.push(Math.round(seconds > 0 ? ((this.kilojoules - this.sampled.kilojoules) * 1000) / seconds : this.input.power));
+    this.sampled = { time: this.time, kilojoules: this.kilojoules };
     s.hr.push(Math.round(this.input.hr));
     s.cadence.push(Math.round(this.input.cadence));
     s.speed.push(round(this.speed, 2));
