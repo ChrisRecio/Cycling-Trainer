@@ -1,6 +1,5 @@
 import * as THREE from 'three';
 import type { Lake } from './ground';
-import { SUN } from './sky';
 
 /** Lake surfaces: sky reflections, broken up by two trains of moving ripples. */
 export class Water {
@@ -24,7 +23,6 @@ export class Water {
           normal = normalize(normal + (viewMatrix * vec4(w.x * calm, 0.0, w.y * calm, 0.0)).xyz);`)
         .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = mix(roughness, 0.22, smoothstep(30.0, 900.0, vFar));');
     };
-    void SUN;
     for (const lake of lakes) {
       const [ox, oy] = lake.rings[0][0];
       const at = (ring: [number, number][]) => ring.map(([x, y]) => new THREE.Vector2(x - ox, y - oy));

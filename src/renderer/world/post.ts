@@ -21,7 +21,7 @@ export class Post {
   private readonly upPass;
   private readonly finish;
 
-  constructor(private readonly renderer: THREE.WebGLRenderer, samples: number, private readonly contact: boolean) {
+  constructor(private readonly renderer: THREE.WebGLRenderer, samples: number, private readonly contact: boolean, exposure: number) {
     this.scene = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples });
     this.scene.depthTexture = new THREE.DepthTexture(4, 4, THREE.UnsignedIntType);
     this.ao = [0, 1].map(() => new THREE.WebGLRenderTarget(4, 4, { depthBuffer: false }));
@@ -83,7 +83,7 @@ export class Post {
       }`);
     this.upPass.blending = THREE.AdditiveBlending;
     this.upPass.transparent = true;
-    this.finish = pass({ map: { value: this.scene.texture }, ao: { value: this.ao[0].texture }, glow: { value: this.glow[0].texture }, contact: { value: contact ? 1 : 0 }, exposure: { value: 0.92 } }, `
+    this.finish = pass({ map: { value: this.scene.texture }, ao: { value: this.ao[0].texture }, glow: { value: this.glow[0].texture }, contact: { value: contact ? 1 : 0 }, exposure: { value: exposure } }, `
       uniform sampler2D map, ao, glow; uniform float contact, exposure; varying vec2 vUv;
       // Stephen Hill's fit of the ACES film response.
       vec3 film(vec3 c) {
