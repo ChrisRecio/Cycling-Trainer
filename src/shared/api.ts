@@ -1,4 +1,5 @@
 import type { BikeId } from './bikes';
+import { CDA, CRR } from './physics';
 import type { CourseFile } from './course';
 import type { TrainerData, TrainerLoad } from './fec';
 import type { EffortStats, Ride, RideHeader, RideSamples, RideSummary } from './rides';
@@ -10,11 +11,19 @@ export interface SavedDevice { kind: 'trainer' | 'heartRate'; via: 'ant' | 'ble'
 export interface Settings {
   riderKg: number;
   bikeKg: number;
+  /** Air drag area in m². */
+  cda: number;
+  /** Rolling resistance coefficient. */
+  crr: number;
+  /** Shelter behind simulated riders makes you faster. */
+  drafting: boolean;
   ftp: number;
   units: 'metric' | 'imperial';
   /** Share of the real gradient sent to the trainer, 0 to 1. Your speed always uses the real gradient. */
   trainerFeel: number;
   bots: number;
+  /** Pace partners' W/kg; 0 for none. */
+  paceWkg: number;
   sound: boolean;
   graphics: 'full' | 'light';
   /** The look of your own bike in the ride. */
@@ -24,7 +33,7 @@ export interface Settings {
 }
 
 export const DEFAULT_SETTINGS: Settings = {
-  riderKg: 75, bikeKg: 9, ftp: 200, units: 'metric', trainerFeel: 1, bots: 14, sound: true, graphics: 'full', bike: 'triathlon', bikeColor: '#1d5f7a', devices: [],
+  riderKg: 75, bikeKg: 9, cda: CDA, crr: CRR, drafting: false, ftp: 200, units: 'metric', trainerFeel: 1, bots: 14, paceWkg: 0, sound: true, graphics: 'full', bike: 'triathlon', bikeColor: '#1d5f7a', devices: [],
 };
 
 export type AntEvent =
