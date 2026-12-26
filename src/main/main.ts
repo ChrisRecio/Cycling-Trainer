@@ -152,8 +152,13 @@ async function askToClose(): Promise<void> {
   if (!riding) { win.close(); return; }
   closing = true;
   win.webContents.send('end-ride');
-  // If the screens do not answer, the log on disk is recovered at the next start.
-  setTimeout(() => win?.destroy(), 8000);
+  // A screen still busy drawing may not answer in time. The log on disk has all but the last few seconds.
+  setTimeout(() => {
+    if (!win) return;
+    rideOver();
+    recoverRide();
+    win.destroy();
+  }, 10_000);
 }
 let closing = false;
 
