@@ -36,6 +36,8 @@ export const fmt = {
     const ss = String(t % 60).padStart(2, '0');
     return hh ? `${hh}:${String(mm).padStart(2, '0')}:${ss}` : `${mm}:${ss}`;
   },
+  /** 1st, 2nd, 3rd, 11th. */
+  place: (n: number) => `${n}${n % 100 > 10 && n % 100 < 14 ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10] ?? 'th'}`,
   gap: (s: number) => `${s >= 0 ? '+' : '−'}${fmt.time(Math.abs(s))}`,
   date: (iso: string) => new Date(iso).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }),
 };

@@ -1,6 +1,6 @@
 import type { Settings } from '../../shared/api';
 import type { Course } from '../../shared/course';
-import { SAMPLE_KEYS, type Ride, type RideSamples } from '../../shared/rides';
+import { placeOf, SAMPLE_KEYS, type Ride, type RideSamples } from '../../shared/rides';
 import type { RiderInput, RideSession } from '../../shared/session';
 import { lengthOf, previewBlocks, type RunEvent } from '../../shared/workout';
 import type { Devices } from '../devices';
@@ -21,7 +21,8 @@ export interface RideScreenOptions {
   settings: Settings;
   devices: Devices;
   demo: boolean;
-  best: Map<string, number>;
+  /** Earlier times on each segment, fastest first. */
+  times: Map<string, number[]>;
   /** A test arrived at a new FTP. Not called in a try-out. */
   onFtp: (ftp: number) => Promise<void>;
   onDone: (ride: Ride) => void;
@@ -173,12 +174,14 @@ export class RideScreen {
 
   private celebrate(id: string, seconds: number): void {
     const segment = this.o.session.timer.segments.find((s) => s.id === id)!;
-    const best = this.o.best.get(id);
+    const earlier = this.o.times.get(id) ?? [];
+    const best: number | undefined = earlier[0];
     const isBest = best === undefined || seconds < best;
-    if (isBest) this.o.best.set(id, seconds);
+    const place = `${fmt.place(placeOf(seconds, earlier))} of ${earlier.length + 1}`;
+    this.o.times.set(id, [...earlier, seconds].sort((a, b) => a - b));
     this.toast(best === undefined ? `${segment.name}: ${fmt.time(seconds)}, first time on the board`
       : isBest ? `${segment.name}: ${fmt.time(seconds)}, new best by ${fmt.time(best - seconds)}`
-        : `${segment.name}: ${fmt.time(seconds)}, ${fmt.time(seconds - best)} off your best`, isBest);
+        : `${segment.name}: ${fmt.time(seconds)}, ${place}, ${fmt.time(seconds - best)} off your best`, isBest);
     this.chime(isBest);
   }
 
@@ -334,21 +337,23 @@ export class RideScreen {
   }
 
   private drawSegment(distance: number): void {
-    const { session, course, best } = this.o;
+    const { session, course, times } = this.o;
     const { active } = session.timer;
     const next = active ? null : session.timer.next(distance, session.finish);
     const show = active || (next && next.distance < 1000);
     this.segmentCard.hidden = !show;
     if (!show) return;
     const segment = active ? active.segment : next!.segment;
-    const pb = best.get(segment.id);
+    const top = (times.get(segment.id) ?? []).slice(0, 3);
     const togo = active ? active.lap * course.lapLength + segment.end - distance : next!.distance;
     this.segmentCard.className = `segment-card ${segment.kind}`;
     this.segmentCard.replaceChildren(
       h('strong', {}, segment.name),
       h('span', {}, `${fmt.distU(segment.end - segment.start)} at ${fmt.pct(segment.avgGrade)}`),
       h('b', {}, active ? fmt.time(session.time - active.startedAt) : `in ${fmt.near(togo)}`),
-      h('span', {}, active ? `${fmt.near(togo)} to go` : '', pb ? `${active ? ' · ' : ''}best ${fmt.time(pb)}` : ''));
+      h('span', {}, active ? `${fmt.near(togo)} to go` : ''),
+      top.length ? h('ol', { class: 'top-times', 'aria-label': 'Your fastest times' },
+        ...top.map((t, i) => h('li', {}, `${fmt.place(i + 1)} `, h('b', {}, fmt.time(t))))) : '');
   }
 
   private drawNearby(distance: number, ghostD?: number): void {
