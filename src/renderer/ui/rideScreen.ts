@@ -1,12 +1,16 @@
 import type { Settings } from '../../shared/api';
 import type { Course } from '../../shared/course';
 import { placeOf, SAMPLE_KEYS, type Ride, type RideSamples } from '../../shared/rides';
+import type { PaceState } from '../../shared/pace';
 import type { RiderInput, RideSession } from '../../shared/session';
+import type { Heard } from '../../shared/sounds';
+import { pickWeather } from '../../shared/weather';
 import { lengthOf, previewBlocks, type RunEvent } from '../../shared/workout';
 import type { Devices } from '../devices';
-import { World, type WorldAssets } from '../world/world';
+import { LANE, World, type WorldAssets } from '../world/world';
 import { dot, drawMap, drawProfile, drawWorkout, gradeColor } from './charts';
 import { fmt, h } from './dom';
+import { RideSound } from './sound';
 
 const LOG_EVERY = 10; // seconds of riding between crash-safe saves
 const AHEAD = 4000;
@@ -38,6 +42,7 @@ export class RideScreen {
   /** When recent frames were drawn, for the frame rate display. */
   private frames: number[] = [];
   private readonly rate = h('span', { hidden: true });
+  private readonly tuckButton = h('button', { class: 'tuck', hidden: true, onClick: () => this.toggleTuck() }, 'Get on the aero bars (A)');
   private readonly background: ReturnType<typeof setInterval>;
   private hudAt = 0;
   private gradeAt = 0;
@@ -49,6 +54,8 @@ export class RideScreen {
   private readonly aheadProfile = h('canvas', { class: 'ahead-profile' });
   private readonly map = h('canvas', { class: 'mini-map' });
   private readonly segmentCard = h('div', { class: 'segment-card', hidden: true });
+  private readonly paceCard = h('div', { class: 'pace-card' });
+  private paceState: PaceState = 'with';
   private readonly nearby = h('ol', { class: 'nearby' });
   private readonly toasts = h('div', { class: 'toasts', role: 'status' });
   private readonly banner = h('div', { class: 'banner', role: 'status', hidden: true });
@@ -56,11 +63,12 @@ export class RideScreen {
   private readonly workoutText = h('div', { class: 'workout-text' });
   private readonly endTest = h('button', { hidden: true, onClick: () => { this.togglePause(); this.finishRamp(); } }, 'I am done, work out my FTP');
   private readonly pauseMenu: HTMLElement;
-  private audio: AudioContext | null = null;
+  private readonly sound: RideSound;
 
   constructor(private readonly o: RideScreenOptions) {
     const { session, course } = o;
     this.demoPower = Math.round(o.settings.ftp * 0.7);
+    const weather = pickWeather(o.settings.weather);
     const cell = (key: string, label: string, cls = '') => {
       const v = h('b', {}, '0');
       this.text.set(key, v);
@@ -84,14 +92,16 @@ export class RideScreen {
         cell('speed', fmt.speedUnit()), cell('avgSpeed', `avg ${fmt.speedUnit()}`), cell('grade', 'gradient', 'grade'), cell('dist', `${fmt.distUnit()} ridden`),
         cell('left', `${fmt.distUnit()} to go`), cell('time', 'time'), cell('ascent', 'climbed')),
       this.segmentCard,
-      h('div', { class: 'hud-right' }, this.map, this.nearby),
+      h('div', { class: 'hud-right' }, this.map, session.pace ? this.paceCard : null, this.nearby),
       h('div', { class: 'hud-bottom' }, this.aheadProfile, this.lapProfile),
-      this.toasts, this.banner,
-      h('div', { class: 'hints' }, o.demo ? `↑ ↓ ${session.workout ? 'free power' : 'power'}   C camera   F frame rate   Esc pause` : 'C camera   F frame rate   Esc pause', this.rate),
+      this.toasts, this.banner, this.tuckButton,
+      h('div', { class: 'hints' }, o.demo ? `↑ ↓ ${session.workout ? 'free power' : 'power'}   A aero bars   C camera   F frame rate   Esc pause` : 'A aero bars   C camera   F frame rate   Esc pause', session.pace ? '   G bring group back' : '', this.rate),
       this.pauseMenu);
     document.body.append(this.el);
     this.world = new World(course, session, host, o.assets, o.settings.graphics,
-      { bike: o.settings.bike, frame: Number.parseInt(o.settings.bikeColor.slice(1), 16) });
+      { bike: o.settings.bike, frame: Number.parseInt(o.settings.bikeColor.slice(1), 16) }, weather);
+    this.sound = new RideSound(new AudioContext(), o.settings.volumes, weather);
+    this.tuckButton.hidden = !this.world.canTuck;
     this.world.preload(session.distance);
     window.addEventListener('keydown', this.key);
     void window.api.beginRide(session.toRide());
@@ -142,7 +152,20 @@ export class RideScreen {
     this.last = now;
     if (this.ended) return 0;
     this.step(dt, this.input());
+    if (!this.ended) this.sound.update(this.heard(), dt);
     return dt;
+  }
+
+  private heard(): Heard | null {
+    const { session } = this.o;
+    if (session.paused) return null;
+    let other: Heard['other'] = null;
+    for (const b of session.bots.bots) {
+      const ahead = b.d - session.distance;
+      if (!other || Math.abs(ahead) < Math.abs(other.ahead)) other = { ahead, right: b.offset - LANE, speed: b.speed, coasting: !b.cadence };
+    }
+    const { cadence, power } = session.input;
+    return { speed: session.speed, cadence: cadence || (power > 0 ? 80 : 0), power, drafting: session.drafting, other };
   }
 
   /** Split from the clock so tests can ride quickly. */
@@ -155,8 +178,7 @@ export class RideScreen {
     }
     if (performance.now() - this.gradeAt > 400) {
       this.gradeAt = performance.now();
-      this.o.devices.setLoad(session.paused ? { grade: 0 }
-        : session.workout?.command ?? { grade: session.grade * 100 * this.o.settings.trainerFeel });
+      this.o.devices.setLoad((session.paused ? null : session.workout?.command) ?? session.road(this.o.settings.trainerFeel));
     }
     if (session.samples.t.length - this.logged >= LOG_EVERY) this.log();
     if (session.finished) void this.end();
@@ -210,32 +232,31 @@ export class RideScreen {
 
   private chime(good: boolean): void {
     if (!this.o.settings.sound) return;
-    this.audio ??= new AudioContext();
-    const { audio } = this;
-    (good ? [523, 659, 784] : [523, 587]).forEach((f, i) => {
-      const osc = audio.createOscillator();
-      const gain = audio.createGain();
-      const at = audio.currentTime + i * 0.14;
-      osc.frequency.value = f;
-      osc.type = 'triangle';
-      gain.gain.setValueAtTime(0.18, at);
-      gain.gain.exponentialRampToValueAtTime(0.001, at + 0.45);
-      osc.connect(gain).connect(audio.destination);
-      osc.start(at);
-      osc.stop(at + 0.5);
-    });
+    this.sound.chime(good);
   }
 
   private key = (e: KeyboardEvent): void => {
     if (e.key === 'Escape') this.togglePause();
+    else if (e.key.toLowerCase() === 'a') { if (!e.repeat) this.toggleTuck(); }
     else if (e.key.toLowerCase() === 'c') this.world.nextView();
     else if (e.key.toLowerCase() === 'e' && this.o.session.workout?.inRamp && !this.o.session.paused) this.finishRamp();
+    else if (e.key.toLowerCase() === 'g' && this.o.session.pace) this.o.session.pace.rejoin(this.o.session.distance, this.o.session.speed);
     else if (e.key.toLowerCase() === 'f') this.rate.hidden = !this.rate.hidden;
     else if (this.o.demo && e.key === 'ArrowUp') this.demoPower = Math.min(800, this.demoPower + 10);
     else if (this.o.demo && e.key === 'ArrowDown') this.demoPower = Math.max(0, this.demoPower - 10);
     else return;
     e.preventDefault();
   };
+
+  private toggleTuck(): void {
+    this.tuckButton.blur(); // so Space and Enter do not press it again
+    if (!this.world.canTuck) {
+      this.toast('This bike has no aero bars. Choose a triathlon or time trial bike in Settings.');
+      return;
+    }
+    this.world.tuck = !this.world.tuck;
+    this.tuckButton.textContent = this.world.tuck ? 'Sit up (A)' : 'Get on the aero bars (A)';
+  }
 
   private togglePause(): void {
     const { session } = this.o;
@@ -284,6 +305,7 @@ export class RideScreen {
     mark(distance, 5, '#ffc22e');
 
     this.drawSegment(distance);
+    this.drawPace(distance);
     this.drawNearby(distance, ghostD);
     this.drawWorkoutCard();
 
@@ -343,6 +365,19 @@ export class RideScreen {
         ...top.map((t, i) => h('li', {}, `${fmt.place(i + 1)} `, h('b', {}, fmt.time(t))))) : '');
   }
 
+  private drawPace(distance: number): void {
+    const { pace } = this.o.session;
+    if (!pace) return;
+    const state = pace.state(distance);
+    if (state === 'slipping' && this.paceState === 'with') this.toast('You are dropping off the group');
+    this.paceState = state;
+    const gap = fmt.near(Math.abs(pace.gap(distance)));
+    this.paceCard.className = `pace-card ${state}`;
+    this.paceCard.replaceChildren(
+      h('strong', {}, `Pace group: ${pace.wkg.toFixed(1)} W/kg, ${Math.round(pace.watts)} W`),
+      h('span', {}, { with: 'You are with them', ahead: 'You are ahead of them', slipping: `${gap} behind, push to get back`, dropped: `${gap} behind. G brings them back` }[state]));
+  }
+
   private drawNearby(distance: number, ghostD?: number): void {
     const { session } = this.o;
     const rows: { name: string; gap: number; cls: string; extra: string }[] = [
@@ -373,7 +408,7 @@ export class RideScreen {
     cancelAnimationFrame(this.raf);
     clearInterval(this.background);
     window.removeEventListener('keydown', this.key);
-    void this.audio?.close();
+    this.sound.close();
     this.world.dispose();
     this.el.remove();
     this.o.onDone(ride);

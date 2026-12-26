@@ -1,12 +1,15 @@
 import type { Api, RideWithEfforts, SavedDevice, Settings } from '../shared/api';
 import { BIKES, type BikeId } from '../shared/bikes';
 import { Course, type CourseFile, type CourseKind } from '../shared/course';
+import { PACE_RANGE } from '../shared/pace';
 import { stepSpeed } from '../shared/physics';
 import { caloriesFor, Ghost, leaderboards, placeOf, rideTotals, type BoardEntry, type Ride } from '../shared/rides';
 import { RideSession } from '../shared/session';
 import { findSegments, type Segment } from '../shared/segments';
+import { VOLUMES } from '../shared/sounds';
 import { Devices, type Link } from './devices';
 import { dot, drawMap, drawProfile, drawTrace } from './ui/charts';
+import { WEATHERS, type WeatherChoice } from '../shared/weather';
 import { FTP_RANGE, WorkoutRun, type Workout } from '../shared/workout';
 import { fmt, h, numberField, setUnits } from './ui/dom';
 import { RideScreen } from './ui/rideScreen';
@@ -135,7 +138,7 @@ function showBoard(segment: Segment, board: BoardEntry[], current = ''): void {
 const estimates = new Map<string, number>();
 function estimateLap(c: Course): number {
   const power = settings.ftp * 0.7;
-  const key = `${c.file.id}/${power}/${settings.riderKg}/${settings.bikeKg}`;
+  const key = `${c.file.id}/${power}/${settings.riderKg}/${settings.bikeKg}/${settings.cda}/${settings.crr}`;
   let t = estimates.get(key);
   if (t === undefined) {
     let v = 5;
@@ -230,7 +233,16 @@ function rideTab(): HTMLElement {
             h('option', { value: '' }, past.length ? 'No' : 'None from this start point yet'),
             ...past.map((r) => h('option', { value: r.id, selected: r.id === choice.ghostId },
               `${fmt.date(r.startedAt)}, ${fmt.distU(r.distance)} in ${fmt.time(r.seconds)}`)))),
-        numberField('Simulated riders', settings.bots, 0, 40, (v) => void save({ bots: v }))),
+        h('label', {}, 'Pace partners',
+          h('select', { onChange: (e: Event) => void save({ paceWkg: Number((e.target as HTMLSelectElement).value) }) },
+            h('option', { value: 0 }, 'None'),
+            ...Array.from({ length: Math.round((PACE_RANGE.max - PACE_RANGE.min) / PACE_RANGE.step) + 1 }, (_, i) => {
+              const wkg = Math.round((PACE_RANGE.min + i * PACE_RANGE.step) * 10) / 10;
+              return h('option', { value: wkg, selected: settings.paceWkg === wkg }, `${wkg.toFixed(1)} W/kg (${Math.round(wkg * settings.riderKg)} W)`);
+            }))),
+        numberField('Simulated riders', settings.bots, 0, 40, (v) => void save({ bots: v })),
+        h('label', {}, 'Weather', h('select', { onChange: (e: Event) => void save({ weather: (e.target as HTMLSelectElement).value as WeatherChoice }) },
+          ...[...WEATHERS, { id: 'surprise', name: 'Surprise me' }].map((w) => h('option', { value: w.id, selected: settings.weather === w.id }, w.name))))),
       h('div', { class: 'go' },
         h('button', { class: 'primary large', disabled: !live, onClick: () => void startRide(false) }, 'Ride'),
         h('button', { onClick: () => void startRide(true) }, 'Try without a trainer'),
@@ -277,7 +289,7 @@ async function openRide(c: Course, assets: WorldAssets, demo: boolean, workout?:
   }
   const session = new RideSession({
     course: c, laps: workout ? c.maxLaps : choice.laps, workout: workout ? new WorkoutRun(workout, settings.ftp) : null, botCount: settings.bots, ftp: settings.ftp, ghost,
-    body: { riderKg: settings.riderKg, bikeKg: settings.bikeKg },
+    body: { riderKg: settings.riderKg, bikeKg: settings.bikeKg, cda: settings.cda, crr: settings.crr }, drafting: settings.drafting, paceWkg: settings.paceWkg,
     header: {
       id: `ride-${Date.now()}`, courseId: c.file.id, courseName: c.file.name,
       startedAt: new Date().toISOString(), startDistance: start, demo,
@@ -500,7 +512,7 @@ function settingsTab(): HTMLElement {
   };
   const feel = h('output', {}, `${Math.round(settings.trainerFeel * 100)}%`);
   return h('div', { class: 'panel settings-form' },
-    weight('Your weight', 'riderKg', 30, 200), weight('Bike weight', 'bikeKg', 4, 30),
+    weight('Your weight, dressed to ride', 'riderKg', 30, 200), weight('Bike weight, with bottles and bags', 'bikeKg', 4, 30),
     numberField('FTP, the watts you can hold for an hour', settings.ftp, FTP_RANGE.min, FTP_RANGE.max, (v) => void save({ ftp: v })),
     h('label', {}, 'Units', h('select', { onChange: (e: Event) => void save({ units: (e.target as HTMLSelectElement).value as Settings['units'] }).then(render) },
       h('option', { value: 'metric', selected: !lb }, 'Kilometres and kilograms'), h('option', { value: 'imperial', selected: lb }, 'Miles and pounds'))),
@@ -508,7 +520,13 @@ function settingsTab(): HTMLElement {
       h('input', { type: 'range', min: 0, max: 100, step: 5, value: Math.round(settings.trainerFeel * 100),
         onInput: (e: Event) => { feel.textContent = `${(e.target as HTMLInputElement).value}%`; },
         onChange: (e: Event) => void save({ trainerFeel: Number((e.target as HTMLInputElement).value) / 100 }) }),
-      h('span', { class: 'small' }, 'At 100% the trainer gets the real gradient. Lower it for easier gearing on steep climbs. Your speed on screen always uses the real hill.')),
+      h('span', { class: 'small' }, 'Keep this at 100% to match outdoors. Lower it for easier gearing on steep climbs. Your speed on screen always uses the real hill.')),
+    h('div', {}, numberField('Air drag (CdA, m²)', settings.cda, 0.15, 0.7, (v) => void save({ cda: v }), 0.005),
+      h('span', { class: 'small' }, 'About 0.32 with hands on the hoods and 0.25 on aero bars. This matters most on flat roads.')),
+    h('div', {}, numberField('Rolling resistance (Crr)', settings.crr, 0.002, 0.012, (v) => void save({ crr: v }), 0.0005),
+      h('span', { class: 'small' }, 'About 0.005 for road tyres on ordinary asphalt and 0.004 on very smooth roads.')),
+    h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: settings.drafting,
+      onChange: (e: Event) => void save({ drafting: (e.target as HTMLInputElement).checked }) }), 'Draft behind simulated riders, which makes you faster for the same power'),
     h('label', {}, 'Your bike in the ride', h('select', { onChange: (e: Event) => void save({ bike: (e.target as HTMLSelectElement).value as BikeId }) },
       ...BIKES.map((b) => h('option', { value: b.id, selected: settings.bike === b.id }, b.name))),
       h('span', { class: 'small' }, 'This changes the look only, not your speed.')),
@@ -519,7 +537,14 @@ function settingsTab(): HTMLElement {
       h('option', { value: 'light', selected: settings.graphics === 'light' }, 'Lighter, for slower PCs')),
       h('span', { class: 'small' }, 'If the picture still stutters, the ride lowers its sharpness by itself.')),
     h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: settings.sound,
-      onChange: (e: Event) => void save({ sound: (e.target as HTMLInputElement).checked }) }), 'Play sounds for segments and workout steps'),
+      onChange: (e: Event) => void save({ sound: (e.target as HTMLInputElement).checked }) }), 'Play a chime for segments and workout steps'),
+    ...VOLUMES.map(({ id, name }) => {
+      const shown = h('output', {}, `${Math.round(settings.volumes[id] * 100)}%`);
+      return h('label', {}, h('span', {}, `${name}, loudness `, shown),
+        h('input', { type: 'range', min: 0, max: 100, step: 5, value: Math.round(settings.volumes[id] * 100),
+          onInput: (e: Event) => { shown.textContent = `${(e.target as HTMLInputElement).value}%`; },
+          onChange: (e: Event) => void save({ volumes: { ...settings.volumes, [id]: Number((e.target as HTMLInputElement).value) / 100 } }) }));
+    }),
     h('p', { class: 'small' }, `Version ${window.api.version}`));
 }
 

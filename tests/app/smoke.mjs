@@ -46,11 +46,13 @@ try {
   await shot(page, 'devices');
 
   await page.getByRole('button', { name: 'Settings' }).click();
-  await page.getByLabel('Your bike in the ride').selectOption('aero');
+  await page.getByLabel('Your bike in the ride').selectOption('beam');
   await shot(page, 'settings');
   await page.getByRole('navigation').getByRole('button', { name: 'Ride', exact: true }).click();
   await page.getByRole('button', { name: /^Ironman Mont-Tremblant/ }).click();
   await page.getByRole('heading', { name: 'Ironman Mont-Tremblant' }).waitFor();
+  await page.getByLabel('Pace partners').selectOption('2.5');
+  await page.getByLabel('Weather').selectOption('rain');
   // Draw only when asked. Without a graphics card the frame loop would keep the machine busy for minutes.
   await page.evaluate(() => { window.requestAnimationFrame = () => 0; });
   await page.getByRole('button', { name: 'Try without a trainer' }).click();
@@ -68,6 +70,8 @@ try {
   await drawn(page);
   assert.ok(state.distance > 700, `rode ${state.distance} m`);
   assert.ok(state.triangles > 500000, `drew ${state.triangles} triangles`);
+  await page.getByText('Pace group: 2.5 W/kg, 188 W').waitFor();
+  await page.getByText('You are ahead of them').waitFor();
   await shot(page, 'ride');
 
   if (shots) {
@@ -88,6 +92,8 @@ try {
   const segmentId = await page.evaluate(() => window.__ride.o.session.timer.segments[0].id);
   const ridden = await page.evaluate(() => window.__ride.o.session.kilojoules);
   await page.keyboard.press('f');
+  await page.keyboard.press('a');
+  await page.getByRole('button', { name: 'Sit up (A)' }).waitFor();
   await page.keyboard.press('Escape');
   await page.evaluate(() => { window.__ride.frame(); }); // one turn of the real frame loop
   await page.getByText('fps, slowest frame').waitFor();

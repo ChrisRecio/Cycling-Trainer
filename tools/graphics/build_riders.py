@@ -21,8 +21,12 @@ CRANK = 0.1725
 HOOD = np.array([0.555, 1.0, 0.205])
 SADDLE = np.array([-0.215, 0.985])
 PEDAL_Z = 0.115
+PAD = np.array([0.465, 1.022, 0.088])    # elbow on the aero bars' arm pad
+GRIP = np.array([0.768, 1.052, 0.074])   # hand at the end of the aero bars, just outside them
 
+# Lean of each part of the spine. The head keeps its angle, so helmet and glasses only have to move with it.
 SPINE = {"pelvis": -36, "lumbar": -47, "thorax": -58, "chest": -62, "neck": -36, "neck2": -20, "head": -9}
+TUCK = {"pelvis": -44, "lumbar": -58, "thorax": -72, "chest": -77, "neck": -52, "neck2": -26, "head": -9}
 
 BODIES = {
     "m": {
@@ -257,89 +261,103 @@ def build(key, spec, meta, base, tmeta, tdata):
     shaped = shaped + normals(shaped) * grow[:, None]
 
     # ---- pose ----
-    R, T, at = {}, {}, {}  # rotation, rest pivot and posed pivot for each part
-
-    def put(p, rot, rest, posed):
-        R[p], T[p], at[p] = rot, rest, posed
-
-    lead = lambda p, q: at[p] + R[p] @ (q - T[p])
-    ltop = joint("upperleg01.L")
-    l1 = np.linalg.norm((joint("lowerleg01.L") - ltop)[:2])
-    l2 = np.linalg.norm((joint("foot.L") - joint("lowerleg01.L"))[:2])
     ANKLE = np.array([-0.115, 0.112])  # from the pedal axle to the ankle, foot level
-    hip_z = 0.098 if key == "m" else 0.102
 
-    def ankle_at(a):
-        pitch = np.radians(-14 - 9 * np.sin(a))
-        c, s = np.cos(pitch), np.sin(pitch)
-        pedal = BB + CRANK * np.array([np.cos(a), np.sin(a)])
-        return pedal + np.array([c * ANKLE[0] - s * ANKLE[1], s * ANKLE[0] + c * ANKLE[1]]), pitch
+    def pose(spine, tuck):
+        """The body with its hands on the brake hoods, or tucked on the aero bars. The legs are the same."""
+        R, T, at = {}, {}, {}  # rotation, rest pivot and posed pivot for each part
 
-    # Sit where the knee keeps a 28 degree bend at the bottom of the stroke.
-    low, _ = ankle_at(np.radians(-105))
-    reach = np.sqrt(l1 ** 2 + l2 ** 2 + 2 * l1 * l2 * np.cos(np.radians(30)))
-    hx = SADDLE[0] + 0.05
-    hip = np.array([hx, low[1] + np.sqrt(reach ** 2 - (hx - low[0]) ** 2)])
-    hips_rest = (joint("upperleg01.L") + joint("upperleg01.R")) / 2
-    put("pelvis", rot_z(SPINE["pelvis"]), hips_rest, np.array([hip[0], hip[1], 0]))
-    prev = "pelvis"
-    for p, j in (("lumbar", "spine05"), ("thorax", "spine03"), ("chest", "spine01"), ("neck", "neck01"), ("neck2", "neck03"), ("head", "head")):
-        put(p, rot_z(SPINE[p]), joint(j), lead(prev, joint(j)))
-        prev = p
-    legs = {}
-    for s, side in (("L", -1), ("R", 1)):
-        put("clav" + s, R["chest"] @ np.eye(3), joint(f"clavicle.{s}"), lead("chest", joint(f"clavicle.{s}")))
-        # Shoulders come forward to reach the bars.
-        put("clav" + s, about(np.array([0, 1.0, 0]), side * 14) @ R["chest"], T["clav" + s], at["clav" + s])
-        sh, el, wr = joint(f"upperarm01.{s}"), joint(f"lowerarm01.{s}"), joint(f"wrist.{s}")
-        shoulder = lead("clav" + s, sh)
-        wrist = HOOD * [1, 1, side] + np.array([-0.07, 0.008, side * 0.004])
-        elbow = two_bone(shoulder, wrist, np.linalg.norm(el - sh), np.linalg.norm(wr - el), np.array([-0.35, -0.8, side * 0.55]))
-        base_r = R["clav" + s]
-        put("uarm" + s, align(base_r @ (el - sh), elbow - shoulder) @ base_r, sh, shoulder)
-        fore = R["uarm" + s]
-        put("farm" + s, align(fore @ (wr - el), wrist - elbow) @ fore, el, elbow)
-        knuckle = joint(f"finger3-1.{s}")
-        across = joint(f"finger5-1.{s}") - joint(f"finger2-1.{s}")
-        rest_f = frame(knuckle - wr, across)
-        want = frame(np.array([0.93, -0.3, -side * 0.1]), np.array([-0.1, -0.6, side * 0.8]))
-        put("hand" + s, want @ rest_f.T, wr, lead("farm" + s, wr))
-        for f in range(1, 6):
-            parent = "hand" + s
-            axis = unit(want[:, 2])
-            bend = 0
-            for seg, curl in enumerate((14, 18, 14) if f == 1 else (38, 48, 34), 1):
-                j = joint(f"finger{f}-{seg}.{s}")
-                bend += curl
-                sign = -1 if s == "L" else 1
-                turn = about(axis, -sign * bend * (-1 if f == 1 else 1) * (0.4 if f == 1 else 1))
-                name = f"finger{f}-{seg}{s}"
-                put(name, turn @ R["hand" + s], j, lead(parent, j))
-                parent = name
-        # Legs: bound in the middle of the stroke, which keeps the bends small either way.
-        ankle, pitch = ankle_at(np.radians(-20))
-        h2 = np.array([hip[0], hip[1]])
-        knee = two_bone(np.append(h2, 0), np.append(ankle, 0), l1, l2, np.array([1.0, 0.4, 0]))[:2]
-        z = side * hip_z
-        jh, jk, ja = joint(f"upperleg01.{s}"), joint(f"lowerleg01.{s}"), joint(f"foot.{s}")
-        side_axis = np.array([0, 0, 1.0])
-        a, b, c = (np.array([*q, z]) for q in (h2, knee, ankle))
-        put("thigh" + s, frame(b - a, side_axis) @ frame(jk - jh, side_axis).T, jh, a)
-        put("shin" + s, frame(c - b, side_axis) @ frame(ja - jk, side_axis).T, jk, b)
-        toe = joint(f"toe3-1.{s}")
-        flat = np.array([toe[0] - ja[0], 0, toe[2] - ja[2]])
-        put("foot" + s, frame(np.array([np.cos(pitch), np.sin(pitch), side * 0.05]), side_axis) @ frame(flat, side_axis).T, ja, c)
-        legs[s] = {"hip": a.tolist(), "knee": b.tolist(), "ankle": c.tolist(), "pitch": float(pitch)}
+        def put(p, rot, rest, posed):
+            R[p], T[p], at[p] = rot, rest, posed
 
-    posed = np.zeros_like(shaped)
-    for p, i in pid.items():
-        w = W[:, i:i + 1]
-        posed += w * ((shaped - T[p]) @ R[p].T + at[p])
-    if "--debug" in sys.argv:
-        print(key, "hip", hip, "saddle gap", hip[1] - SADDLE[1], "shoulder", at["uarmR"], "elbow", at["farmR"], "wrist", at["handR"], "head", at["head"], "l1 l2", l1, l2)
-    # Flatten what rests on the saddle.
-    seat = np.isin(main, ["pelvis", "thighL", "thighR"]) & (posed[:, 0] < SADDLE[0] + 0.16) & (np.abs(posed[:, 2]) < 0.075)
-    posed[seat, 1] = np.maximum(posed[seat, 1], SADDLE[1] - 0.004)
+        lead = lambda p, q: at[p] + R[p] @ (q - T[p])
+        ltop = joint("upperleg01.L")
+        l1 = np.linalg.norm((joint("lowerleg01.L") - ltop)[:2])
+        l2 = np.linalg.norm((joint("foot.L") - joint("lowerleg01.L"))[:2])
+        hip_z = 0.098 if key == "m" else 0.102
+
+        def ankle_at(a):
+            pitch = np.radians(-14 - 9 * np.sin(a))
+            c, s = np.cos(pitch), np.sin(pitch)
+            pedal = BB + CRANK * np.array([np.cos(a), np.sin(a)])
+            return pedal + np.array([c * ANKLE[0] - s * ANKLE[1], s * ANKLE[0] + c * ANKLE[1]]), pitch
+
+        # Sit where the knee keeps a 28 degree bend at the bottom of the stroke.
+        low, _ = ankle_at(np.radians(-105))
+        reach = np.sqrt(l1 ** 2 + l2 ** 2 + 2 * l1 * l2 * np.cos(np.radians(30)))
+        hx = SADDLE[0] + 0.05
+        hip = np.array([hx, low[1] + np.sqrt(reach ** 2 - (hx - low[0]) ** 2)])
+        hips_rest = (joint("upperleg01.L") + joint("upperleg01.R")) / 2
+        put("pelvis", rot_z(spine["pelvis"]), hips_rest, np.array([hip[0], hip[1], 0]))
+        prev = "pelvis"
+        for p, j in (("lumbar", "spine05"), ("thorax", "spine03"), ("chest", "spine01"), ("neck", "neck01"), ("neck2", "neck03"), ("head", "head")):
+            put(p, rot_z(spine[p]), joint(j), lead(prev, joint(j)))
+            prev = p
+        legs = {}
+        for s, side in (("L", -1), ("R", 1)):
+            put("clav" + s, R["chest"] @ np.eye(3), joint(f"clavicle.{s}"), lead("chest", joint(f"clavicle.{s}")))
+            # Shoulders come forward to reach the bars.
+            put("clav" + s, about(np.array([0, 1.0, 0]), side * 14) @ R["chest"], T["clav" + s], at["clav" + s])
+            sh, el, wr = joint(f"upperarm01.{s}"), joint(f"lowerarm01.{s}"), joint(f"wrist.{s}")
+            shoulder = lead("clav" + s, sh)
+            if tuck:
+                pad, grip = PAD * [1, 1, side], GRIP * [1, 1, side]
+                elbow = shoulder + unit(pad - shoulder) * np.linalg.norm(el - sh)
+                wrist = elbow + unit(grip - [0.075, 0, 0] - elbow) * np.linalg.norm(wr - el)
+            else:
+                wrist = HOOD * [1, 1, side] + np.array([-0.07, 0.008, side * 0.004])
+                elbow = two_bone(shoulder, wrist, np.linalg.norm(el - sh), np.linalg.norm(wr - el), np.array([-0.35, -0.8, side * 0.55]))
+            base_r = R["clav" + s]
+            put("uarm" + s, align(base_r @ (el - sh), elbow - shoulder) @ base_r, sh, shoulder)
+            fore = R["uarm" + s]
+            put("farm" + s, align(fore @ (wr - el), wrist - elbow) @ fore, el, elbow)
+            knuckle = joint(f"finger3-1.{s}")
+            across = joint(f"finger5-1.{s}") - joint(f"finger2-1.{s}")
+            rest_f = frame(knuckle - wr, across)
+            want = (frame(np.array([0.97, -0.1, -side * 0.1]), np.array([-0.35, -0.94, side * 0.1])) if tuck
+                    else frame(np.array([0.93, -0.3, -side * 0.1]), np.array([-0.1, -0.6, side * 0.8])))
+            put("hand" + s, want @ rest_f.T, wr, lead("farm" + s, wr))
+            for f in range(1, 6):
+                parent = "hand" + s
+                axis = unit(want[:, 2])
+                bend = 0
+                for seg, curl in enumerate((14, 18, 14) if f == 1 else (38, 48, 34), 1):
+                    j = joint(f"finger{f}-{seg}.{s}")
+                    bend += curl
+                    sign = -1 if s == "L" else 1
+                    turn = about(axis, -sign * bend * (-1 if f == 1 else 1) * (0.4 if f == 1 else 1))
+                    name = f"finger{f}-{seg}{s}"
+                    put(name, turn @ R["hand" + s], j, lead(parent, j))
+                    parent = name
+            # Legs: bound in the middle of the stroke, which keeps the bends small either way.
+            ankle, pitch = ankle_at(np.radians(-20))
+            h2 = np.array([hip[0], hip[1]])
+            knee = two_bone(np.append(h2, 0), np.append(ankle, 0), l1, l2, np.array([1.0, 0.4, 0]))[:2]
+            z = side * hip_z
+            jh, jk, ja = joint(f"upperleg01.{s}"), joint(f"lowerleg01.{s}"), joint(f"foot.{s}")
+            side_axis = np.array([0, 0, 1.0])
+            a, b, c = (np.array([*q, z]) for q in (h2, knee, ankle))
+            put("thigh" + s, frame(b - a, side_axis) @ frame(jk - jh, side_axis).T, jh, a)
+            put("shin" + s, frame(c - b, side_axis) @ frame(ja - jk, side_axis).T, jk, b)
+            toe = joint(f"toe3-1.{s}")
+            flat = np.array([toe[0] - ja[0], 0, toe[2] - ja[2]])
+            put("foot" + s, frame(np.array([np.cos(pitch), np.sin(pitch), side * 0.05]), side_axis) @ frame(flat, side_axis).T, ja, c)
+            legs[s] = {"hip": a.tolist(), "knee": b.tolist(), "ankle": c.tolist(), "pitch": float(pitch)}
+
+        posed = np.zeros_like(shaped)
+        for p, i in pid.items():
+            w = W[:, i:i + 1]
+            posed += w * ((shaped - T[p]) @ R[p].T + at[p])
+        if "--debug" in sys.argv:
+            print(key, "tuck" if tuck else "hoods", "hip", hip, "saddle gap", hip[1] - SADDLE[1], "shoulder", at["uarmR"], "elbow", at["farmR"], "wrist", at["handR"], "head", at["head"], "l1 l2", l1, l2)
+        # Flatten what rests on the saddle.
+        seat = np.isin(main, ["pelvis", "thighL", "thighR"]) & (posed[:, 0] < SADDLE[0] + 0.16) & (np.abs(posed[:, 2]) < 0.075)
+        posed[seat, 1] = np.maximum(posed[seat, 1], SADDLE[1] - 0.004)
+        eyes = (lead("head", joint("eye.L")) + lead("head", joint("eye.R"))) / 2
+        return posed, at, legs, l1, l2, eyes
+
+    posed, at, legs, l1, l2, eyes = pose(SPINE, False)
+    tucked, tucked_at, *_ = pose(TUCK, True)
 
     # ---- textures ----
     skin = Image.open(SRC / "textures" / f"{spec['skin']}.jpg").convert("RGB").resize((SIZE, SIZE), Image.LANCZOS)
@@ -471,7 +489,7 @@ def build(key, spec, meta, base, tmeta, tdata):
     uniq, inverse = np.unique(pairs, axis=0, return_inverse=True)
     q = inverse.reshape(-1, 4)
     index = np.concatenate([q[:, [0, 1, 2]], q[:, [0, 2, 3]]])
-    nrm = normals(posed)
+    nrm, tucked_nrm = normals(posed), normals(tucked)
     group = np.zeros((body, 7))  # still body, then thigh, shin and foot for each side
     for p, i in pid.items():
         g = 0
@@ -488,10 +506,12 @@ def build(key, spec, meta, base, tmeta, tdata):
         "legs": legs, "l1": float(l1), "l2": float(l2), "ankle": ANKLE.tolist(),
         "head": at["head"].tolist(), "headTilt": SPINE["head"],
         "skull": head_box(posed, main, at["head"], SPINE["head"]),
-        "eyes": ((lead("head", joint("eye.L")) + lead("head", joint("eye.R"))) / 2).tolist(),
+        "eyes": eyes.tolist(),
+        "tuckHead": tucked_at["head"].tolist(),
         "bike": {"bb": BB.tolist(), "crank": CRANK, "hood": HOOD.tolist(), "saddle": SADDLE.tolist(), "pedalZ": PEDAL_Z},
     }, {
         "position": posed[v].astype("<f4"), "normal": np.round(nrm[v] * 32767).astype("<i2"),
+        "tuckPosition": tucked[v].astype("<f4"), "tuckNormal": np.round(tucked_nrm[v] * 32767).astype("<i2"),
         "uv": uvs[uniq[:, 1]].astype("<f4"), "skin": order[v].astype("u1"),
         "weight": np.round(top4[v] * 255).astype("u1"), "index": index.astype("<u2"),
     })

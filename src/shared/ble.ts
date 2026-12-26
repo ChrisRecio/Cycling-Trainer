@@ -32,7 +32,7 @@ export const FTMS_REQUEST_CONTROL = Uint8Array.of(0x00);
 export const FTMS_START = Uint8Array.of(0x07);
 
 /** Set Indoor Bike Simulation Parameters: wind, gradient, rolling and air resistance. */
-export function ftmsSimulation(gradePercent: number, crr = 0.004, cw = 0.39): Uint8Array {
+export function ftmsSimulation(gradePercent: number, crr = 0.005, cw = 0.39): Uint8Array {
   const out = new Uint8Array(7);
   const v = new DataView(out.buffer);
   v.setUint8(0, 0x11);
@@ -49,7 +49,7 @@ export function ftmsTargetPower(watts: number): Uint8Array {
   return Uint8Array.of(0x05, w & 0xff, w >> 8);
 }
 
-export const ftmsLoad = (l: TrainerLoad): Uint8Array => ('watts' in l ? ftmsTargetPower(l.watts) : ftmsSimulation(l.grade));
+export const ftmsLoad = (l: TrainerLoad): Uint8Array => ('watts' in l ? ftmsTargetPower(l.watts) : ftmsSimulation(l.grade, l.crr, l.air));
 
 export function decodeHeartRate(v: DataView): number | null {
   const flags = v.getUint8(0);

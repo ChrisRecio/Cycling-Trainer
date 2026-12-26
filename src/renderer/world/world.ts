@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { botBike } from '../../shared/bikes';
 import type { Course } from '../../shared/course';
 import type { RideSession } from '../../shared/session';
+import type { Weather } from '../../shared/weather';
 import { loadPack, loadTexture } from './assets';
 import { Cyclist, loadRiders, type CyclistLook, type RiderAssets } from './cyclist';
 import { Forest, loadForest, type ForestAssets, type Tree } from './forest';
@@ -10,8 +11,9 @@ import { Ground, type HeightModel } from './ground';
 import { FAR_TILE, type HeightGrid, landGeometry, landMaterial, THEMES, TILE } from './land';
 import { hash } from './noise';
 import { Post } from './post';
+import { Rain } from './rain';
 import { Road, ROAD_CHUNK } from './road';
-import { haze, installHaze, Sky, SUN, SUN_COLOR, SUN_POWER } from './sky';
+import { haze, installHaze, light, setWeather, Sky } from './sky';
 import { buildArches, type Sign, Village } from './village';
 import { Water } from './water';
 
@@ -19,7 +21,8 @@ const VIEW_TILES = 6;
 const VIEW = 1650;
 const FAR_VIEW = 9000;
 const ROAD_AHEAD = 1500;
-const LANE = 1.6;
+/** Metres right of the centre line where you ride. */
+export const LANE = 1.6;
 const SHADOW_REACH = 85; // metres each side of a point ahead of the rider
 
 export type View = 'chase' | 'rider' | 'side' | 'high';
@@ -49,8 +52,9 @@ export async function loadWorld(course: Course): Promise<WorldAssets> {
     riders, forest, surface: Object.fromEntries(SURFACES.map((n, i) => [n, list[i]])) as WorldAssets['surface'],
   }));
   shared.catch(() => { shared = null; });
-  const { id, kind } = course.file;
-  const land = kind ? await loadPack<Omit<HeightModel, 'decimetres'>>(`land-${id}`) : null;
+  const { id } = course.file;
+  // Bundled courses can come with measured land around the road. Without it, hills are made up from the road's own heights.
+  const land = await loadPack<Omit<HeightModel, 'decimetres'>>(`land-${id}`).catch(() => null);
   return { ...await shared, land: land && { ...land.meta, decimetres: land.arrays.decimetres as Int16Array } };
 }
 
@@ -86,9 +90,13 @@ export class World {
   private readonly farTiles = new Map<string, THREE.Mesh>();
   private readonly roads = new Map<number, THREE.Group>();
   private readonly player: Cyclist;
+  /** Whether you are on the aero bars. It changes the look only. */
+  tuck = false;
+  private eyeDrop = 0;
   private readonly bots: Cyclist[] = [];
   private readonly ghost: Cyclist | null = null;
-  private readonly sun = new THREE.DirectionalLight(SUN_COLOR, SUN_POWER);
+  private readonly sun = new THREE.DirectionalLight();
+  private readonly rain: Rain | null;
   private readonly detail: (typeof DETAIL)[Detail];
   private ratio: number;
   private pace = 1 / 60;
@@ -99,8 +107,13 @@ export class World {
   private frame = 0;
   private readonly resize: ResizeObserver;
 
-  constructor(private readonly course: Course, session: RideSession, private readonly host: HTMLElement, assets: WorldAssets, detail: Detail = 'full', mine: Pick<CyclistLook, 'bike' | 'frame'> = {}) {
+  constructor(private readonly course: Course, session: RideSession, private readonly host: HTMLElement, assets: WorldAssets, detail: Detail = 'full', mine: Pick<CyclistLook, 'bike' | 'frame'> = {}, weather: Weather = 'day') {
+    setWeather(weather); // before anything that writes a shader
     installHaze();
+    this.sun.color.copy(light.sunColor);
+    this.sun.intensity = light.sunPower;
+    this.rain = light.wet ? new Rain() : null;
+    if (this.rain) this.scene.add(this.rain.mesh);
     this.detail = DETAIL[detail];
     this.renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'high-performance' });
     this.ratio = Math.min(this.detail.ratio, window.devicePixelRatio);
@@ -129,7 +142,7 @@ export class World {
     this.scene.add(this.sky.mesh);
     this.environment = this.sky.environment(this.renderer);
     this.scene.environment = this.environment.texture;
-    this.scene.environmentIntensity = 1.2;
+    this.scene.environmentIntensity = light.sky;
 
     const theme = THEMES[course.file.theme] ?? THEMES.adirondack;
     this.ground = new Ground(course, assets.land);
@@ -162,7 +175,7 @@ export class World {
     });
     if (session.ghost) this.ghost = rider({ jersey: 0xffffff, ghost: true, ...mine });
 
-    this.post = new Post(this.renderer, this.detail.samples, this.detail.contact);
+    this.post = new Post(this.renderer, this.detail.samples, this.detail.contact, light.exposure);
     this.resize = new ResizeObserver(() => this.fit());
     this.resize.observe(host);
     this.fit();
@@ -172,6 +185,9 @@ export class World {
   get sharpness(): number {
     return this.ratio / Math.min(this.detail.ratio, window.devicePixelRatio);
   }
+
+  /** Whether your bike has aero bars. */
+  get canTuck(): boolean { return this.player.canTuck; }
 
   nextView(): View {
     this.view = VIEWS[(VIEWS.indexOf(this.view) + 1) % VIEWS.length];
@@ -249,7 +265,7 @@ export class World {
 
     this.pose(this.player, me, me);
     this.player.group.visible = this.view !== 'rider';
-    this.player.animate(running ? dt : 0, session.speed, session.input.cadence || (session.input.power > 0 ? 80 : 0));
+    this.player.animate(running ? dt : 0, session.speed, session.input.cadence || (session.input.power > 0 ? 80 : 0), this.tuck);
     session.bots.bots.forEach((b, i) => {
       const near = Math.abs(b.d - distance) < 700;
       this.bots[i].group.visible = near;
@@ -258,7 +274,7 @@ export class World {
       const level = Math.max(0, 1 - Math.abs(b.d - distance) / 5);
       const lane = b.offset + (b.offset < LANE ? -1 : 1) * Math.max(0, 0.9 - Math.abs(b.offset - LANE)) * level;
       this.pose(this.bots[i], this.place(b.d, lane), me);
-      this.bots[i].animate(running ? dt : 0, b.speed, b.cadence);
+      this.bots[i].cruise(running ? dt : 0, b.speed, b.cadence, this.course.gradeAt(b.d));
     });
     if (this.ghost && session.ghost) {
       const d = session.ghost.distanceAt(session.time);
@@ -266,10 +282,11 @@ export class World {
       this.ghost.group.visible = near;
       if (near) {
         this.pose(this.ghost, this.place(d, 0.5), me);
-        this.ghost.animate(running ? dt : 0, session.speed, 82);
+        this.ghost.cruise(running ? dt : 0, session.speed, 82, this.course.gradeAt(d));
       }
     }
     this.moveCamera(me, dt);
+    this.rain?.update(me, dt);
     this.aimSun(me);
     this.drawn = this.post.render(this.scene, this.camera);
   }
@@ -279,8 +296,8 @@ export class World {
     const h = this.camHeading ?? me.heading;
     const ahead = this.view === 'side' ? 10 : SHADOW_REACH * 0.62;
     const at = new THREE.Vector3(Math.cos(h) * ahead, 0, -Math.sin(h) * ahead);
-    const right = new THREE.Vector3(0, 1, 0).cross(SUN).normalize();
-    const up = SUN.clone().cross(right);
+    const right = new THREE.Vector3(0, 1, 0).cross(light.sun).normalize();
+    const up = light.sun.clone().cross(right);
     const world = new THREE.Vector3(me.x % 4096, me.z % 4096, -(me.y % 4096)).add(at);
     const texel = (2 * SHADOW_REACH) / this.detail.shadow;
     for (const axis of [right, up]) {
@@ -288,7 +305,7 @@ export class World {
       at.addScaledVector(axis, Math.round(along / texel) * texel - along);
     }
     this.sun.target.position.copy(at);
-    this.sun.position.copy(at).addScaledVector(SUN, 260);
+    this.sun.position.copy(at).addScaledVector(light.sun, 260);
   }
 
   private pose(c: Cyclist, p: Placed, me: Placed): void {
@@ -309,7 +326,8 @@ export class World {
     const look = new THREE.Vector3();
     switch (this.view) {
       case 'rider':
-        eye.copy(f).multiplyScalar(0.25).setY(1.62);
+        this.eyeDrop += ((this.tuck ? 0.14 : 0) - this.eyeDrop) * Math.min(1, dt * 4);
+        eye.copy(f).multiplyScalar(0.25).setY(1.62 - this.eyeDrop);
         look.copy(f).multiplyScalar(20).setY(1.0 + rise * 20);
         break;
       case 'side':
@@ -486,6 +504,7 @@ export class World {
     for (const c of [this.player, ...this.bots, ...(this.ghost ? [this.ghost] : [])]) c.dispose();
     this.forest.dispose();
     this.grass.dispose();
+    this.rain?.dispose();
     this.post.dispose();
     this.environment.dispose();
     this.renderer.dispose();
