@@ -169,6 +169,11 @@ export class World {
     this.fit();
   }
 
+  /** Share of full resolution being drawn, 0 to 1. */
+  get sharpness(): number {
+    return this.ratio / Math.min(this.detail.ratio, window.devicePixelRatio);
+  }
+
   nextView(): View {
     this.view = VIEWS[(VIEWS.indexOf(this.view) + 1) % VIEWS.length];
     return this.view;
