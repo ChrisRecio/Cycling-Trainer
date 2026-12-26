@@ -1,0 +1,68 @@
+{
+  "name": "cycling-trainer",
+  "productName": "Cycling Trainer",
+  "version": "0.1.0",
+  "description": "Ride real courses indoors on a smart trainer",
+  "author": "ChrisRecio",
+  "private": true,
+  "type": "module",
+  "main": "dist/main.cjs",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "start": "npm run build && electron .",
+    "typecheck": "tsc -p .",
+    "test": "vitest run",
+    "test:app": "node tests/app/smoke.mjs",
+    "dist": "npm run build && electron-builder --win --x64 --publish never"
+  },
+  "dependencies": {
+    "koffi": "^3.5.1",
+    "usb": "^3.3.1"
+  },
+  "devDependencies": {
+    "@garmin/fitsdk": "^21.223.0",
+    "@types/node": "^26.6.12",
+    "@types/three": "^0.188.0",
+    "@types/w3c-web-usb": "^1.0.14",
+    "@types/web-bluetooth": "^0.0.22",
+    "electron": "^45.8.2",
+    "electron-builder": "^26.18.0",
+    "esbuild": "^0.28.2",
+    "playwright-core": "^1.66.1",
+    "three": "^0.188.0",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.6",
+    "vitest": "^5.1.2"
+  },
+  "build": {
+    "appId": "com.chrisrecio.cyclingtrainer",
+    "productName": "Cycling Trainer",
+    "directories": {
+      "output": "release",
+      "buildResources": "assets"
+    },
+    "files": [
+      "dist/**",
+      "courses/**",
+      "package.json"
+    ],
+    "asarUnpack": [
+      "**/*.node"
+    ],
+    "npmRebuild": false,
+    "win": {
+      "target": "nsis",
+      "icon": "assets/icon.png"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "artifactName": "Cycling-Trainer-Setup-${version}.${ext}",
+      "createDesktopShortcut": true
+    }
+  }
+}

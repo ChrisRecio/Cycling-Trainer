@@ -1,0 +1,104 @@
+import type { Course } from './course';
+import { stepSpeed, type RiderBody } from './physics';
+
+export interface Bot {
+  name: string;
+  body: RiderBody;
+  /** Power relative to the pace group. */
+  strength: number;
+  d: number;
+  speed: number;
+  power: number;
+  cadence: number;
+  offset: number;
+  color: number;
+  phase: number;
+}
+
+const NAMES = [
+  'Maya', 'Jonas', 'Priya', 'Theo', 'Lucia', 'Sam', 'Ingrid', 'Mateo', 'Aiko', 'Ben', 'Zoe', 'Omar',
+  'Clara', 'Felix', 'Nadia', 'Hugo', 'Elise', 'Ravi', 'Greta', 'Luc', 'Tara', 'Emil', 'Rosa', 'Kenji',
+  'Anika', 'Pavel', 'Marie', 'Owen', 'Leila', 'Nils', 'Camille', 'Diego', 'Freya', 'Arjun', 'Sofia', 'Max',
+];
+const COLORS = [0xe4572e, 0x2e86ab, 0x8ac926, 0x7b2d8b, 0x29a36a, 0xd81159, 0x3d5a80, 0xf0f0f0, 0x1b998b, 0xff7f50];
+const AHEAD = 700; // metres; riders beyond this are out of sight
+const RESPAWN = 1200;
+
+/** Small seeded generator so tests are repeatable. */
+export function random(seed: number): () => number {
+  let s = seed >>> 0;
+  return () => {
+    s = (s + 0x6d2b79f5) >>> 0;
+    let t = s;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+/**
+ * Simulated riders for company. They ride with the same physics as you, at about your
+ * effort, so some pass you and some come back to you. Anyone far out of sight is moved
+ * to just beyond view, so the road never empties.
+ */
+export class BotField {
+  readonly bots: Bot[] = [];
+  private readonly rnd: () => number;
+  private time = 0;
+
+  constructor(private readonly course: Course, count: number, playerD: number, private pace: number, seed = Date.now()) {
+    this.rnd = random(seed);
+    const { rnd } = this;
+    for (let i = 0; i < count; i++) {
+      const d = playerD + (i + 0.5) * (900 / count) - 300 + (rnd() - 0.5) * 40;
+      this.bots.push({
+        name: NAMES[i % NAMES.length],
+        body: { riderKg: 55 + rnd() * 32, bikeKg: 8 },
+        strength: 0.82 + rnd() * 0.36,
+        d: this.clamp(d), speed: 0, power: 0, cadence: 0,
+        offset: 1.1 + rnd() * 1.9,
+        color: COLORS[Math.floor(rnd() * COLORS.length)],
+        phase: rnd() * 100,
+      });
+    }
+  }
+
+  private clamp(d: number): number {
+    return this.course.isLoop ? Math.max(0, d) : Math.min(this.course.lapLength, Math.max(0, d));
+  }
+
+  /** `playerWkg` is your recent average effort in W/kg. */
+  update(dt: number, playerD: number, playerWkg: number): void {
+    this.time += dt;
+    // Follow the player's effort slowly, within what a club ride would do.
+    const target = Math.min(4.2, Math.max(1.4, playerWkg));
+    this.pace += (target - this.pace) * Math.min(1, dt / 120);
+    for (const b of this.bots) {
+      const grade = this.course.gradeAt(b.d);
+      const effort = grade > 0.02 ? 1.15 : grade < -0.03 ? 0.35 : 1;
+      const surge = 1 + 0.12 * Math.sin(this.time / 23 + b.phase) + 0.06 * Math.sin(this.time / 7 + b.phase * 2);
+      const gap = b.d - playerD;
+      // Ease riders back towards you when they drift off.
+      const tether = Math.min(1.2, Math.max(0.8, 1 - gap / 2500));
+      b.power = b.body.riderKg * this.pace * b.strength * effort * surge * tether;
+      b.speed = stepSpeed(b.body, {
+        speed: b.speed, power: b.power, grade, elevation: this.course.elevation(b.d),
+        maxSpeed: this.course.safeSpeedAt(b.d), draft: 0.85,
+      }, dt);
+      b.d = this.clamp(b.d + b.speed * dt);
+      b.cadence = b.power < b.body.riderKg * 0.8 && grade < -0.03 ? 0 : 84 - Math.max(0, grade) * 200 + 5 * Math.sin(b.phase);
+      if (Math.abs(gap) > RESPAWN) this.respawn(b, playerD);
+    }
+  }
+
+  private respawn(b: Bot, playerD: number): void {
+    const ahead = b.d < playerD;
+    const d = this.clamp(playerD + (ahead ? 1 : -1) * (AHEAD + this.rnd() * 200));
+    // Near a finish or start line there may be no hidden spot on that side.
+    if (Math.abs(d - playerD) < AHEAD * 0.8) return;
+    b.d = d;
+    // Riders placed ahead get reeled in; riders placed behind catch up.
+    b.strength = ahead ? 0.8 + this.rnd() * 0.18 : 1.02 + this.rnd() * 0.18;
+    b.speed = Math.max(4, b.speed);
+  }
+}

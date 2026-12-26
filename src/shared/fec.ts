@@ -1,0 +1,50 @@
+/** ANT+ FE-C (fitness equipment) and heart rate pages. Tacx also sends these over Bluetooth. */
+
+export interface TrainerData { power?: number; cadence?: number; speed?: number; hr?: number }
+
+/** Decode an 8-byte page from a trainer; null for pages without live data. */
+export function decodeTrainerPage(p: Uint8Array): TrainerData | null {
+  switch (p[0] & 0x7f) {
+    case 0x10: { // general data
+      const speed = p[4] | (p[5] << 8);
+      const out: TrainerData = {};
+      if (speed !== 0xffff) out.speed = speed / 1000;
+      if (p[6] !== 0xff && p[6] > 0) out.hr = p[6];
+      return out;
+    }
+    case 0x19: { // trainer data
+      const power = p[5] | ((p[6] & 0x0f) << 8);
+      const out: TrainerData = {};
+      if (power !== 0xfff) out.power = power;
+      if (p[2] !== 0xff) out.cadence = p[2];
+      return out;
+    }
+    default:
+      return null;
+  }
+}
+
+/** Page 51: simulate a road gradient. Resistance changes with speed inside the trainer. */
+export function trackResistancePage(gradePercent: number, crr = 0.004): Uint8Array {
+  const g = Math.round((Math.min(200, Math.max(-200, gradePercent)) + 200) * 100);
+  return Uint8Array.of(0x33, 0xff, 0xff, 0xff, 0xff, g & 0xff, g >> 8, Math.round(crr / 5e-5));
+}
+
+/** Page 50: air resistance used by the trainer's own simulation. */
+export function windResistancePage(cwa = 0.39): Uint8Array {
+  // Coefficient 0.01 kg/m, wind speed offset 127 km/h (still air), drafting factor 1.00.
+  return Uint8Array.of(0x32, 0xff, 0xff, 0xff, 0xff, Math.round(cwa * 100), 127, 100);
+}
+
+/** Page 55: rider and bike weight, so the hills feel right for this rider. */
+export function userConfigPage(riderKg: number, bikeKg: number): Uint8Array {
+  const user = Math.round(riderKg * 100);
+  const bike = Math.round(bikeKg * 20);
+  const wheelCm = 70;
+  return Uint8Array.of(0x37, user & 0xff, user >> 8, 0xff, 0x0f | ((bike & 0x0f) << 4), bike >> 4, wheelCm, 0x00);
+}
+
+/** Heart rate in beats per minute; every ANT+ heart rate page carries it in the last byte. */
+export function decodeHeartRatePage(p: Uint8Array): number | null {
+  return p[7] > 0 ? p[7] : null;
+}

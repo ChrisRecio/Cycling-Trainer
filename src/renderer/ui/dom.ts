@@ -1,0 +1,41 @@
+type Child = Node | string | null | undefined | false;
+type Props = Record<string, unknown>;
+
+/** Small element builder. Text children are always inserted as text, never as HTML. */
+export function h<K extends keyof HTMLElementTagNameMap>(tag: K, props: Props = {}, ...children: Child[]): HTMLElementTagNameMap[K] {
+  const el = document.createElement(tag);
+  for (const [k, v] of Object.entries(props)) {
+    if (v === undefined || v === null || v === false) continue;
+    if (k.startsWith('on')) el.addEventListener(k.slice(2).toLowerCase(), v as EventListener);
+    else if (k === 'value' || k === 'checked') (el as unknown as Props)[k] = v;
+    else el.setAttribute(k, v === true ? '' : String(v));
+  }
+  el.append(...children.filter((c): c is Node | string => !!c));
+  return el;
+}
+
+const KM_PER_MI = 1.609344;
+let imperial = false;
+export function setUnits(units: 'metric' | 'imperial'): void { imperial = units === 'imperial'; }
+
+const tens = (v: number) => (Math.abs(v) < 100 ? Math.round(v) : Math.round(v / 10) * 10);
+
+export const fmt = {
+  distUnit: () => (imperial ? 'mi' : 'km'),
+  speedUnit: () => (imperial ? 'mph' : 'km/h'),
+  dist: (m: number, digits = 1) => (m / 1000 / (imperial ? KM_PER_MI : 1)).toFixed(digits),
+  distU: (m: number, digits = 1) => `${fmt.dist(m, digits)} ${fmt.distUnit()}`,
+  near: (m: number) => (Math.abs(m) >= 950 ? fmt.distU(m) : imperial ? `${tens(m * 3.28084)} ft` : `${tens(m)} m`),
+  speed: (ms: number) => ((ms * 3.6) / (imperial ? KM_PER_MI : 1)).toFixed(1),
+  height: (m: number) => (imperial ? `${Math.round(m * 3.28084).toLocaleString()} ft` : `${Math.round(m).toLocaleString()} m`),
+  pct: (f: number) => `${(f * 100).toFixed(1).replace('-0.0', '0.0').replace('-', '−')}%`,
+  time(s: number): string {
+    const t = Math.max(0, Math.round(s));
+    const hh = Math.floor(t / 3600);
+    const mm = Math.floor((t % 3600) / 60);
+    const ss = String(t % 60).padStart(2, '0');
+    return hh ? `${hh}:${String(mm).padStart(2, '0')}:${ss}` : `${mm}:${ss}`;
+  },
+  gap: (s: number) => `${s >= 0 ? '+' : '−'}${fmt.time(Math.abs(s))}`,
+  date: (iso: string) => new Date(iso).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }),
+};

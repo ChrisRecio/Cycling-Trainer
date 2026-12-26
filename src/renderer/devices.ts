@@ -1,0 +1,223 @@
+import { UUID, FTMS_REQUEST_CONTROL, FTMS_START, decodeHeartRate, decodeIndoorBike, ftmsSimulation, tacxFrame } from '../shared/ble';
+import { AntParser, ID } from '../shared/antMessage';
+import { decodeTrainerPage, trackResistancePage, userConfigPage, type TrainerData } from '../shared/fec';
+import type { AntEvent, SavedDevice, Settings } from '../shared/api';
+import type { RiderInput } from '../shared/session';
+
+type Kind = SavedDevice['kind'];
+export type Link = 'none' | 'searching' | 'live' | 'lost';
+
+const STALE_MS = 4000;
+
+/** Live sensor values from ANT+ and Bluetooth, and the slope sent back to the trainer. */
+export class Devices {
+  readonly link: Record<Kind, Link> = { trainer: 'none', heartRate: 'none' };
+  antState: Extract<AntEvent, { type: 'status' }> = { type: 'status', state: 'off' };
+  found: SavedDevice[] = [];
+  onChange: () => void = () => {};
+  private values = { power: 0, cadence: 0, hr: 0 };
+  private heard = { power: 0, cadence: 0, hr: 0 };
+  private ble: Partial<Record<Kind, BleLink>> = {};
+  private lastGrade = 0;
+
+  constructor(private settings: Settings) {
+    window.api.onAnt((e) => this.onAnt(e));
+  }
+
+  setSettings(s: Settings): void { this.settings = s; }
+
+  saved(kind: Kind): SavedDevice | undefined { return this.settings.devices.find((d) => d.kind === kind); }
+
+  /** Latest values; anything not refreshed recently reads as zero. */
+  read(now = performance.now()): RiderInput {
+    const fresh = (k: keyof typeof this.heard) => (now - this.heard[k] < STALE_MS ? this.values[k] : 0);
+    return { power: fresh('power'), cadence: fresh('cadence'), hr: fresh('hr') };
+  }
+
+  setGrade(percent: number): void {
+    this.lastGrade = percent;
+    window.api.setGrade(percent);
+    this.ble.trainer?.setGrade(percent);
+  }
+
+  /** Start following saved ANT+ devices. */
+  async connectAnt(): Promise<void> {
+    for (const kind of ['trainer', 'heartRate'] as const) {
+      const d = this.saved(kind);
+      if (!d) this.link[kind] = 'none';
+      else if (d.via === 'ant') this.link[kind] = 'searching'; // the stick starts afresh
+      else if (!this.ble[kind]) this.link[kind] = 'lost'; // Bluetooth needs a click to reconnect
+    }
+    this.onChange();
+    await window.api.antConnect();
+  }
+
+  async scanAnt(): Promise<void> {
+    this.found = [];
+    for (const kind of ['trainer', 'heartRate'] as const) {
+      if (this.saved(kind)?.via === 'ant') this.link[kind] = 'searching'; // nothing is followed during a search
+    }
+    await window.api.antScan();
+  }
+
+  /** Must be called from a click: Chromium requires one before it opens Bluetooth. */
+  async connectBle(kind: Kind): Promise<SavedDevice> {
+    const device = await navigator.bluetooth.requestDevice(kind === 'trainer'
+      ? { filters: [{ services: [UUID.ftms] }, { services: [UUID.tacxFec] }, { namePrefix: 'Tacx' }], optionalServices: [UUID.ftms, UUID.tacxFec] }
+      : { filters: [{ services: [UUID.heartRate] }] });
+    this.ble[kind]?.close();
+    const link = new BleLink(kind, device, this.settings,
+      (d) => this.take(d),
+      (l) => { this.link[kind] = l; this.onChange(); });
+    this.ble[kind] = link;
+    this.link[kind] = 'searching';
+    this.onChange();
+    try {
+      await link.open();
+      link.setGrade(this.lastGrade);
+    } catch (e) {
+      link.close();
+      delete this.ble[kind];
+      this.link[kind] = 'lost';
+      this.onChange();
+      throw e;
+    }
+    return { kind, via: 'ble', id: device.id, name: device.name ?? (kind === 'trainer' ? 'Trainer' : 'Heart rate monitor') };
+  }
+
+  forget(kind: Kind): void {
+    this.ble[kind]?.close();
+    delete this.ble[kind];
+    this.link[kind] = 'none';
+  }
+
+  private take(d: TrainerData): void {
+    const now = performance.now();
+    if (d.power !== undefined) { this.values.power = d.power; this.heard.power = now; }
+    if (d.cadence !== undefined) { this.values.cadence = d.cadence; this.heard.cadence = now; }
+    if (d.hr !== undefined) { this.values.hr = d.hr; this.heard.hr = now; }
+  }
+
+  private onAnt(e: AntEvent): void {
+    if (e.type === 'data') { this.take(e.data); return; }
+    if (e.type === 'found' && !this.found.some((d) => d.kind === e.device.kind && d.id === e.device.id)) this.found.push(e.device);
+    if (e.type === 'status') this.antState = e;
+    if (e.type === 'signal' && this.saved(e.kind)?.via === 'ant') this.link[e.kind] = e.live ? 'live' : 'lost';
+    this.onChange();
+  }
+}
+
+class BleLink {
+  private closed = false;
+  private reconnecting = false;
+  private write: ((bytes: Uint8Array) => Promise<void>) | null = null;
+  private encodeGrade: (g: number) => Uint8Array = ftmsSimulation;
+  private pending: Uint8Array | null = null;
+  private busy = false;
+  private grade = 0;
+  private keepAlive: ReturnType<typeof setInterval> | null = null;
+
+  constructor(
+    private readonly kind: Kind, private readonly device: BluetoothDevice, private readonly settings: Settings,
+    private readonly onData: (d: TrainerData) => void, private readonly onLink: (l: Link) => void,
+  ) {
+    device.addEventListener('gattserverdisconnected', this.dropped);
+  }
+
+  async open(): Promise<void> {
+    this.write = null;
+    const gatt = await this.device.gatt!.connect();
+    if (this.kind === 'heartRate') {
+      const service = await gatt.getPrimaryService(UUID.heartRate);
+      await listen(await service.getCharacteristic(UUID.heartRateMeasurement), (v) => {
+        const hr = decodeHeartRate(v);
+        if (hr !== null) this.onData({ hr });
+      });
+    } else {
+      const ftms = await gatt.getPrimaryService(UUID.ftms).catch(() => null);
+      if (ftms) await this.openFtms(ftms);
+      else await this.openTacx(await gatt.getPrimaryService(UUID.tacxFec));
+      this.keepAlive ??= setInterval(() => this.sendGrade(), 2000);
+    }
+    this.onLink('live');
+  }
+
+  private async openFtms(service: BluetoothRemoteGATTService): Promise<void> {
+    await listen(await service.getCharacteristic(UUID.indoorBikeData), (v) => this.onData(decodeIndoorBike(v)));
+    const control = await service.getCharacteristic(UUID.controlPoint);
+    await listen(control, () => {}); // the trainer refuses commands unless its replies are being listened to
+    this.encodeGrade = ftmsSimulation;
+    await control.writeValueWithResponse(FTMS_REQUEST_CONTROL);
+    await control.writeValueWithResponse(FTMS_START);
+    this.write = (b) => control.writeValueWithResponse(b as Uint8Array<ArrayBuffer>);
+  }
+
+  private async openTacx(service: BluetoothRemoteGATTService): Promise<void> {
+    const parser = new AntParser();
+    await listen(await service.getCharacteristic(UUID.tacxFecNotify), (v) => {
+      for (const m of parser.push(new Uint8Array(v.buffer, v.byteOffset, v.byteLength))) {
+        if (m.id !== ID.broadcast && m.id !== ID.acknowledged) continue;
+        const d = decodeTrainerPage(m.data.subarray(1, 9));
+        if (d) this.onData(d);
+      }
+    });
+    const tx = await service.getCharacteristic(UUID.tacxFecWrite);
+    this.encodeGrade = (g) => tacxFrame(trackResistancePage(g));
+    const write = (b: Uint8Array) => tx.writeValue(b as Uint8Array<ArrayBuffer>);
+    await write(tacxFrame(userConfigPage(this.settings.riderKg, this.settings.bikeKg)));
+    this.write = write;
+  }
+
+  setGrade(g: number): void {
+    if (Math.abs(g - this.grade) < 0.05) return;
+    this.grade = g;
+    this.sendGrade();
+  }
+
+  private sendGrade(): void {
+    this.pending = this.encodeGrade(this.grade);
+    void this.pump();
+  }
+
+  /** Bluetooth allows one write at a time, and only the newest slope matters. */
+  private async pump(): Promise<void> {
+    if (this.busy) return;
+    this.busy = true;
+    while (this.pending && this.write) {
+      const next = this.pending;
+      this.pending = null;
+      try { await this.write(next); } catch { break; } // the keep-alive sends it again
+    }
+    this.busy = false;
+  }
+
+  private dropped = (): void => {
+    if (this.closed) return;
+    this.write = null;
+    this.onLink('lost');
+    void this.reconnect();
+  };
+
+  private async reconnect(): Promise<void> {
+    if (this.reconnecting) return;
+    this.reconnecting = true;
+    while (!this.closed) {
+      await new Promise((r) => setTimeout(r, 3000));
+      if (this.closed) break;
+      try { await this.open(); break; } catch { /* still out of range */ }
+    }
+    this.reconnecting = false;
+  }
+
+  close(): void {
+    this.closed = true;
+    if (this.keepAlive) clearInterval(this.keepAlive);
+    this.device.removeEventListener('gattserverdisconnected', this.dropped);
+    this.device.gatt?.disconnect();
+  }
+}
+
+async function listen(c: BluetoothRemoteGATTCharacteristic, fn: (v: DataView) => void): Promise<void> {
+  c.addEventListener('characteristicvaluechanged', () => { if (c.value) fn(c.value); });
+  await c.startNotifications();
+}

@@ -1,0 +1,83 @@
+import { describe, expect, it } from 'vitest';
+import { Course } from '../src/shared/course';
+import { parseGpx } from '../src/shared/gpx';
+import { findSegments } from '../src/shared/segments';
+import { bundled, straight } from './helpers';
+
+describe.each([
+  // Reference: published course length for two laps, and published turnaround positions (km into the lap).
+  ['ironman-lake-placid', 180, [11.9, 55.4]],
+  ['ironman-mont-tremblant', 180, [33, 58]],
+])('%s', (id, km, turnarounds) => {
+  const course = new Course(bundled(id));
+
+  it('is within 2% of the race distance and closes into a loop', () => {
+    const total = (course.lapLength * course.maxLaps) / 1000;
+    expect(course.isLoop).toBe(true);
+    expect(course.maxLaps).toBe(2);
+    expect(Math.abs(total - km) / km).toBeLessThan(0.02);
+  });
+
+  it('turns around where the race does', () => {
+    turnarounds.forEach((at, i) => expect(Math.abs(course.file.markers![i].d / 1000 - at)).toBeLessThan(1.2));
+  });
+
+  it('has believable road gradients with no jumps', () => {
+    for (let i = 0; i < course.n; i++) expect(Math.abs(course.grade[i])).toBeLessThan(0.13);
+    for (let i = 1; i < course.n; i++) expect(Math.abs(course.grade[i] - course.grade[i - 1])).toBeLessThan(0.03);
+  });
+
+  it('slows riders to a safe speed at each U-turn', () => {
+    for (const m of course.file.markers!) {
+      const slowest = Math.min(...Array.from({ length: 9 }, (_, i) => course.safeSpeedAt(m.d - 60 + i * 15)));
+      expect(slowest).toBeLessThan(6);
+    }
+  });
+
+  it('moves the rider smoothly, including through U-turns and the lap line', () => {
+    let prev = course.lane(0, 1.6);
+    for (let d = 1; d < course.lapLength + 200; d += 1) {
+      const p = course.lane(d, 1.6);
+      expect(Math.hypot(p.x - prev.x, p.y - prev.y)).toBeLessThan(2.5);
+      prev = p;
+    }
+  });
+
+  it('has climbs and sprints that do not overlap', () => {
+    const segments = findSegments(course);
+    expect(segments.filter((s) => s.kind === 'climb').length).toBeGreaterThanOrEqual(4);
+    expect(segments.filter((s) => s.kind === 'sprint').length).toBeGreaterThanOrEqual(3);
+    segments.slice(1).forEach((s, i) => expect(s.start).toBeGreaterThanOrEqual(segments[i].end));
+    for (const s of segments.filter((x) => x.kind === 'climb')) expect(s.avgGrade).toBeGreaterThanOrEqual(0.03);
+  });
+});
+
+describe('GPX import', () => {
+  const track = (points: string) => `<?xml version="1.0"?><gpx version="1.1"><trk><name>Hill &amp; dale</name><trkseg>${points}</trkseg></trk></gpx>`;
+  const line = (ele: boolean) => Array.from({ length: 200 }, (_, i) =>
+    `<trkpt lat="${44 + i * 0.0002}" lon="-74">${ele ? `<ele>${100 + i}</ele>` : ''}</trkpt>`).join('');
+
+  it('reads position, height and name', () => {
+    const c = new Course(parseGpx(track(line(true)), 'file', 'x'));
+    expect(c.file.name).toBe('Hill & dale');
+    expect(c.lapLength).toBeGreaterThan(4400);
+    expect(c.lapLength).toBeLessThan(4450);
+    expect(c.isLoop).toBe(false);
+    expect(c.gradeAt(2000)).toBeCloseTo(1 / 22.24, 2);
+  });
+
+  it('explains files it cannot ride', () => {
+    expect(() => parseGpx(track(line(false)), 'f', 'x')).toThrow(/no elevation/);
+    expect(() => parseGpx('<html></html>', 'f', 'x')).toThrow(/not a GPX/);
+    expect(() => parseGpx(track(''), 'f', 'x')).toThrow(/No track/);
+  });
+});
+
+it('finds one climb on a single hill', () => {
+  const c = straight(6000, (d) => 100 + Math.min(100, Math.max(0, d - 2000) * 0.05));
+  const climbs = findSegments(c).filter((s) => s.kind === 'climb');
+  expect(climbs).toHaveLength(1);
+  expect(climbs[0].start).toBeGreaterThan(1900);
+  expect(climbs[0].end).toBeLessThan(4150);
+  expect(climbs[0].gain).toBeCloseTo(100, -1);
+});

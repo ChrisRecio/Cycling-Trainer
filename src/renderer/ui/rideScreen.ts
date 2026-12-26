@@ -1,0 +1,294 @@
+import type { Settings } from '../../shared/api';
+import type { Course } from '../../shared/course';
+import { SAMPLE_KEYS, type Ride, type RideSamples } from '../../shared/rides';
+import type { RiderInput, RideSession } from '../../shared/session';
+import type { Devices } from '../devices';
+import { World } from '../world/world';
+import { dot, drawMap, drawProfile, gradeColor } from './charts';
+import { fmt, h } from './dom';
+
+const LOG_EVERY = 10; // seconds of riding between crash-safe saves
+const AHEAD = 4000;
+const MAX_STEP = 0.1;
+
+export interface RideScreenOptions {
+  session: RideSession;
+  course: Course;
+  settings: Settings;
+  devices: Devices;
+  demo: boolean;
+  best: Map<string, number>;
+  onDone: (ride: Ride) => void;
+}
+
+/** The ride itself: moves the session along, draws the world and keeps the display current. */
+export class RideScreen {
+  readonly el: HTMLElement;
+  private readonly world: World;
+  private last = performance.now();
+  private raf = 0;
+  private readonly background: ReturnType<typeof setInterval>;
+  private hudAt = 0;
+  private gradeAt = 0;
+  private logged = 0;
+  private demoPower: number;
+  private ended = false;
+  private readonly text = new Map<string, HTMLElement>();
+  private readonly lapProfile = h('canvas', { class: 'lap-profile' });
+  private readonly aheadProfile = h('canvas', { class: 'ahead-profile' });
+  private readonly map = h('canvas', { class: 'mini-map' });
+  private readonly segmentCard = h('div', { class: 'segment-card', hidden: true });
+  private readonly nearby = h('ol', { class: 'nearby' });
+  private readonly toasts = h('div', { class: 'toasts', role: 'status' });
+  private readonly banner = h('div', { class: 'banner', role: 'status', hidden: true });
+  private readonly pauseMenu: HTMLElement;
+  private audio: AudioContext | null = null;
+
+  constructor(private readonly o: RideScreenOptions) {
+    const { session, course } = o;
+    this.demoPower = Math.round(o.settings.ftp * 0.7);
+    const cell = (key: string, label: string, cls = '') => {
+      const v = h('b', {}, '0');
+      this.text.set(key, v);
+      return h('div', { class: `cell ${cls}` }, v, h('span', {}, label));
+    };
+    this.pauseMenu = h('div', { class: 'pause', hidden: true },
+      h('div', { class: 'panel' },
+        h('h2', {}, 'Paused'),
+        h('button', { class: 'primary', onClick: () => this.togglePause() }, 'Keep riding'),
+        h('button', { onClick: () => void this.end() }, 'End and save ride')));
+    const host = h('div', { class: 'world' });
+    this.el = h('section', { class: 'ride' }, host,
+      h('div', { class: 'hud-left' },
+        cell('power', 'watts', 'big'),
+        cell('hr', 'bpm', 'hr'), cell('cadence', 'rpm')),
+      h('div', { class: 'hud-top' },
+        cell('speed', fmt.speedUnit()), cell('grade', 'gradient', 'grade'), cell('dist', `${fmt.distUnit()} ridden`),
+        cell('left', `${fmt.distUnit()} to go`), cell('time', 'time'), cell('ascent', 'climbed')),
+      this.segmentCard,
+      h('div', { class: 'hud-right' }, this.map, this.nearby),
+      h('div', { class: 'hud-bottom' }, this.aheadProfile, this.lapProfile),
+      this.toasts, this.banner,
+      h('div', { class: 'hints' }, o.demo ? '↑ ↓ power   C camera   Esc pause' : 'C camera   Esc pause'),
+      this.pauseMenu);
+    document.body.append(this.el);
+    this.world = new World(course, session, host);
+    this.world.preload(session.distance);
+    window.addEventListener('keydown', this.key);
+    void window.api.beginRide(session.toRide());
+    this.background = setInterval(() => {
+      // Keeps the ride moving when the window is minimised and drawing stops.
+      if (performance.now() - this.last > 300) this.advance();
+    }, 250);
+    this.last = performance.now();
+    this.raf = requestAnimationFrame(this.frame);
+  }
+
+  private frame = (): void => {
+    this.raf = requestAnimationFrame(this.frame);
+    const dt = this.advance();
+    if (this.ended) return;
+    this.world.render(this.o.session, dt);
+    if (performance.now() - this.hudAt > 200) { this.hudAt = performance.now(); this.drawHud(); }
+  };
+
+  private input(): RiderInput {
+    if (!this.o.demo) return this.o.devices.read();
+    const { ftp } = this.o.settings;
+    const wobble = 1 + 0.03 * Math.sin(performance.now() / 900);
+    return {
+      power: Math.round(this.demoPower * wobble), cadence: this.demoPower ? 86 : 0,
+      hr: Math.round(95 + 70 * Math.min(1.1, this.demoPower / ftp)),
+    };
+  }
+
+  private advance(): number {
+    const now = performance.now();
+    const dt = Math.min(2, (now - this.last) / 1000); // a sleeping PC is not a ride
+    this.last = now;
+    if (this.ended) return 0;
+    this.step(dt, this.input());
+    return dt;
+  }
+
+  /** Split from the clock so tests can ride quickly. */
+  step(seconds: number, input: RiderInput): void {
+    const { session } = this.o;
+    for (let left = seconds; left > 1e-6; left -= MAX_STEP) {
+      const effort = session.tick(Math.min(MAX_STEP, left), input);
+      if (effort) this.celebrate(effort.segmentId, effort.seconds);
+    }
+    if (performance.now() - this.gradeAt > 400) {
+      this.gradeAt = performance.now();
+      this.o.devices.setGrade(session.paused ? 0 : session.grade * 100 * this.o.settings.trainerFeel);
+    }
+    if (session.samples.t.length - this.logged >= LOG_EVERY) this.log();
+    if (session.finished) void this.end();
+  }
+
+  private log(): void {
+    const { samples, timer } = this.o.session;
+    const rows = Object.fromEntries(SAMPLE_KEYS.map((k) => [k, samples[k].slice(this.logged)])) as unknown as RideSamples;
+    this.logged = samples.t.length;
+    window.api.logRide(rows, [...timer.efforts])
+      .catch(() => this.toast('This ride is not being backed up. Check that your disk has free space.'));
+  }
+
+  private celebrate(id: string, seconds: number): void {
+    const segment = this.o.session.timer.segments.find((s) => s.id === id)!;
+    const best = this.o.best.get(id);
+    const isBest = best === undefined || seconds < best;
+    if (isBest) this.o.best.set(id, seconds);
+    this.toast(best === undefined ? `${segment.name}: ${fmt.time(seconds)}, first time on the board`
+      : isBest ? `${segment.name}: ${fmt.time(seconds)}, new best by ${fmt.time(best - seconds)}`
+        : `${segment.name}: ${fmt.time(seconds)}, ${fmt.time(seconds - best)} off your best`, isBest);
+    this.chime(isBest);
+  }
+
+  private toast(text: string, gold = false): void {
+    const t = h('div', { class: gold ? 'toast gold' : 'toast' }, text);
+    this.toasts.append(t);
+    setTimeout(() => t.remove(), 7000);
+  }
+
+  private chime(good: boolean): void {
+    if (!this.o.settings.sound) return;
+    this.audio ??= new AudioContext();
+    const { audio } = this;
+    (good ? [523, 659, 784] : [523, 587]).forEach((f, i) => {
+      const osc = audio.createOscillator();
+      const gain = audio.createGain();
+      const at = audio.currentTime + i * 0.14;
+      osc.frequency.value = f;
+      osc.type = 'triangle';
+      gain.gain.setValueAtTime(0.18, at);
+      gain.gain.exponentialRampToValueAtTime(0.001, at + 0.45);
+      osc.connect(gain).connect(audio.destination);
+      osc.start(at);
+      osc.stop(at + 0.5);
+    });
+  }
+
+  private key = (e: KeyboardEvent): void => {
+    if (e.key === 'Escape') this.togglePause();
+    else if (e.key.toLowerCase() === 'c') this.world.nextView();
+    else if (this.o.demo && e.key === 'ArrowUp') this.demoPower = Math.min(800, this.demoPower + 10);
+    else if (this.o.demo && e.key === 'ArrowDown') this.demoPower = Math.max(0, this.demoPower - 10);
+    else return;
+    e.preventDefault();
+  };
+
+  private togglePause(): void {
+    const { session } = this.o;
+    session.paused = !session.paused;
+    this.pauseMenu.hidden = !session.paused;
+    if (session.paused) this.pauseMenu.querySelector('button')?.focus();
+  }
+
+  private set(key: string, value: string): void {
+    const el = this.text.get(key)!;
+    if (el.textContent !== value) el.textContent = value;
+  }
+
+  private drawHud(): void {
+    const { session, course, devices, demo } = this.o;
+    const { distance } = session;
+    this.set('power', String(Math.round(session.running ? session.power3s : session.input.power)));
+    this.set('hr', session.input.hr ? String(Math.round(session.input.hr)) : '--');
+    this.set('cadence', String(Math.round(session.input.cadence)));
+    this.set('speed', fmt.speed(session.speed));
+    this.set('grade', fmt.pct(session.grade));
+    this.text.get('grade')!.style.color = gradeColor(session.grade);
+    this.set('dist', fmt.dist(distance - this.o.session.start, 2));
+    this.set('left', fmt.dist(session.finish - distance));
+    this.set('time', fmt.time(session.time));
+    this.set('ascent', fmt.height(session.ascent));
+
+    const lap = Math.floor(Math.min(distance, session.finish - 0.01) / course.lapLength);
+    const { segments } = session.timer;
+    const from = Math.max(0, Math.min(distance - 250, session.finish - AHEAD));
+    const to = Math.min(session.finish, from + AHEAD);
+    const a = drawProfile(this.aheadProfile, course, from, to, { segments, minSpan: 90 });
+    dot(this.aheadProfile.getContext('2d')!, a(distance), 5, '#ffc22e');
+    const b = drawProfile(this.lapProfile, course, lap * course.lapLength, (lap + 1) * course.lapLength, { segments });
+    dot(this.lapProfile.getContext('2d')!, b(distance), 5, '#ffc22e');
+
+    const project = drawMap(this.map, course, 'rgba(255,255,255,.85)');
+    const g = this.map.getContext('2d')!;
+    const mark = (d: number, r: number, c: string) => { const p = course.centre(d); dot(g, project(p.x, p.y), r, c); };
+    const ghostD = session.ghost?.distanceAt(session.time);
+    if (ghostD !== undefined) mark(ghostD, 4, '#8fe9ff');
+    mark(distance, 5, '#ffc22e');
+
+    this.drawSegment(distance);
+    this.drawNearby(distance, ghostD);
+
+    const lost = !demo && devices.link.trainer !== 'live';
+    const message = session.paused ? '' : lost ? 'Trainer signal lost. Reconnecting…' : session.waiting ? 'Start pedalling' : '';
+    this.banner.hidden = !message;
+    this.banner.textContent = message;
+  }
+
+  private drawSegment(distance: number): void {
+    const { session, course, best } = this.o;
+    const { active } = session.timer;
+    const next = active ? null : session.timer.next(distance, session.finish);
+    const show = active || (next && next.distance < 1000);
+    this.segmentCard.hidden = !show;
+    if (!show) return;
+    const segment = active ? active.segment : next!.segment;
+    const pb = best.get(segment.id);
+    const togo = active ? active.lap * course.lapLength + segment.end - distance : next!.distance;
+    this.segmentCard.className = `segment-card ${segment.kind}`;
+    this.segmentCard.replaceChildren(
+      h('strong', {}, segment.name),
+      h('span', {}, `${fmt.distU(segment.end - segment.start)} at ${fmt.pct(segment.avgGrade)}`),
+      h('b', {}, active ? fmt.time(session.time - active.startedAt) : `in ${fmt.near(togo)}`),
+      h('span', {}, active ? `${fmt.near(togo)} to go` : '', pb ? `${active ? ' · ' : ''}best ${fmt.time(pb)}` : ''));
+  }
+
+  private drawNearby(distance: number, ghostD?: number): void {
+    const { session } = this.o;
+    const rows: { name: string; gap: number; cls: string; extra: string }[] = [
+      { name: 'You', gap: 0, cls: 'me', extra: session.drafting ? 'drafting' : '' },
+      ...session.bots.bots.map((b) => ({
+        name: b.name, gap: b.d - distance, cls: '', extra: `${(b.power / b.body.riderKg).toFixed(1)} W/kg`,
+      })),
+    ];
+    const near = rows.sort((p, q) => Math.abs(p.gap) - Math.abs(q.gap)).slice(0, 6).sort((p, q) => q.gap - p.gap);
+    if (ghostD !== undefined) {
+      const lead = session.ghost!.lead(session.time, distance);
+      near.unshift({
+        name: 'Past ride', gap: ghostD - distance, cls: 'ghost',
+        extra: lead === null ? 'finished' : `${fmt.time(Math.abs(lead))} ${lead >= 0 ? 'behind you' : 'ahead'}`,
+      });
+    }
+    this.nearby.replaceChildren(...near.map((r) => h('li', { class: r.cls },
+      h('span', {}, r.name), h('span', {}, r.extra),
+      h('span', { class: 'gap' }, r.cls === 'me' ? '' : `${r.gap >= 0 ? '+' : '−'}${fmt.near(Math.abs(r.gap))}`))));
+  }
+
+  private async end(): Promise<void> {
+    if (this.ended) return;
+    this.ended = true;
+    this.log();
+    this.o.devices.setGrade(0);
+    const ride = this.o.session.toRide();
+    cancelAnimationFrame(this.raf);
+    clearInterval(this.background);
+    window.removeEventListener('keydown', this.key);
+    void this.audio?.close();
+    this.world.dispose();
+    this.el.remove();
+    this.o.onDone(ride);
+  }
+
+  /** For automated checks: freeze the clock, then draw one frame on request. */
+  hold(): void { cancelAnimationFrame(this.raf); clearInterval(this.background); }
+  drawOnce(view?: World['view']): void {
+    if (view) this.world.view = view;
+    this.world.preload(this.o.session.distance);
+    this.world.render(this.o.session, 1);
+    this.drawHud();
+  }
+}

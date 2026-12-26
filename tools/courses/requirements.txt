@@ -1,0 +1,5 @@
+numpy
+pyarrow
+pyproj
+rasterio
+shapely

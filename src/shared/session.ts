@@ -1,0 +1,117 @@
+import type { Course } from './course';
+import { BotField } from './bots';
+import { stepSpeed, type RiderBody } from './physics';
+import { emptySamples, summarize, type Ghost, type Ride, type RideHeader } from './rides';
+import { findSegments, SegmentTimer, type SegmentEffort } from './segments';
+
+export interface RiderInput { power: number; cadence: number; hr: number }
+
+export interface SessionOptions {
+  course: Course;
+  header: RideHeader;
+  body: RiderBody;
+  laps: number;
+  botCount: number;
+  ftp: number;
+  ghost: Ghost | null;
+  seed?: number;
+}
+
+const AUTO_PAUSE_AFTER = 4; // seconds standing still
+
+/** One ride from start to finish. Fed with sensor values; knows nothing about screens or devices. */
+export class RideSession {
+  readonly course: Course;
+  readonly timer: SegmentTimer;
+  readonly bots: BotField;
+  readonly ghost: Ghost | null;
+  readonly finish: number;
+  readonly samples = emptySamples();
+
+  readonly start: number;
+  distance: number;
+  speed = 0;
+  time = 0;
+  wall = 0;
+  grade = 0;
+  drafting = false;
+  finished = false;
+  /** Paused by the rider. */
+  paused = false;
+  /** Paused because nobody is pedalling. */
+  waiting = true;
+  input: RiderInput = { power: 0, cadence: 0, hr: 0 };
+  /** Smoothed power over about three seconds, for display. */
+  power3s = 0;
+  ascent = 0;
+  private effortWkg: number;
+  private still = 0;
+  private nextSample = 0;
+
+  constructor(private readonly opts: SessionOptions) {
+    this.course = opts.course;
+    this.start = opts.header.startDistance;
+    this.distance = this.start;
+    this.finish = opts.course.lapLength * Math.min(opts.laps, opts.course.maxLaps);
+    this.timer = new SegmentTimer(opts.course, findSegments(opts.course));
+    this.effortWkg = (opts.ftp * 0.65) / opts.body.riderKg;
+    this.bots = new BotField(opts.course, opts.botCount, this.distance, this.effortWkg, opts.seed);
+    this.ghost = opts.ghost;
+    this.grade = opts.course.gradeAt(this.distance);
+  }
+
+  get running(): boolean { return !this.paused && !this.waiting && !this.finished; }
+
+  /** Advance by `dt` real seconds. Returns a segment effort if one was just completed. */
+  tick(dt: number, input: RiderInput): SegmentEffort | null {
+    this.input = input;
+    if (this.finished) return null;
+    this.wall += dt;
+    if (this.waiting && input.power > 0) this.waiting = false;
+    if (!this.running) return null;
+
+    const { course } = this;
+    const before = this.distance;
+    const elevation = course.elevation(before);
+    this.power3s += (input.power - this.power3s) * Math.min(1, dt / 1.5);
+    this.effortWkg += (input.power / this.opts.body.riderKg - this.effortWkg) * Math.min(1, dt / 180);
+    this.drafting = this.bots.bots.some((b) => b.d - before > 0.8 && b.d - before < 5 && b.speed > 4);
+    this.speed = stepSpeed(this.opts.body, {
+      speed: this.speed, power: input.power, grade: course.gradeAt(before), elevation,
+      maxSpeed: course.safeSpeedAt(before), draft: this.drafting ? 0.75 : 1,
+    }, dt);
+    this.time += dt;
+    this.distance = Math.min(this.finish, before + this.speed * dt);
+    this.grade = course.gradeAt(this.distance);
+    this.ascent += Math.max(0, course.elevation(this.distance) - elevation);
+    this.bots.update(dt, this.distance, this.effortWkg);
+    const effort = this.timer.update(before, this.distance, this.time, dt);
+
+    this.still = this.speed < 0.3 && input.power === 0 ? this.still + dt : 0;
+    if (this.still > AUTO_PAUSE_AFTER) { this.waiting = true; this.still = 0; this.speed = 0; }
+    if (this.distance >= this.finish) this.finished = true;
+    if (this.time >= this.nextSample || this.finished) this.record();
+    return effort;
+  }
+
+  private record(): void {
+    const s = this.samples;
+    s.t.push(round(this.time, 2));
+    s.wall.push(round(this.wall, 2));
+    s.d.push(round(this.distance, 2));
+    s.power.push(Math.round(this.input.power));
+    s.hr.push(Math.round(this.input.hr));
+    s.cadence.push(Math.round(this.input.cadence));
+    s.speed.push(round(this.speed, 2));
+    this.nextSample = Math.floor(this.time) + 1;
+  }
+
+  toRide(): Ride {
+    return summarize(this.opts.header, this.samples, this.timer.efforts, (d) => this.course.elevation(d), this.finished);
+  }
+}
+
+function round(v: number, digits: number): number {
+  const k = 10 ** digits;
+  return Math.round(v * k) / k;
+}

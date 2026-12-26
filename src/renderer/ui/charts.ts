@@ -1,0 +1,101 @@
+import type { Course } from '../../shared/course';
+import type { Segment } from '../../shared/segments';
+
+const FLAT = '#5f9e7c';
+export function gradeColor(g: number): string {
+  const p = g * 100;
+  if (p < -1.5) return '#4f8fa8';
+  if (p < 2) return FLAT;
+  if (p < 4) return '#d9b13b';
+  if (p < 7) return '#e2803a';
+  return '#cf4631';
+}
+
+/** A canvas that matches its size on screen; returns a context in CSS pixels. */
+export function prepare(canvas: HTMLCanvasElement): { g: CanvasRenderingContext2D; w: number; h: number } {
+  const w = canvas.clientWidth || 300;
+  const h = canvas.clientHeight || 80;
+  const r = Math.min(2, window.devicePixelRatio || 1);
+  if (canvas.width !== Math.round(w * r) || canvas.height !== Math.round(h * r)) {
+    canvas.width = Math.round(w * r);
+    canvas.height = Math.round(h * r);
+  }
+  const g = canvas.getContext('2d')!;
+  g.setTransform(r, 0, 0, r, 0, 0);
+  g.clearRect(0, 0, w, h);
+  return { g, w, h };
+}
+
+/** Elevation between two ride distances, coloured by gradient. Returns the pixel of a distance. */
+export function drawProfile(
+  canvas: HTMLCanvasElement, course: Course, from: number, to: number,
+  opts: { segments?: Segment[]; minSpan?: number } = {},
+): (d: number) => { x: number; y: number } {
+  const { g, w, h } = prepare(canvas);
+  const N = Math.max(2, Math.floor(w / 2));
+  const z = Array.from({ length: N + 1 }, (_, i) => course.elevation(from + ((to - from) * i) / N));
+  // A lap's end wraps to its start, so read the last point from just before it.
+  z[N] = course.elevation(to - 0.01);
+  const lo = Math.min(...z);
+  const hi = Math.max(lo + (opts.minSpan ?? 60), ...z);
+  const top = opts.segments ? 16 : 6;
+  const at = (d: number, elev = course.elevation(Math.min(d, to - 0.01))) => ({
+    x: ((d - from) / (to - from)) * w,
+    y: h - 4 - ((elev - lo) / (hi - lo)) * (h - top - 4),
+  });
+  for (let i = 0; i < N; i++) {
+    const a = from + ((to - from) * i) / N;
+    const b = from + ((to - from) * (i + 1)) / N;
+    g.fillStyle = gradeColor((z[i + 1] - z[i]) / (b - a));
+    g.beginPath();
+    g.moveTo(at(a).x, h);
+    g.lineTo(at(a).x, at(a, z[i]).y);
+    g.lineTo(at(b).x + 0.6, at(b, z[i + 1]).y);
+    g.lineTo(at(b).x + 0.6, h);
+    g.fill();
+  }
+  for (const s of opts.segments ?? []) {
+    const L = course.lapLength;
+    for (let lap = Math.floor(from / L); lap <= Math.floor(to / L); lap++) {
+      const a = Math.max(from, lap * L + s.start);
+      const b = Math.min(to, lap * L + s.end);
+      if (b <= a) continue;
+      g.fillStyle = s.kind === 'climb' ? '#cf4631' : '#ffc22e';
+      g.fillRect(at(a).x, 4, Math.max(3, at(b).x - at(a).x), 4);
+    }
+  }
+  return at;
+}
+
+/** Course outline, north up. Returns the pixel of a world position. */
+export function drawMap(canvas: HTMLCanvasElement, course: Course, line: string, width = 2.5): (x: number, y: number) => { x: number; y: number } {
+  const { g, w, h } = prepare(canvas);
+  let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+  for (let i = 0; i < course.n; i++) {
+    x0 = Math.min(x0, course.x[i]); x1 = Math.max(x1, course.x[i]);
+    y0 = Math.min(y0, course.y[i]); y1 = Math.max(y1, course.y[i]);
+  }
+  const pad = 12;
+  const k = Math.min((w - 2 * pad) / Math.max(1, x1 - x0), (h - 2 * pad) / Math.max(1, y1 - y0));
+  const at = (x: number, y: number) => ({ x: w / 2 + (x - (x0 + x1) / 2) * k, y: h / 2 - (y - (y0 + y1) / 2) * k });
+  g.strokeStyle = line;
+  g.lineWidth = width;
+  g.lineJoin = 'round';
+  g.beginPath();
+  for (let i = 0; i < course.n; i += 2) {
+    const p = at(course.x[i], course.y[i]);
+    if (i) g.lineTo(p.x, p.y); else g.moveTo(p.x, p.y);
+  }
+  g.stroke();
+  return at;
+}
+
+export function dot(g: CanvasRenderingContext2D, p: { x: number; y: number }, r: number, color: string, ring = '#10201d'): void {
+  g.beginPath();
+  g.arc(p.x, p.y, r, 0, Math.PI * 2);
+  g.fillStyle = color;
+  g.fill();
+  g.lineWidth = 1.5;
+  g.strokeStyle = ring;
+  g.stroke();
+}
