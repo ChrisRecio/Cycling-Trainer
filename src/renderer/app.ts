@@ -11,6 +11,7 @@ import { dot, drawMap, drawProfile, drawTrace } from './ui/charts';
 import { FTP_RANGE, WorkoutRun, type Workout } from '../shared/workout';
 import { fmt, h, numberField, setUnits } from './ui/dom';
 import { RideScreen } from './ui/rideScreen';
+import { trainingView } from './ui/training';
 import { WorkoutsTab } from './ui/workouts';
 import { loadWorld, type WorldAssets } from './world/world';
 
@@ -312,7 +313,7 @@ async function openRide(c: Course, assets: WorldAssets, demo: boolean, workout?:
     body: { riderKg: settings.riderKg, bikeKg: settings.bikeKg, cda: settings.cda, crr: settings.crr }, drafting: settings.drafting, paceWkg: settings.paceWkg,
     header: {
       id: resume?.id ?? `ride-${Date.now()}`, courseId: c.file.id, courseName: c.file.name,
-      startedAt: resume?.startedAt ?? new Date().toISOString(), startDistance: start, demo, laps,
+      startedAt: resume?.startedAt ?? new Date().toISOString(), startDistance: start, demo, laps, ftp: resume?.ftp ?? settings.ftp,
     },
   });
   riding = new RideScreen({
@@ -526,7 +527,7 @@ async function pairBle(kind: SavedDevice['kind']): Promise<void> {
 
 function historyTab(): HTMLElement {
   if (!rides.length) return h('p', { class: 'empty' }, 'Your rides will be listed here once you have finished one.');
-  return h('table', {},
+  return h('div', { class: 'history-layout' }, rides.some((r) => !r.demo) ? trainingView(rides, settings.ftp) : null, h('h2', {}, 'All rides'), h('table', {},
     h('thead', {}, h('tr', {}, ...['Date', 'Course', 'Distance', 'Time', 'Climbed', 'kJ', 'Avg watts', 'Avg bpm', ''].map((t) => h('th', {}, t)))),
     h('tbody', {}, ...rides.map((r) => h('tr', {},
       h('td', {}, fmt.date(r.startedAt)), h('td', {}, `${r.workout ? `${r.workout.name}, ` : ''}${r.courseName}${r.demo ? ' (no trainer)' : ''}`),
@@ -539,7 +540,7 @@ function historyTab(): HTMLElement {
           await window.api.deleteRide(r.id);
           rides = await window.api.rides();
           render();
-        }) }, 'Delete'))))));
+        }) }, 'Delete')))))));
 }
 
 /** Weight, bike weight, FTP and units. */

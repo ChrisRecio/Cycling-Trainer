@@ -327,6 +327,18 @@ describe('saved files', () => {
     expect(store.ride('ride-1')!.samples.t).toHaveLength(whole.samples.t.length);
   });
 
+  it('stands still while the trainer cannot be heard, then rides on', () => {
+    const s = session(lakePlacid()); ride(s, 60, 200);
+    const before = { d: s.distance, t: s.time, kj: s.kilojoules, bot: s.bots.bots[0]?.d };
+    for (let i = 0; i < 300; i++) s.tick(0.1, { power: 0, cadence: 0, hr: 0, lost: true });
+    expect({ d: s.distance, t: s.time, kj: s.kilojoules, bot: s.bots.bots[0]?.d }).toEqual(before);
+    ride(s, 5, 200);
+    expect(s.distance).toBeGreaterThan(before.d + 20);
+    expect(s.samples.wall.at(-1)! - s.samples.t.at(-1)!).toBeCloseTo(30, 0); // shows as a pause in the FIT file
+    for (let i = 0; i < 20; i++) s.tick(0.1, { power: 0, cadence: 0, hr: 0 });
+    expect(s.time).toBeGreaterThan(before.t + 6.5); // coasting with a live signal is still riding
+  });
+
   it('drops rides under 30 seconds and rejects unsafe names', () => {
     const s = session(lakePlacid()); ride(s, 10, 200);
     expect(store.endRide(s.toRide())).toBeNull();

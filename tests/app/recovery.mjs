@@ -4,6 +4,7 @@
  * Usage: node tests/app/recovery.mjs [path to installed app]
  */
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -25,24 +26,30 @@ const rideFor = (page, seconds) => page.evaluate(async (n) => {
   return ride.o.session.distance;
 }, seconds);
 
+const step = (name) => console.log(`${new Date().toISOString().slice(11, 19)} ${name}`);
 let app;
 let failed = false;
 try {
   app = await launch(dir, packaged);
+  step('started');
   let page = await app.firstWindow();
   await page.getByRole('heading', { name: 'Ironman Lake Placid' }).waitFor();
   await quiet(page);
   await page.getByRole('button', { name: 'Try without a trainer' }).click();
   await inRide(page);
   const first = await rideFor(page, 120);
+  // Like a power cut, this takes the app's helper processes with it.
   const gone = new Promise((r) => { app.process().once('exit', r); });
-  app.process().kill('SIGKILL');
+  if (process.platform === 'win32') execFileSync('taskkill', ['/PID', String(app.process().pid), '/T', '/F'], { stdio: 'ignore' });
+  else app.process().kill('SIGKILL');
   await gone;
+  await new Promise((r) => { setTimeout(r, 2000); }); // Windows lets go of the dead app's files a moment later
 
   app = await launch(dir, packaged);
   page = await app.firstWindow();
   await page.getByText('Your last ride was cut off').waitFor({ timeout: 60000 });
   if (shots) await page.screenshot({ path: path.join(shots, 'cut-off.png') });
+  step('back after being killed');
   assert.equal(saved().length, 1, 'saved before anything is asked');
   assert.ok(Math.abs(saved()[0].distance - first) < 80, `kept ${saved()[0].distance} of ${first} m`);
   await quiet(page);
@@ -60,6 +67,7 @@ try {
       .executeJavaScript('document.body.innerText').catch(() => '')).catch(() => '');
   }
   assert.match(onScreen, /Your last ride was cut off/);
+  step('back after its screen crashed');
   assert.equal(saved().length, 1, 'still one ride');
   assert.ok(Math.abs(saved()[0].distance - second) < 80);
   await app.close();

@@ -29,11 +29,11 @@ This repository is private, so the app needs a key to see its releases:
 3. On the **Ride** page, check your weight, bike weight and FTP. Speed is only as accurate as these, so see [Matching outdoor riding](#matching-outdoor-riding).
 4. Pick a course and a start point, then choose **Ride**.
 
-The ride screen shows average speed and kilojoules as you go. Afterwards you get a summary with calories, charts and segment times, and **Past rides** can reopen it. Calories are estimated from the work at the pedals, about one per kilojoule.
+The ride screen shows average speed and kilojoules as you go. Afterwards you get a summary with calories, charts and segment times, and **Past rides** can reopen it. That page also adds up your weeks and shows your best power, your time in power zones and how your fitness is moving. Calories are estimated from the work at the pedals, about one per kilojoule.
 
 **Pace partners** ride at the W/kg you pick with your own weight and bike, so holding their watts keeps you together on every hill. The ride screen tells you when you are dropping off, and `G` brings the group back to you.
 
-During a ride, `C` changes the camera, `F` shows the frame rate, `F11` fills the screen and `Esc` pauses. **Try without a trainer** lets you look around, with the arrow keys setting your power.
+During a ride, `C` changes the camera, `H` hides the numbers, `F` shows the frame rate, `F11` fills the screen and `Esc` pauses. **Try without a trainer** lets you look around, with the arrow keys setting your power.
 
 A ride is written to disk every few seconds. If the app or the PC stops, the ride is saved at the next start and you can carry on where it was cut off. A workout is saved too, but cannot be carried on. The summary of an unfinished ride can start a new one from where you stopped.
 

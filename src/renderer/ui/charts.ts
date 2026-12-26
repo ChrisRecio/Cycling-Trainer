@@ -1,5 +1,6 @@
 import type { Course } from '../../shared/course';
 import type { Segment } from '../../shared/segments';
+import { ZONES, zoneOf } from '../../shared/training';
 import { lengthOf, type Block } from '../../shared/workout';
 
 const FLAT = '#5f9e7c';
@@ -134,14 +135,36 @@ export function dot(g: CanvasRenderingContext2D, p: { x: number; y: number }, r:
   g.stroke();
 }
 
+const ZONE_COLORS = ['#6f8f86', '#4f8fa8', FLAT, '#d9b13b', '#e2803a', '#cf4631'];
 /** Colour of an effort by its share of FTP, from easy to all-out. */
-export function effortColor(share: number): string {
-  if (share < 0.6) return '#6f8f86';
-  if (share < 0.76) return '#4f8fa8';
-  if (share < 0.9) return FLAT;
-  if (share < 1.06) return '#d9b13b';
-  if (share < 1.2) return '#e2803a';
-  return '#cf4631';
+export const effortColor = (share: number): string => ZONE_COLORS[zoneOf(share, 1)];
+export const zoneName = (share: number): string => ZONES[zoneOf(share, 1)].name;
+
+/** Power over the last `span` seconds of riding, coloured by zone, with a dashed line at FTP. */
+export function drawEffort(canvas: HTMLCanvasElement, t: number[], power: number[], ftp: number, now: number, span: number): void {
+  const { g, w, h } = prepare(canvas);
+  let first = t.length;
+  while (first > 0 && t[first - 1] > now - span) first--;
+  const step = w / span;
+  let top = ftp * 1.3;
+  for (let i = first; i < t.length; i++) top = Math.max(top, power[i]);
+  for (let i = first; i < t.length; i++) {
+    // Averaged over five seconds, so the shape of the effort shows instead of each pedal stroke.
+    let sum = 0;
+    let n = 0;
+    for (let j = i; j >= 0 && t[j] > t[i] - 5; j--) { sum += power[j]; n++; }
+    const watts = sum / n;
+    const tall = (watts / top) * (h - 2);
+    g.fillStyle = effortColor(watts / ftp);
+    g.fillRect(w - (now - t[i] + 1) * step, h - tall, step + 0.6, tall);
+  }
+  g.strokeStyle = 'rgba(237,243,234,.6)';
+  g.setLineDash([4, 4]);
+  g.beginPath();
+  g.moveTo(0, h - (ftp / top) * (h - 2));
+  g.lineTo(w, h - (ftp / top) * (h - 2));
+  g.stroke();
+  g.setLineDash([]);
 }
 
 /** A workout as blocks of power over time, with a dashed line at FTP. `at` marks the rider's place in it. */

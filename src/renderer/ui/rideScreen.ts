@@ -6,7 +6,7 @@ import type { RiderInput, RideSession } from '../../shared/session';
 import { lengthOf, previewBlocks, type RunEvent } from '../../shared/workout';
 import type { Devices, Link } from '../devices';
 import { World, type WorldAssets } from '../world/world';
-import { dot, drawMap, drawProfile, drawWorkout, gradeColor } from './charts';
+import { dot, drawEffort, drawMap, drawProfile, drawWorkout, effortColor, gradeColor, zoneName } from './charts';
 import { fmt, h } from './dom';
 
 const LOG_EVERY = 5; // seconds of riding between crash-safe saves
@@ -57,6 +57,7 @@ export class RideScreen {
   private readonly toasts = h('div', { class: 'toasts', role: 'status' });
   private readonly banner = h('div', { class: 'banner', role: 'status', hidden: true });
   private readonly workoutChart = h('canvas', { class: 'workout-progress' });
+  private readonly effort = h('canvas', { class: 'effort', title: 'Your power over the last five minutes. The dashed line is your FTP.' });
   private readonly workoutText = h('div', { class: 'workout-text' });
   private readonly endTest = h('button', { hidden: true, onClick: () => { this.togglePause(); this.finishRamp(); } }, 'I am done, work out my FTP');
   private readonly pauseMenu: HTMLElement;
@@ -82,7 +83,8 @@ export class RideScreen {
         h('div', { class: 'hud-left' },
           cell('power', 'watts', 'big'),
           cell('hr', 'bpm', 'hr'), cell('cadence', 'rpm'),
-          cell('kj', 'kJ'), cell('avgPower', 'avg watts')),
+          cell('kj', 'kJ'), cell('avgPower', 'avg watts'),
+          cell('wkg', 'W/kg'), cell('zone', 'power zone', 'zone'), this.effort),
         session.workout ? h('div', { class: 'workout-card' }, this.workoutText, this.workoutChart) : null),
       h('div', { class: 'hud-top' },
         cell('speed', fmt.speedUnit()), cell('avgSpeed', `avg ${fmt.speedUnit()}`), cell('grade', 'gradient', 'grade'), cell('dist', `${fmt.distUnit()} ridden`),
@@ -91,7 +93,7 @@ export class RideScreen {
       h('div', { class: 'hud-right' }, this.map, session.pace ? this.paceCard : null, this.nearby),
       h('div', { class: 'hud-bottom' }, this.aheadProfile, this.lapProfile),
       this.toasts, this.banner,
-      h('div', { class: 'hints' }, o.demo ? `↑ ↓ ${session.workout ? 'free power' : 'power'}   C camera   F frame rate   F11 full screen   Esc pause` : 'C camera   F frame rate   F11 full screen   Esc pause', session.pace ? '   G bring group back' : '', this.rate),
+      h('div', { class: 'hints' }, o.demo ? `↑ ↓ ${session.workout ? 'free power' : 'power'}   C camera   H hide numbers   F frame rate   F11 full screen   Esc pause` : 'C camera   H hide numbers   F frame rate   F11 full screen   Esc pause', session.pace ? '   G bring group back' : '', this.rate),
       this.pauseMenu);
     document.body.append(this.el);
     this.world = new World(course, session, host, o.assets, o.settings.graphics,
@@ -247,6 +249,7 @@ export class RideScreen {
     else if (e.key.toLowerCase() === 'c') this.world.nextView();
     else if (e.key.toLowerCase() === 'e' && this.o.session.workout?.inRamp && !this.o.session.paused) this.finishRamp();
     else if (e.key.toLowerCase() === 'g' && this.o.session.pace) this.o.session.pace.rejoin(this.o.session.distance, this.o.session.speed);
+    else if (e.key.toLowerCase() === 'h') this.el.classList.toggle('bare');
     else if (e.key.toLowerCase() === 'f') this.rate.hidden = !this.rate.hidden;
     else if (this.o.demo && e.key === 'ArrowUp') this.demoPower = Math.min(800, this.demoPower + 10);
     else if (this.o.demo && e.key === 'ArrowDown') this.demoPower = Math.max(0, this.demoPower - 10);
@@ -277,6 +280,12 @@ export class RideScreen {
     this.set('avgSpeed', fmt.speed(session.avgSpeed));
     this.set('kj', Math.round(session.kilojoules).toLocaleString());
     this.set('avgPower', String(Math.round(session.avgPower)));
+    const { ftp, riderKg } = this.o.settings;
+    const watts = session.running ? session.power3s : session.input.power;
+    this.set('wkg', (watts / riderKg).toFixed(1));
+    this.set('zone', zoneName(watts / ftp));
+    this.text.get('zone')!.style.borderColor = effortColor(watts / ftp);
+    drawEffort(this.effort, session.samples.t, session.samples.power, ftp, session.time, 300);
     this.set('grade', fmt.pct(session.grade));
     this.text.get('grade')!.style.color = gradeColor(session.grade);
     this.set('dist', fmt.dist(distance - this.o.session.start, 2));
