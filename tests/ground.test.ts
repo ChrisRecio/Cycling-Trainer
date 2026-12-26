@@ -1,11 +1,22 @@
+import fs from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { Ground } from '../src/renderer/world/ground';
+import { readPack } from '../src/renderer/world/assets';
+import { Ground, type HeightModel } from '../src/renderer/world/ground';
 import { Course } from '../src/shared/course';
 import { bundled } from './helpers';
 
-describe.each(['ironman-lake-placid', 'ironman-mont-tremblant'])('land around %s', (id) => {
+function measured(id: string): HeightModel {
+  const file = fs.readFileSync(new URL(`../src/renderer/public/world/land-${id}.pack`, import.meta.url));
+  const { meta, arrays } = readPack<Omit<HeightModel, 'decimetres'>>(new Uint8Array(file).buffer, id);
+  return { ...meta, decimetres: arrays.decimetres as Int16Array };
+}
+
+describe.each([
+  ['ironman-lake-placid', 'real'], ['ironman-lake-placid', 'invented'],
+  ['ironman-mont-tremblant', 'real'], ['ironman-mont-tremblant', 'invented'],
+])('land around %s, %s hills', (id, hills) => {
   const course = new Course(bundled(id));
-  const ground = new Ground(course);
+  const ground = new Ground(course, hills === 'real' ? measured(id) : null);
   const beside = (d: number, offset: number) => {
     const p = course.centre(d);
     const h = course.segmentHeading(d);

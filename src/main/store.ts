@@ -34,7 +34,7 @@ export class Store {
       riderKg: num(s.riderKg, 30, 200, D.riderKg), bikeKg: num(s.bikeKg, 4, 30, D.bikeKg),
       ftp: num(s.ftp, 50, 600, D.ftp), units: s.units === 'imperial' ? 'imperial' : 'metric',
       trainerFeel: num(s.trainerFeel, 0, 1, 1), bots: Math.round(num(s.bots, 0, 40, D.bots)),
-      sound: !!s.sound, devices: Array.isArray(s.devices) ? s.devices : [],
+      sound: !!s.sound, graphics: s.graphics === 'light' ? 'light' : 'full', devices: Array.isArray(s.devices) ? s.devices : [],
     };
     writeAtomic(path.join(this.dataDir, 'settings.json'), JSON.stringify(clean, null, 2));
     return clean;

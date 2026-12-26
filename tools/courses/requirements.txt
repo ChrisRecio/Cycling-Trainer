@@ -3,3 +3,4 @@ pyarrow
 pyproj
 rasterio
 shapely
+scipy

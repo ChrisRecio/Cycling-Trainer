@@ -50,10 +50,10 @@ try {
     ride.step(120, { power: 220, cadence: 88, hr: 145 });
     ride.drawOnce();
     const { session } = ride.o;
-    return { distance: session.distance, time: session.time, triangles: ride.world.renderer.info.render.triangles };
+    return { distance: session.distance, time: session.time, triangles: ride.world.drawn.triangles };
   });
   assert.ok(state.distance > 700, `rode ${state.distance} m`);
-  assert.ok(state.triangles > 50000, `drew ${state.triangles} triangles`);
+  assert.ok(state.triangles > 500000, `drew ${state.triangles} triangles`);
   await shot(page, 'ride');
 
   if (shots) {

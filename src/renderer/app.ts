@@ -8,6 +8,7 @@ import { Devices, type Link } from './devices';
 import { dot, drawMap, drawProfile, drawTrace } from './ui/charts';
 import { fmt, h, setUnits } from './ui/dom';
 import { RideScreen } from './ui/rideScreen';
+import { loadWorld, type WorldAssets } from './world/world';
 
 declare global { interface Window { api: Api } }
 
@@ -22,6 +23,7 @@ let rides: RideWithEfforts[] = [];
 let devices: Devices;
 let tab: Tab = 'ride';
 let riding: RideScreen | null = null;
+let loading = false;
 /** The summary stays up until it is closed, even when a sensor goes quiet behind it. */
 let summaryOpen = false;
 const choice = { courseId: '', laps: 1, start: 0, ghostId: '' };
@@ -45,7 +47,7 @@ async function save(patch: Partial<Settings>): Promise<void> {
 /* ---------- frame ---------- */
 
 function render(): void {
-  if (riding || summaryOpen) return;
+  if (riding || loading || summaryOpen) return;
   const body = { ride: rideTab, devices: devicesTab, history: historyTab, settings: settingsTab }[tab]();
   root.replaceChildren(
     h('header', {},
@@ -210,7 +212,25 @@ async function importGpx(): Promise<void> {
 }
 
 async function startRide(demo: boolean): Promise<void> {
+  if (loading) return;
   const c = course();
+  loading = true;
+  root.replaceChildren(h('main', { class: 'loading', role: 'status' }, h('p', {}, `Loading ${c.file.name}…`)));
+  try {
+    const assets = await loadWorld(c);
+    // Building the first stretch of the course blocks drawing, so let the message appear first.
+    await new Promise((done) => { setTimeout(done, 50); });
+    await openRide(c, assets, demo);
+  } catch (e) {
+    riding = null;
+    document.querySelector('section.ride')?.remove();
+    notice(`The ride could not start: ${(e as Error).message}`);
+  }
+  loading = false;
+  render();
+}
+
+async function openRide(c: Course, assets: WorldAssets, demo: boolean): Promise<void> {
   let ghost: Ghost | null = null;
   if (choice.ghostId) {
     const past = await window.api.ride(choice.ghostId);
@@ -225,7 +245,7 @@ async function startRide(demo: boolean): Promise<void> {
     },
   });
   riding = new RideScreen({
-    session, course: c, settings, devices, demo, best: bestEfforts(rides, c.file.id),
+    session, course: c, assets, settings, devices, demo, best: bestEfforts(rides, c.file.id),
     onDone: (ride) => void finishRide(ride),
   });
   (window as unknown as { __ride: unknown }).__ride = riding;
@@ -419,6 +439,10 @@ function settingsTab(): HTMLElement {
         onInput: (e: Event) => { feel.textContent = `${(e.target as HTMLInputElement).value}%`; },
         onChange: (e: Event) => void save({ trainerFeel: Number((e.target as HTMLInputElement).value) / 100 }) }),
       h('span', { class: 'small' }, 'At 100% the trainer gets the real gradient. Lower it for easier gearing on steep climbs. Your speed on screen always uses the real hill.')),
+    h('label', {}, 'Graphics', h('select', { onChange: (e: Event) => void save({ graphics: (e.target as HTMLSelectElement).value as Settings['graphics'] }) },
+      h('option', { value: 'full', selected: settings.graphics === 'full' }, 'Full detail'),
+      h('option', { value: 'light', selected: settings.graphics === 'light' }, 'Lighter, for slower PCs')),
+      h('span', { class: 'small' }, 'If the picture still stutters, the ride lowers its sharpness by itself.')),
     h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: settings.sound,
       onChange: (e: Event) => void save({ sound: (e.target as HTMLInputElement).checked }) }), 'Play a sound after each segment'),
     h('p', { class: 'small' }, `Version ${window.api.version}`));

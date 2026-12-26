@@ -4,23 +4,105 @@ import { fbm, noise, smoothstep } from './noise';
 const CELL = 120;
 const REACH = 240; // metres from the road that follow its exact height
 const COARSE = 700;
+const LATTICE = 90;
+const FAR = 5000;
+const SHORE = 32;
 
-export interface GroundPoint { height: number; roadDistance: number }
+export interface GroundPoint {
+  height: number;
+  roadDistance: number;
+  /** Height of the road surface, where one is near. */
+  roadHeight: number;
+  lake?: Lake;
+}
+
+/** Measured heights on the course's own metre grid, from tools/courses/fetch_terrain.py. */
+export interface HeightModel { x: number; y: number; step: number; width: number; height: number; decimetres: Int16Array }
+
+export interface Lake { level: number; rings: [number, number][][]; box: [number, number, number, number] }
 
 /**
  * Land around the course. It meets the road at the road's real elevation, follows the
- * course's general height farther out, and adds invented hills that grow with distance.
+ * real hills and lakes farther out, or invented hills when a course has no height model.
  */
 export class Ground {
   private readonly cells = new Map<number, number[]>();
+  private readonly lattice = new Map<number, [number, number]>();
   private readonly coarse = new Map<number, [number, number, number][]>();
 
-  constructor(private readonly course: Course) {
+  readonly lakes: Lake[] = [];
+
+  constructor(private readonly course: Course, private readonly model: HeightModel | null = null) {
     for (let i = 0; i < course.n - 1; i++) push(this.cells, key(course.x[i], course.y[i], CELL), i);
     const every = Math.max(1, Math.round(60 / course.step));
     for (let i = 0; i < course.n; i += every) {
       push(this.coarse, key(course.x[i], course.y[i], COARSE), [course.x[i], course.y[i], course.z[i]]);
     }
+    if (model) for (const l of course.file.lakes ?? []) this.addLake(l.rings);
+  }
+
+  /** A lake lies at the lowest measured height around its shore, and below any road beside it. */
+  private addLake(lonLat: [number, number][][]): void {
+    const rings = lonLat.map((ring) => ring.map(([lon, lat]) => this.course.fromLonLat(lon, lat)));
+    const xs = rings[0].map((p) => p[0]);
+    const ys = rings[0].map((p) => p[1]);
+    const heights = rings[0].map(([x, y]) => this.measured(x, y)).sort((a, b) => a - b);
+    let level = heights[Math.floor(heights.length * 0.15)];
+    for (let k = 0; k < rings[0].length; k++) {
+      const p = this.nearRoad(...rings[0][k]);
+      if (p.d < 30) level = Math.min(level, p.z - 1.1);
+    }
+    this.lakes.push({ level, rings, box: [Math.min(...xs) - SHORE, Math.min(...ys) - SHORE, Math.max(...xs) + SHORE, Math.max(...ys) + SHORE] });
+  }
+
+  private nearRoad(x: number, y: number): { d: number; z: number } {
+    const { course } = this;
+    let d = Infinity;
+    let z = Infinity;
+    const cx = Math.floor(x / CELL);
+    const cy = Math.floor(y / CELL);
+    for (let a = cx - 1; a <= cx + 1; a++) for (let b = cy - 1; b <= cy + 1; b++) {
+      for (const i of this.cells.get(a * 100003 + b) ?? []) {
+        const e = Math.hypot(course.x[i] - x, course.y[i] - y);
+        d = Math.min(d, e);
+        if (e < 40) z = Math.min(z, course.z[i]);
+      }
+    }
+    return { d, z };
+  }
+
+  /** Smooth height from the model, held at its edge beyond it. */
+  private measured(x: number, y: number): number {
+    const m = this.model!;
+    const gx = Math.min(m.width - 3.001, Math.max(1, (x - m.x) / m.step));
+    const gy = Math.min(m.height - 3.001, Math.max(1, (y - m.y) / m.step));
+    const i = Math.floor(gx);
+    const j = Math.floor(gy);
+    const u = weights(gx - i);
+    const v = weights(gy - j);
+    let sum = 0;
+    for (let b = 0; b < 4; b++) {
+      for (let a = 0; a < 4; a++) sum += m.decimetres[(j + b - 1) * m.width + i + a - 1] * u[a] * v[b];
+    }
+    return sum / 10;
+  }
+
+  /** Distance inside (negative) or outside (positive) a lake's shore, within a few tens of metres. */
+  private shore(l: Lake, x: number, y: number): number {
+    let inside = false;
+    let best = Infinity;
+    for (const ring of l.rings) {
+      for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+        const [ax, ay] = ring[j];
+        const [bx, by] = ring[i];
+        if (ay > y !== by > y && x < ((bx - ax) * (y - ay)) / (by - ay) + ax) inside = !inside;
+        const dx = bx - ax;
+        const dy = by - ay;
+        const f = Math.min(1, Math.max(0, ((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy || 1)));
+        best = Math.min(best, (x - ax - f * dx) ** 2 + (y - ay - f * dy) ** 2);
+      }
+    }
+    return (inside ? -1 : 1) * Math.sqrt(best);
   }
 
   sample(x: number, y: number, sink = 0): GroundPoint {
@@ -57,55 +139,105 @@ export class Ground {
     let height = 0;
     if (far < 1) height += (1 - far) * (zSum / wSum);
     if (far > 0) height += far * this.regional(x, y);
-    height += this.hills(x, y, d);
+    height += this.model ? (fbm(x / 70, y / 70, 3) - 0.5) * 5 * smoothstep(12, 90, d) : this.hills(x, y, d);
+    let lake: Lake | undefined;
+    for (const l of this.lakes) {
+      if (x < l.box[0] || x > l.box[2] || y < l.box[1] || y > l.box[3]) continue;
+      const s = this.shore(l, x, y);
+      if (s > SHORE) continue;
+      if (s < 0) { height = l.level - 0.25 - Math.min(5, -s * 0.16); lake = l; } else {
+        // A bank that climbs from the water to whatever is there already.
+        const bank = l.level - 0.25 + s * 0.22;
+        height = bank + (Math.max(height, l.level + 0.5) - bank) * smoothstep(2, SHORE, s);
+      }
+    }
     if (d < 24) height -= (0.35 + sink) * (1 - smoothstep(12, 24, d));
-    return { height: Math.min(height, lowest - 0.2 - sink), roadDistance: d };
+    return { height: Math.min(height, lowest - 0.2 - sink), roadDistance: d, roadHeight: wSum > 0 ? zSum / wSum : -1e4, lake };
   }
 
   /** Distance to the road beyond the detailed search, blended so the land has no steps. */
   private farDistance(x: number, y: number, near: number): number {
-    let best = 2 * COARSE;
-    const cx = Math.floor(x / COARSE);
-    const cy = Math.floor(y / COARSE);
-    for (let a = cx - 2; a <= cx + 2; a++) {
-      for (let b = cy - 2; b <= cy + 2; b++) {
-        for (const [px, py] of this.coarse.get(a * 100003 + b) ?? []) best = Math.min(best, Math.hypot(x - px, y - py));
-      }
-    }
     const k = smoothstep(150, REACH, near);
-    return k < 1 ? near * (1 - k) + best * k : best;
+    const wide = this.wide(x, y).distance;
+    return k < 1 ? near * (1 - k) + wide * k : wide;
   }
 
   /** The course's own height, blurred over a wide area. */
-  private regional(x: number, y: number): number {
+  private regional(x: number, y: number): number { return this.model ? this.measured(x, y) : this.wide(x, y).height; }
+
+  /** Slow-changing values, worked out on a lattice once and smoothly joined up. */
+  private wide(x: number, y: number): { distance: number; height: number } {
+    const gx = x / LATTICE;
+    const gy = y / LATTICE;
+    const i = Math.floor(gx);
+    const j = Math.floor(gy);
+    const a = this.node(i, j);
+    const b = this.node(i + 1, j);
+    const c = this.node(i, j + 1);
+    const d = this.node(i + 1, j + 1);
+    const u = smoothstep(0, 1, gx - i);
+    const v = smoothstep(0, 1, gy - j);
+    const mix = (n: 0 | 1) => (a[n] * (1 - u) + b[n] * u) * (1 - v) + (c[n] * (1 - u) + d[n] * u) * v;
+    return { distance: mix(0), height: mix(1) };
+  }
+
+  private node(i: number, j: number): [number, number] {
+    const id = i * 1000003 + j;
+    const have = this.lattice.get(id);
+    if (have) return have;
+    const x = i * LATTICE;
+    const y = j * LATTICE;
+    let best = FAR;
     let wSum = 0;
     let zSum = 0;
     const cx = Math.floor(x / COARSE);
     const cy = Math.floor(y / COARSE);
-    for (let a = cx - 3; a <= cx + 3; a++) {
-      for (let b = cy - 3; b <= cy + 3; b++) {
+    for (let a = cx - 9; a <= cx + 9; a++) {
+      for (let b = cy - 9; b <= cy + 9; b++) {
         for (const [px, py, pz] of this.coarse.get(a * 100003 + b) ?? []) {
           const d2 = (x - px) ** 2 + (y - py) ** 2;
-          const w = Math.max(0, 1 - d2 / (2.9 * COARSE) ** 2) ** 2 / (d2 + 90000);
+          best = Math.min(best, Math.sqrt(d2));
+          const w = 1 / (d2 + 90000) ** 1.5;
           wSum += w;
           zSum += w * pz;
         }
       }
     }
-    return wSum > 0 ? zSum / wSum : this.course.minZ;
+    const made: [number, number] = [best, wSum > 0 ? zSum / wSum : (this.course.minZ + this.course.maxZ) / 2];
+    this.lattice.set(id, made);
+    return made;
   }
 
   private hills(x: number, y: number, d: number): number {
     const dist = Math.min(d, 2 * COARSE);
     const rolling = (fbm(x / 260, y / 260, 3) - 0.42) * 34 * smoothstep(24, 260, dist);
     const ridge = 1 - Math.abs(2 * fbm(x / 1500 + 40, y / 1500, 3) - 1);
-    return rolling + ridge ** 3 * 210 * smoothstep(180, 2 * COARSE, dist);
+    return rolling + ridge ** 3 * 210 * smoothstep(180, 2 * COARSE, dist)
+      + this.mountains(x, y) * smoothstep(1100, 3600, d);
   }
 
-  /** 0 = open meadow, 1 = dense forest. */
-  forest(x: number, y: number): number {
-    return smoothstep(0.36, 0.58, noise(x / 330 + 5, y / 330) * 0.7 + noise(x / 90, y / 90 + 3) * 0.3);
+  /** Peaks on the skyline, well away from any road on the course. */
+  private mountains(x: number, y: number): number {
+    const crest = 1 - Math.abs(2 * fbm(x / 3300 + 11, y / 3300 + 4, 5) - 1);
+    return crest ** 2.2 * 720 + (fbm(x / 420, y / 420 + 9, 3) - 0.5) * 60;
   }
+
+  /** 0 = open meadow, 1 = dense forest. Clearings keep to the road; the hills behind are wooded. */
+  forest(x: number, y: number, roadDistance: number): number {
+    const wild = smoothstep(70, 330, roadDistance + 120 * (noise(x / 150, y / 150 + 21) - 0.5));
+    return wild + (1 - wild) * smoothstep(0.31, 0.5, noise(x / 330 + 5, y / 330) * 0.7 + noise(x / 90, y / 90 + 3) * 0.3);
+  }
+
+  /** Forest as it is planted: it stands back from the road. */
+  woods(x: number, y: number, roadDistance: number): number {
+    return this.forest(x, y, roadDistance) * smoothstep(7, 17, roadDistance);
+  }
+}
+
+/** Cubic B-spline weights: smooth slopes from a coarse grid. */
+function weights(t: number): [number, number, number, number] {
+  const s = 1 - t;
+  return [s ** 3 / 6, (3 * t ** 3 - 6 * t * t + 4) / 6, (3 * s ** 3 - 6 * s * s + 4) / 6, t ** 3 / 6];
 }
 
 function key(x: number, y: number, size: number): number {

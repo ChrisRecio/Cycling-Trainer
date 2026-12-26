@@ -14,11 +14,12 @@ export interface Settings {
   trainerFeel: number;
   bots: number;
   sound: boolean;
+  graphics: 'full' | 'light';
   devices: SavedDevice[];
 }
 
 export const DEFAULT_SETTINGS: Settings = {
-  riderKg: 75, bikeKg: 9, ftp: 200, units: 'metric', trainerFeel: 1, bots: 14, sound: true, devices: [],
+  riderKg: 75, bikeKg: 9, ftp: 200, units: 'metric', trainerFeel: 1, bots: 14, sound: true, graphics: 'full', devices: [],
 };
 
 export type AntEvent =
