@@ -4,6 +4,7 @@ import { BIKES } from '../shared/bikes';
 import { DEFAULT_SETTINGS, type RideWithEfforts, type Settings } from '../shared/api';
 import { Course, type CourseFile } from '../shared/course';
 import { encodeFit } from '../shared/fit';
+import { cleanProgress, type PlanProgress } from '../shared/plans';
 import { emptySamples, rideTotals, SAMPLE_KEYS, summarize, type Ride, type RideHeader, type RideSamples } from '../shared/rides';
 import type { SegmentEffort } from '../shared/segments';
 import { cleanWorkout, FTP_RANGE, type Workout } from '../shared/workout';
@@ -76,6 +77,16 @@ export class Store {
 
   deleteWorkout(id: string): void {
     fs.rmSync(path.join(this.workoutDir, `${safeId(id)}.json`), { force: true });
+  }
+
+  plan(): PlanProgress | null {
+    return cleanProgress(readJson<PlanProgress>(path.join(this.dataDir, 'plan.json')));
+  }
+
+  savePlan(p: PlanProgress | null): PlanProgress | null {
+    const clean = cleanProgress(p);
+    writeAtomic(path.join(this.dataDir, 'plan.json'), JSON.stringify(clean));
+    return clean;
   }
 
   rides(): RideWithEfforts[] {

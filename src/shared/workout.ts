@@ -5,7 +5,8 @@ import { Easing } from './powerHold';
 export interface Target { unit: 'ftp' | 'watts'; value: number }
 
 export type Step =
-  | { kind: 'warmup' | 'cooldown'; seconds: number; from: Target; to: Target }
+  /** Power that moves evenly from one value to another. */
+  | { kind: 'warmup' | 'cooldown' | 'change'; seconds: number; from: Target; to: Target }
   | { kind: 'steady'; seconds: number; target: Target }
   | { kind: 'intervals'; repeat: number; on: { seconds: number; target: Target }; off: { seconds: number; target: Target } }
   | { kind: 'free'; seconds: number; label?: string; scored?: boolean }
@@ -24,9 +25,13 @@ export interface Workout {
 
 /** What a ride remembers about its workout. */
 export interface WorkoutRecord {
+  /** Missing on rides from version 0.3. */
+  id?: string;
   name: string;
   test?: TestKind;
   completed: boolean;
+  /** Everything but the cool-down was ridden. */
+  mainDone?: boolean;
   ftpBefore: number;
   /** Set when a test gave a result. */
   ftpAfter?: number;
@@ -66,6 +71,7 @@ export function blocksOf(workout: Pick<Workout, 'steps'>, ftp: number, rampTop =
     switch (s.kind) {
       case 'warmup': add('Warm-up', s.seconds, wattsOf(s.from, ftp), wattsOf(s.to, ftp)); break;
       case 'cooldown': add('Cool-down', s.seconds, wattsOf(s.from, ftp), wattsOf(s.to, ftp)); break;
+      case 'change': add('Ramp', s.seconds, wattsOf(s.from, ftp), wattsOf(s.to, ftp)); break;
       case 'steady': add('Steady', s.seconds, wattsOf(s.target, ftp)); break;
       case 'free': add(s.label ?? 'Free riding', s.seconds, null, null, { scored: !!s.scored }); break;
       case 'intervals':
@@ -97,6 +103,7 @@ const number = (v: unknown, lo: number, hi: number, fallback: number): number =>
 };
 
 export const TARGET_RANGE = { ftp: { min: 10, max: 300 }, watts: { min: 10, max: MAX_TARGET } };
+export const MAX_STEPS = 300;
 export const STEP_SECONDS = { min: 5, max: 4 * 3600 };
 
 export function cleanTarget(t: Partial<Target> | undefined): Target {
@@ -109,9 +116,9 @@ const cleanSeconds = (v: unknown, lo = STEP_SECONDS.min) => Math.round(number(v,
 
 /** A custom workout with every value in range. Tests are built in, so nothing here can change an FTP. */
 export function cleanWorkout(w: Workout): Workout {
-  const steps = (Array.isArray(w.steps) ? w.steps : []).slice(0, 100).flatMap((s): Step[] => {
+  const steps = (Array.isArray(w.steps) ? w.steps : []).slice(0, MAX_STEPS).flatMap((s): Step[] => {
     switch (s?.kind) {
-      case 'warmup': case 'cooldown':
+      case 'warmup': case 'cooldown': case 'change':
         return [{ kind: s.kind, seconds: cleanSeconds(s.seconds), from: cleanTarget(s.from), to: cleanTarget(s.to) }];
       case 'steady': return [{ kind: 'steady', seconds: cleanSeconds(s.seconds), target: cleanTarget(s.target) }];
       case 'free': return [{ kind: 'free', seconds: cleanSeconds(s.seconds) }];
@@ -237,8 +244,9 @@ export class WorkoutRun {
   }
 
   record(): WorkoutRecord {
-    const { workout: { name, test }, done, ftp, result } = this;
-    return { name, ...(test && { test }), completed: done, ftpBefore: ftp, ...(result !== null && { ftpAfter: result }) };
+    const { workout: { id, name, test }, done, ftp, result } = this;
+    const mainDone = done || (!this.next && this.workout.steps.at(-1)?.kind === 'cooldown');
+    return { id, mainDone, name, ...(test && { test }), completed: done, ftpBefore: ftp, ...(result !== null && { ftpAfter: result }) };
   }
 
   private advance(): RunEvent[] {

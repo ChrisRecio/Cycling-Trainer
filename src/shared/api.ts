@@ -3,6 +3,7 @@ import type { CourseFile } from './course';
 import type { TrainerData, TrainerLoad } from './fec';
 import type { Ride, RideHeader, RideSamples, RideSummary } from './rides';
 import type { SegmentEffort } from './segments';
+import type { PlanProgress } from './plans';
 import type { Workout } from './workout';
 
 export interface SavedDevice { kind: 'trainer' | 'heartRate'; via: 'ant' | 'ble'; id: string; name: string }
@@ -46,6 +47,11 @@ export interface Api {
   workouts(): Promise<Workout[]>;
   saveWorkout(w: Workout): Promise<Workout>;
   deleteWorkout(id: string): Promise<void>;
+  /** Asks for Zwift workout files. One bad file does not stop the others. */
+  importWorkouts(): Promise<{ added: Workout[]; errors: string[] }>;
+  /** The training plan being followed, if any. */
+  plan(): Promise<PlanProgress | null>;
+  savePlan(p: PlanProgress | null): Promise<PlanProgress | null>;
   rides(): Promise<RideWithEfforts[]>;
   ride(id: string): Promise<Ride | null>;
   deleteRide(id: string): Promise<void>;

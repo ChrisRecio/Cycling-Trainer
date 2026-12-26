@@ -30,6 +30,10 @@ Open **Workouts**, choose one and a route to ride it on, then **Start workout**.
 
 **Build a workout** puts together warm-ups, steady blocks, intervals, cool-downs and free riding. **Copy and edit** starts from a library workout.
 
+**Import Zwift workouts** reads `.zwo` files, one or many at a time. On-screen messages and cadence targets in them are left out, and an FTP test inside one does not change your FTP.
+
+**Training plans** put the library in order over four to eight weeks, with three rides a week and no fixed dates. A ride is ticked off when you finish its workout on the trainer, even if you skip the cool-down.
+
 Two tests set your FTP for you:
 
 - **20-minute FTP test:** 95% of your average power over 20 minutes at your own effort. The trainer stays on an even slope for it, and a break counts as time at zero watts.

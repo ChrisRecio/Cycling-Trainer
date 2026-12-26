@@ -95,6 +95,14 @@ main.workouts .course-head p { max-width: 62ch; line-height: 1.45; }
 .workout-steps { list-style: none; display: grid; gap: .3rem; }
 .workout-steps li { display: grid; grid-template-columns: 11rem 1fr; padding: .4rem .7rem; background: var(--panel); border-radius: 6px; }
 .workout-steps span { color: var(--soft); }
+.plan-weeks { display: grid; gap: .5rem; }
+.plan-week { display: grid; grid-template-columns: 10rem repeat(3, minmax(0, 1fr)); gap: .6rem; align-items: center; background: var(--panel); border-radius: 8px; padding: .6rem .9rem; }
+.plan-week.now { outline: 1px solid var(--gold); }
+.plan-week > div:first-child, .plan-ride .plain { display: grid; gap: .1rem; }
+.plan-week span { color: var(--soft); font-size: .88rem; }
+.plan-ride { display: flex; justify-content: space-between; gap: .6rem; background: var(--raised); border-radius: 6px; padding-right: .8rem; }
+.plan-ride .plain { text-align: left; background: none; border-color: transparent; flex: 1; }
+.plan-ride.done .plain { opacity: .6; }
 .builder { padding: 1.3rem 1.6rem; display: grid; gap: 1rem; max-width: 1240px; }
 .builder .course-head { align-items: end; }
 .builder .name { width: 24rem; }

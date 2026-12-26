@@ -1,8 +1,9 @@
 import type { Course } from '../../shared/course';
 import { stepSpeed, type RiderBody } from '../../shared/physics';
 import {
-  blocksOf, FTP_RANGE, lengthOf, previewBlocks, STEP_SECONDS, TARGET_RANGE, wattsOf, type Block, type Step, type Target, type Workout,
+  blocksOf, FTP_RANGE, lengthOf, MAX_STEPS, previewBlocks, STEP_SECONDS, TARGET_RANGE, wattsOf, type Block, type Step, type Target, type Workout,
 } from '../../shared/workout';
+import { afterWorkout, planOf, PLANS, rideKey, ridesThisWeek, type Plan, type PlanProgress } from '../../shared/plans';
 import { LIBRARY } from '../../shared/workoutLibrary';
 import { drawWorkout } from './charts';
 import { fmt, h, numberField, numberInput } from './dom';
@@ -22,13 +23,14 @@ export interface WorkoutsHost {
 }
 
 const STEP_NAMES: Record<Step['kind'], string> = {
-  warmup: 'Warm-up', steady: 'Steady', intervals: 'Intervals', cooldown: 'Cool-down', free: 'Free riding', ramp: 'Ramp',
+  warmup: 'Warm-up', change: 'Ramp', steady: 'Steady', intervals: 'Intervals', cooldown: 'Cool-down', free: 'Free riding', ramp: 'Ramp',
 };
 const pct = (value: number): Target => ({ unit: 'ftp', value });
 const NEW_STEP: Partial<Record<Step['kind'], () => Step>> = {
   warmup: () => ({ kind: 'warmup', seconds: 600, from: pct(45), to: pct(75) }),
   steady: () => ({ kind: 'steady', seconds: 600, target: pct(75) }),
   intervals: () => ({ kind: 'intervals', repeat: 5, on: { seconds: 180, target: pct(110) }, off: { seconds: 180, target: pct(50) } }),
+  change: () => ({ kind: 'change', seconds: 300, from: pct(60), to: pct(100) }),
   cooldown: () => ({ kind: 'cooldown', seconds: 480, from: pct(60), to: pct(40) }),
   free: () => ({ kind: 'free', seconds: 300 }),
 };
@@ -42,6 +44,9 @@ const duration = (s: number) => {
 export class WorkoutsTab {
   private own: Workout[] = [];
   private selected = LIBRARY[0].id;
+  /** The plan whose page is open, instead of a workout. */
+  private openPlan: string | null = null;
+  private progress: PlanProgress | null = null;
   private draft: Workout | null = null;
   private reach = new Map<string, number>();
 
@@ -50,7 +55,17 @@ export class WorkoutsTab {
   /** The builder keeps its own fields up to date, so a sensor event must not replace it mid-typing. */
   get editing(): boolean { return this.draft !== null; }
 
-  async load(): Promise<void> { this.own = await window.api.workouts(); }
+  async load(): Promise<void> {
+    this.own = await window.api.workouts();
+    this.progress = await window.api.plan();
+  }
+
+  /** A real workout was ridden to its end, so the plan may move on. */
+  async finished(workoutId: string): Promise<void> {
+    if (this.progress) this.progress = await window.api.savePlan(afterWorkout(this.progress, workoutId));
+  }
+
+  private show(workoutId: string): void { this.selected = workoutId; this.openPlan = null; this.host.redraw(); }
 
   private all(): Workout[] { return [...LIBRARY, ...this.own]; }
   private current(): Workout { return this.all().find((w) => w.id === this.selected) ?? LIBRARY[0]; }
@@ -63,10 +78,22 @@ export class WorkoutsTab {
     const { host } = this;
     const { ftp } = host.settings();
     const w = this.current();
+    const plan = PLANS.find((p) => p.id === this.openPlan);
     const item = (x: Workout) => h('button', {
-      class: x === w ? 'course on' : 'course', onClick: () => { this.selected = x.id; host.redraw(); },
+      class: x === w && !plan ? 'course on' : 'course', onClick: () => this.show(x.id),
     }, h('strong', {}, x.name), h('span', {}, `${x.test === 'ramp' ? 'About ' : ''}${duration(this.rounded(x, ftp))}`));
     const group = (title: string, list: Workout[]) => [h('h3', {}, title), ...list.map(item)];
+
+    const sidebar = h('aside', { class: 'course-list' },
+      h('button', { onClick: () => this.edit({ id: `workout-${Date.now()}`, name: '', description: '', steps: [NEW_STEP.warmup!(), NEW_STEP.intervals!(), NEW_STEP.cooldown!()] }) }, 'Build a workout…'),
+      h('button', { onClick: () => void this.importFiles() }, 'Import Zwift workouts (.zwo)…'),
+      h('h3', {}, 'Training plans'), ...PLANS.map((p) => h('button', {
+        class: p === plan ? 'course on' : 'course', onClick: () => { this.openPlan = p.id; host.redraw(); },
+      }, h('strong', {}, p.name), h('span', {}, this.planStatus(p)))),
+      ...(this.own.length ? group('My workouts', this.own) : []),
+      ...group('FTP tests', LIBRARY.filter((x) => x.test)),
+      ...group('Library', LIBRARY.filter((x) => !x.test)));
+    if (plan) return h('div', { class: 'ride-layout' }, sidebar, this.planPage(plan));
 
     const blocks = previewBlocks(w, ftp);
     const chart = h('canvas', { class: 'workout-chart', role: 'img', 'aria-label': `Power over time for ${w.name}` });
@@ -77,11 +104,7 @@ export class WorkoutsTab {
     const ready = host.trainerReady();
 
     return h('div', { class: 'ride-layout' },
-      h('aside', { class: 'course-list' },
-        h('button', { onClick: () => this.edit({ id: `workout-${Date.now()}`, name: '', description: '', steps: [NEW_STEP.warmup!(), NEW_STEP.intervals!(), NEW_STEP.cooldown!()] }) }, 'Build a workout…'),
-        ...(this.own.length ? group('My workouts', this.own) : []),
-        ...group('FTP tests', LIBRARY.filter((x) => x.test)),
-        ...group('Library', LIBRARY.filter((x) => !x.test))),
+      sidebar,
       h('section', { class: 'course-view' },
         h('div', { class: 'course-head' },
           h('div', {}, h('h2', {}, w.name), w.description ? h('p', {}, w.description) : null),
@@ -106,6 +129,64 @@ export class WorkoutsTab {
         h('p', { class: 'small' }, w.test
           ? 'The result is saved as your FTP, and every workout with percentage targets follows it. Stopping early leaves your FTP as it is.'
           : 'The trainer holds the target power whatever your gear or cadence. The road and scenery still go by at the speed your power earns.')));
+  }
+
+  private async importFiles(): Promise<void> {
+    const { added, errors } = await window.api.importWorkouts();
+    if (added.length) {
+      await this.load();
+      this.show(added[0].id);
+    }
+    if (errors.length) {
+      const good = added.length ? `${added.length} imported. ` : '';
+      const more = errors.length > 5 ? ` And ${errors.length - 5} more.` : '';
+      this.host.notice(`${good}These could not be read: ${errors.slice(0, 5).join(' ')}${more}`);
+    }
+  }
+
+  /* ---------- plans ---------- */
+
+  private planStatus(p: Plan): string {
+    const rides = p.weeks.reduce((n, w) => n + w.rides.length, 0);
+    if (this.progress?.planId !== p.id) return `${p.weeks.length} weeks, ${rides} rides`;
+    const next = ridesThisWeek(this.progress);
+    return next.length ? `Week ${next[0].week + 1} of ${p.weeks.length}, ${this.progress.done.length} of ${rides} rides done` : 'Finished';
+  }
+
+  private async setProgress(p: PlanProgress | null): Promise<void> {
+    try { this.progress = await window.api.savePlan(p); } catch (e) { this.host.notice(`The plan could not be saved: ${(e as Error).message}`); }
+    this.host.redraw();
+  }
+
+  private planPage(p: Plan): HTMLElement {
+    const { host } = this;
+    const { ftp } = host.settings();
+    const mine = this.progress?.planId === p.id ? this.progress : null;
+    const next = mine ? ridesThisWeek(mine) : [];
+    const other = mine ? null : planOf(this.progress);
+    const begin = () => this.setProgress({ planId: p.id, done: [] });
+    const start = h('button', { class: 'primary large', onClick: () => (other && ridesThisWeek(this.progress!).length
+      ? host.confirm(`Leave "${other.name}" and start "${p.name}"? Your place in it will be lost. Your rides stay.`, 'Start this plan', begin) : void begin()) }, 'Start plan');
+    const stop = h('button', { class: 'danger', onClick: () => host.confirm(`Stop "${p.name}"? Your place in it will be lost. Your rides stay.`, 'Stop plan', () => this.setProgress(null)) }, 'Stop plan');
+    const nextUp = next[0] && LIBRARY.find((w) => w.id === next[0].workoutId);
+    return h('section', { class: 'course-view' },
+      h('div', { class: 'course-head' }, h('div', {}, h('h2', {}, p.name), h('p', {}, p.description))),
+      h('div', { class: 'go' },
+        !mine ? start : nextUp ? h('button', { class: 'primary large', onClick: () => this.show(nextUp.id) }, `Next: ${nextUp.name}`) : h('strong', {}, 'You have finished this plan.'),
+        mine && !nextUp ? h('button', { onClick: () => void begin() }, 'Start it again') : null,
+        mine && nextUp ? stop : null),
+      h('div', { class: 'plan-weeks' }, ...p.weeks.map((week, i) => h('div', { class: next[0]?.week === i ? 'plan-week now' : 'plan-week' },
+        h('div', {}, h('strong', {}, `Week ${i + 1}`), h('span', {}, week.focus)),
+        ...week.rides.map((id, j) => {
+          const w = LIBRARY.find((x) => x.id === id)!;
+          const key = rideKey(i, j);
+          const done = !!mine?.done.includes(key);
+          return h('div', { class: done ? 'plan-ride done' : 'plan-ride' },
+            h('button', { class: 'plain', onClick: () => this.show(id) }, h('strong', {}, w.name), h('span', {}, duration(this.rounded(w, ftp)))),
+            mine ? h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: done, 'aria-label': `Week ${i + 1}, ${w.name} done`,
+              onChange: () => void this.setProgress({ ...mine, done: done ? mine.done.filter((k) => k !== key) : [...mine.done, key] }) }), 'Done') : null);
+        })))),
+      h('p', { class: 'small' }, 'A ride is ticked off when you finish its workout on the trainer; you can also tick it yourself. Leave at least a day between hard rides, and take each week at your own pace. These are general plans, not advice made for you.'));
   }
 
   /** The ramp test has no fixed length, so its estimate is rounded to minutes like the others. */
@@ -186,7 +267,7 @@ export class WorkoutsTab {
     const fields = (s: Step): (Node | string)[] => {
       const seconds = (o: { seconds: number }, label = 'Time', lowest?: number) => time(label, () => o.seconds, (v) => { o.seconds = v; }, lowest);
       switch (s.kind) {
-        case 'warmup': case 'cooldown': return [seconds(s), h('span', { class: 'field' }, 'from', power('Starting power', s.from)), h('span', { class: 'field' }, 'to', power('Final power', s.to))];
+        case 'warmup': case 'cooldown': case 'change': return [seconds(s), h('span', { class: 'field' }, 'from', power('Starting power', s.from)), h('span', { class: 'field' }, 'to', power('Final power', s.to))];
         case 'steady': return [seconds(s), 'at', power('Power', s.target)];
         case 'intervals': return [
           h('span', { class: 'field' }, numberInput(s.repeat, 1, 50, (v) => { s.repeat = Math.round(v); paint(); }, { 'aria-label': 'Repeats' }), 'times'),
@@ -215,7 +296,7 @@ export class WorkoutsTab {
       chart,
       h('ol', { class: 'step-editor' }, ...w.steps.map(row)),
       h('div', { class: 'row' }, h('span', { class: 'add' }, 'Add'), ...Object.entries(NEW_STEP).map(([kind, make]) => h('button', {
-        disabled: w.steps.length >= 100,
+        disabled: w.steps.length >= MAX_STEPS,
         // A new step goes before the cool-down, where it nearly always belongs.
         onClick: change(() => {
           const last = w.steps[w.steps.length - 1];
@@ -241,7 +322,7 @@ export class WorkoutsTab {
 function describe(s: Step, ftp: number): string {
   const p = (t: Target) => (t.unit === 'ftp' ? `${t.value}% (${wattsOf(t, ftp)} W)` : `${t.value} W`);
   switch (s.kind) {
-    case 'warmup': case 'cooldown': return `${duration(s.seconds)} from ${p(s.from)} to ${p(s.to)}`;
+    case 'warmup': case 'cooldown': case 'change': return `${duration(s.seconds)} from ${p(s.from)} to ${p(s.to)}`;
     case 'steady': return `${duration(s.seconds)} at ${p(s.target)}`;
     case 'free': return `${duration(s.seconds)} at your own effort`;
     case 'intervals': return `${s.repeat} × ${duration(s.on.seconds)} at ${p(s.on.target)}${s.off.seconds ? `, ${duration(s.off.seconds)} at ${p(s.off.target)} after each` : ''}`;
