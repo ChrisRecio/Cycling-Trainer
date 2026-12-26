@@ -7,7 +7,7 @@ import { Store } from '../src/main/store';
 import { Course } from '../src/shared/course';
 import { encodeFit } from '../src/shared/fit';
 import { CDA, CRR, steadySpeed } from '../src/shared/physics';
-import { bestEfforts, Ghost, type RideHeader } from '../src/shared/rides';
+import { bestEfforts, caloriesFor, Ghost, rideTotals, type RideHeader } from '../src/shared/rides';
 import { RideSession } from '../src/shared/session';
 import { bundled, straight } from './helpers';
 
@@ -53,6 +53,21 @@ describe('ride session', () => {
     expect(s.time).toBe(at);
     ride(s, 1, 150);
     expect(s.time).toBeGreaterThan(at);
+  });
+
+  it('counts work and average speed over ride time only', () => {
+    const s = session(straight(9000, () => 100));
+    ride(s, 300, 200);
+    s.paused = true; ride(s, 600, 0); s.paused = false;
+    ride(s, 300, 100);
+    expect(s.kilojoules).toBeCloseTo(90, 0);
+    expect(s.avgPower).toBeCloseTo(150, 0);
+    expect(s.avgSpeed).toBeCloseTo(s.distance / 600, 1);
+    const r = s.toRide();
+    const totals = rideTotals(r.samples);
+    expect(Math.abs(totals.kilojoules - s.kilojoules)).toBeLessThan(1);
+    expect(totals).toMatchObject({ maxPower: 200, maxHr: 140 });
+    expect(caloriesFor(90)).toBeCloseTo(90, 0);
   });
 
   it('times a climb and keeps the best', () => {

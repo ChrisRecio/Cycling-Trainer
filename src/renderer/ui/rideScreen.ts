@@ -61,9 +61,10 @@ export class RideScreen {
     this.el = h('section', { class: 'ride' }, host,
       h('div', { class: 'hud-left' },
         cell('power', 'watts', 'big'),
-        cell('hr', 'bpm', 'hr'), cell('cadence', 'rpm')),
+        cell('hr', 'bpm', 'hr'), cell('cadence', 'rpm'),
+        cell('kj', 'kJ'), cell('avgPower', 'avg watts')),
       h('div', { class: 'hud-top' },
-        cell('speed', fmt.speedUnit()), cell('grade', 'gradient', 'grade'), cell('dist', `${fmt.distUnit()} ridden`),
+        cell('speed', fmt.speedUnit()), cell('avgSpeed', `avg ${fmt.speedUnit()}`), cell('grade', 'gradient', 'grade'), cell('dist', `${fmt.distUnit()} ridden`),
         cell('left', `${fmt.distUnit()} to go`), cell('time', 'time'), cell('ascent', 'climbed')),
       this.segmentCard,
       h('div', { class: 'hud-right' }, this.map, this.nearby),
@@ -197,6 +198,9 @@ export class RideScreen {
     this.set('hr', session.input.hr ? String(Math.round(session.input.hr)) : '--');
     this.set('cadence', String(Math.round(session.input.cadence)));
     this.set('speed', fmt.speed(session.speed));
+    this.set('avgSpeed', fmt.speed(session.avgSpeed));
+    this.set('kj', Math.round(session.kilojoules).toLocaleString());
+    this.set('avgPower', String(Math.round(session.avgPower)));
     this.set('grade', fmt.pct(session.grade));
     this.text.get('grade')!.style.color = gradeColor(session.grade);
     this.set('dist', fmt.dist(distance - this.o.session.start, 2));

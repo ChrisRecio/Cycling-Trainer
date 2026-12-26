@@ -1,5 +1,5 @@
 import type { Course } from './course';
-import type { Ride } from './rides';
+import { caloriesFor, rideTotals, type Ride } from './rides';
 
 /**
  * Writes a ride as a FIT activity file (cycling, virtual activity), the format Garmin
@@ -118,8 +118,6 @@ export function encodeFit(ride: Ride, course: Course): Uint8Array {
   ]);
   event(stamp(0), EVENT.start);
 
-  let work = 0;
-  let maxSpeed = 0;
   let lastStamp = -1;
   for (let i = 0; i < n; i++) {
     const dt = i ? s.t[i] - s.t[i - 1] : 0;
@@ -128,8 +126,6 @@ export function encodeFit(ride: Ride, course: Course): Uint8Array {
       event(stamp(i - 1), EVENT.stop);
       event(stamp(i), EVENT.start);
     }
-    work += s.power[i] * dt;
-    maxSpeed = Math.max(maxSpeed, s.speed[i]);
     if (stamp(i) === lastStamp) continue;
     lastStamp = stamp(i);
     const p = course.centre(s.d[i]);
@@ -150,21 +146,20 @@ export function encodeFit(ride: Ride, course: Course): Uint8Array {
 
   const elapsed = (s.wall[n - 1] - s.wall[0]) * 1000;
   const timer = ride.seconds * 1000;
-  const maxHr = s.hr.reduce((a, b) => Math.max(a, b), 0) || null;
-  const kcal = work / 1000; // kJ of work is close to kcal burned at normal efficiency
+  const top = rideTotals(s);
   const totals = (o: Record<string, number>): Field[] => [
     [253, 'uint32', end],
     [2, 'uint32', start],
     [7, 'uint32', elapsed],
     [8, 'uint32', timer],
     [9, 'uint32', ride.distance * 100],
-    [11, 'uint16', kcal],
+    [11, 'uint16', caloriesFor(top.kilojoules)],
     [o.avgSpeed, 'uint16', (ride.distance / Math.max(1, ride.seconds)) * 1000],
-    [o.maxSpeed, 'uint16', maxSpeed * 1000],
+    [o.maxSpeed, 'uint16', top.maxSpeed * 1000],
     [o.avgHr, 'uint8', ride.avgHr || null],
-    [o.maxHr, 'uint8', maxHr],
+    [o.maxHr, 'uint8', top.maxHr || null],
     [o.avgPower, 'uint16', ride.avgPower],
-    [o.maxPower, 'uint16', s.power.reduce((a, b) => Math.max(a, b), 0)],
+    [o.maxPower, 'uint16', top.maxPower],
     [o.ascent, 'uint16', ride.ascent],
   ];
   w.message(MSG.lap, 3, [

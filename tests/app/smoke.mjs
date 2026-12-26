@@ -71,16 +71,26 @@ try {
       await shot(page, name);
     }
   }
+  const ridden = await page.evaluate(() => window.__ride.o.session.kilojoules);
   await page.keyboard.press('Escape');
   await page.evaluate(() => { window.__ride.drawOnce(); });
   await page.getByRole('button', { name: 'End and save ride' }).click();
   await page.getByText('Saved. To add it to Garmin Connect').waitFor();
+  const kj = page.locator('.stats .cell', { has: page.getByText('kJ', { exact: true }) }).locator('b');
+  const shown = Number((await kj.textContent()).replace(/\D/g, ''));
+  assert.ok(Math.abs(shown - ridden) <= 2, `summary says ${shown} kJ after ${ridden}`);
+  // Sensors going quiet after a ride must not close the summary.
+  await page.evaluate(() => window.dispatchEvent(new Event('resize')));
   await shot(page, 'summary');
   const fits = fs.readdirSync(path.join(dir, 'fit'));
   assert.equal(fits.length, 1);
   assert.ok(fs.statSync(path.join(dir, 'fit', fits[0])).size > 2000);
   await page.getByRole('button', { name: 'Done' }).click();
   await page.getByRole('button', { name: 'Past rides' }).click();
+  await page.getByRole('button', { name: 'Show FIT file' }).waitFor();
+  await page.getByRole('button', { name: 'Summary' }).click();
+  await page.locator('.traces canvas').first().waitFor();
+  await page.getByRole('button', { name: 'Done' }).click();
   await page.getByRole('button', { name: 'Show FIT file' }).waitFor();
   await shot(page, 'history');
   assert.deepEqual(errors, []);

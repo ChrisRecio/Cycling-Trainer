@@ -18,6 +18,8 @@ Download `Cycling-Trainer-Setup-….exe` from [Releases](../../releases) and run
 3. Enter your weight, bike weight and FTP under **Settings**.
 4. Pick a course and a start point, then choose **Ride**.
 
+The ride screen shows average speed and kilojoules as you go. Afterwards you get a summary with calories, charts and segment times, and **Past rides** can reopen it. Calories are estimated from the work at the pedals, about one per kilojoule.
+
 During a ride, `C` changes the camera and `Esc` pauses. **Try without a trainer** lets you look around, with the arrow keys setting your power.
 
 The Flux 2 is listed as simulating climbs up to 16%. Neither bundled course is steeper than that.

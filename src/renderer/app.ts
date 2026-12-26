@@ -1,11 +1,11 @@
 import type { Api, RideWithEfforts, SavedDevice, Settings } from '../shared/api';
 import { Course, type CourseFile } from '../shared/course';
 import { stepSpeed } from '../shared/physics';
-import { bestEfforts, Ghost, type Ride } from '../shared/rides';
+import { bestEfforts, caloriesFor, Ghost, rideTotals, type Ride } from '../shared/rides';
 import { RideSession } from '../shared/session';
 import { findSegments } from '../shared/segments';
 import { Devices, type Link } from './devices';
-import { dot, drawMap, drawProfile } from './ui/charts';
+import { dot, drawMap, drawProfile, drawTrace } from './ui/charts';
 import { fmt, h, setUnits } from './ui/dom';
 import { RideScreen } from './ui/rideScreen';
 
@@ -22,6 +22,8 @@ let rides: RideWithEfforts[] = [];
 let devices: Devices;
 let tab: Tab = 'ride';
 let riding: RideScreen | null = null;
+/** The summary stays up until it is closed, even when a sensor goes quiet behind it. */
+let summaryOpen = false;
 const choice = { courseId: '', laps: 1, start: 0, ghostId: '' };
 const root = document.getElementById('app')!;
 
@@ -43,7 +45,7 @@ async function save(patch: Partial<Settings>): Promise<void> {
 /* ---------- frame ---------- */
 
 function render(): void {
-  if (riding) return;
+  if (riding || summaryOpen) return;
   const body = { ride: rideTab, devices: devicesTab, history: historyTab, settings: settingsTab }[tab]();
   root.replaceChildren(
     h('header', {},
@@ -231,41 +233,87 @@ async function startRide(demo: boolean): Promise<void> {
 }
 
 async function finishRide(ride: Ride): Promise<void> {
-  let fit: { fitPath: string } | null = null;
-  let problem = '';
-  try { fit = await window.api.endRide(ride); } catch (e) { problem = (e as Error).message; }
-  const before = bestEfforts(rides, ride.courseId);
+  let saved = false;
+  let note = '';
+  try {
+    saved = !!(await window.api.endRide(ride));
+    if (!saved) note = 'This ride was under 30 seconds, so it was not saved.';
+  } catch (e) { note = `The ride could not be saved: ${(e as Error).message}`; }
   rides = await window.api.rides();
   riding = null;
-  root.replaceChildren(h('main', { class: 'summary' }, summary(ride, before, fit, problem)));
+  showSummary(ride, saved, note || 'Saved.', 'ride');
 }
 
-function summary(ride: Ride, before: Map<string, number>, fit: { fitPath: string } | null, problem: string): HTMLElement {
-  const c = courses.find((x) => x.file.id === ride.courseId)!;
-  const segments = findSegments(c);
+async function openPastRide(id: string): Promise<void> {
+  const ride = await window.api.ride(id);
+  if (ride) showSummary(ride, true, '', 'history');
+  else notice('This ride could not be found.');
+}
+
+function showSummary(ride: Ride, saved: boolean, note: string, back: Tab): void {
+  summaryOpen = true;
+  root.replaceChildren(h('main', { class: 'summary' }, summary(ride, saved, note, () => {
+    summaryOpen = false;
+    tab = back;
+    render();
+  })));
+}
+
+function summary(ride: Ride, saved: boolean, note: string, close: () => void): HTMLElement {
+  const c = courses.find((x) => x.file.id === ride.courseId); // an imported course may since have been deleted
+  const segments = c ? findSegments(c) : [];
+  const before = bestEfforts(rides.filter((r) => r.startedAt < ride.startedAt), ride.courseId);
+  const { samples: s } = ride;
+  const totals = rideTotals(s);
+  const kj = Math.round(totals.kilojoules);
   const stat = (v: string, name: string) => h('div', { class: 'cell' }, h('b', {}, v), h('span', {}, name));
-  return h('section', { class: 'panel' },
-    h('h2', {}, ride.finished ? `${ride.courseName} finished` : ride.courseName),
+
+  const charts: [HTMLCanvasElement, (canvas: HTMLCanvasElement) => void][] = [];
+  const chart = (title: string, detail: string, draw: (canvas: HTMLCanvasElement) => void) => {
+    const canvas = h('canvas', { role: 'img', 'aria-label': `${title}, ${detail}` });
+    charts.push([canvas, draw]);
+    return h('figure', {}, h('figcaption', {}, h('strong', {}, title), h('span', {}, detail)), canvas);
+  };
+  const from = s.d[0];
+  const to = s.d[s.d.length - 1];
+  const figures = to - from < 50 ? null : h('div', { class: 'traces' },
+    c && chart('Elevation', `${fmt.height(ride.ascent)} climbed`, (v) => void drawProfile(v, c, from, to)),
+    chart('Power', `average ${ride.avgPower} W, highest ${totals.maxPower} W`, (v) => drawTrace(v, s.d, s.power, '#ffc22e')),
+    ride.avgHr ? chart('Heart rate', `average ${ride.avgHr} bpm, highest ${totals.maxHr} bpm`, (v) => drawTrace(v, s.d, s.hr, '#ff8f77')) : null,
+    chart('Speed', `highest ${fmt.speed(totals.maxSpeed)} ${fmt.speedUnit()}`, (v) => drawTrace(v, s.d, s.speed, '#8fe9ff')),
+    h('p', { class: 'small' }, `Left to right: the ${fmt.distU(ride.distance)} you rode.`));
+
+  const el = h('section', { class: 'panel' },
+    h('div', {},
+      h('h2', {}, ride.finished ? `${ride.courseName} finished` : ride.courseName),
+      h('p', { class: 'small' }, new Date(ride.startedAt).toLocaleString(undefined, { dateStyle: 'full', timeStyle: 'short' }))),
     h('div', { class: 'stats' },
-      stat(fmt.dist(ride.distance), fmt.distUnit()), stat(fmt.time(ride.seconds), 'time'), stat(fmt.height(ride.ascent), 'climbed'),
+      stat(fmt.dist(ride.distance), fmt.distUnit()), stat(fmt.time(ride.seconds), 'ride time'),
+      stat(fmt.speed(ride.distance / Math.max(1, ride.seconds)), `avg ${fmt.speedUnit()}`), stat(fmt.height(ride.ascent), 'climbed'),
+      stat(kj.toLocaleString(), 'kJ'), stat(`≈ ${Math.round(caloriesFor(totals.kilojoules)).toLocaleString()}`, 'calories'),
       stat(String(ride.avgPower), 'avg watts'), stat(ride.avgHr ? String(ride.avgHr) : '--', 'avg bpm'),
-      stat(fmt.speed(ride.distance / Math.max(1, ride.seconds)), `avg ${fmt.speedUnit()}`)),
+      stat(totals.avgCadence ? String(totals.avgCadence) : '--', 'avg rpm')),
+    figures,
     ride.efforts.length ? h('table', {},
       h('thead', {}, h('tr', {}, ...['Segment', 'Lap', 'Time', 'Against your best'].map((t) => h('th', {}, t)))),
       h('tbody', {}, ...ride.efforts.map((e) => {
         const b = before.get(e.segmentId);
         return h('tr', {},
-          h('td', {}, segments.find((s) => s.id === e.segmentId)?.name ?? e.segmentId), h('td', {}, String(e.lap + 1)),
+          h('td', {}, segments.find((x) => x.id === e.segmentId)?.name ?? 'Segment'), h('td', {}, String(e.lap + 1)),
           h('td', {}, fmt.time(e.seconds)),
           h('td', { class: b === undefined || e.seconds < b ? 'gold' : '' }, b === undefined ? 'First time' : fmt.gap(e.seconds - b)));
       }))) : null,
-    h('p', {}, problem ? `The ride could not be saved: ${problem}`
-      : fit ? 'Saved. To add it to Garmin Connect, open connect.garmin.com, choose Import Data and drop in the FIT file.'
-        : 'This ride was under 30 seconds, so it was not saved.'),
-    ride.demo && fit ? h('p', {}, 'This was a try-out without a trainer, so it does not count towards your best times.') : null,
+    ride.demo ? h('p', {}, 'This was a try-out without a trainer, so it does not count towards your best times.') : null,
+    note || saved ? h('p', {}, [note, saved ? 'To add it to Garmin Connect, open connect.garmin.com, choose Import Data and drop in the FIT file.' : ''].filter(Boolean).join(' ')) : null,
     h('div', { class: 'row' },
-      h('button', { class: 'primary', onClick: () => { tab = 'ride'; render(); } }, 'Done'),
-      fit ? h('button', { onClick: () => void window.api.showFit(ride.id) }, 'Show FIT file') : null));
+      h('button', { class: 'primary', onClick: close }, 'Done'),
+      saved ? h('button', { onClick: () => showFit(ride.id) }, 'Show FIT file') : null));
+  new ResizeObserver(() => { for (const [canvas, draw] of charts) draw(canvas); }).observe(el);
+  return el;
+}
+
+function showFit(id: string): void {
+  window.api.showFit(id).then((ok) => { if (!ok) notice('This ride could not be found.'); }, (e: Error) => notice(e.message));
 }
 
 /* ---------- devices tab ---------- */
@@ -338,13 +386,14 @@ async function pairBle(kind: SavedDevice['kind']): Promise<void> {
 function historyTab(): HTMLElement {
   if (!rides.length) return h('p', { class: 'empty' }, 'Your rides will be listed here once you have finished one.');
   return h('table', {},
-    h('thead', {}, h('tr', {}, ...['Date', 'Course', 'Distance', 'Time', 'Climbed', 'Avg watts', 'Avg bpm', ''].map((t) => h('th', {}, t)))),
+    h('thead', {}, h('tr', {}, ...['Date', 'Course', 'Distance', 'Time', 'Climbed', 'kJ', 'Avg watts', 'Avg bpm', ''].map((t) => h('th', {}, t)))),
     h('tbody', {}, ...rides.map((r) => h('tr', {},
       h('td', {}, fmt.date(r.startedAt)), h('td', {}, r.demo ? `${r.courseName} (no trainer)` : r.courseName),
       h('td', {}, fmt.distU(r.distance)), h('td', {}, fmt.time(r.seconds)), h('td', {}, fmt.height(r.ascent)),
-      h('td', {}, String(r.avgPower)), h('td', {}, r.avgHr ? String(r.avgHr) : '--'),
+      h('td', {}, Math.round(r.kilojoules).toLocaleString()), h('td', {}, String(r.avgPower)), h('td', {}, r.avgHr ? String(r.avgHr) : '--'),
       h('td', { class: 'row' },
-        h('button', { onClick: () => void window.api.showFit(r.id).then((ok) => { if (!ok) notice('This ride could not be found.'); }, (e: Error) => notice(e.message)) }, 'Show FIT file'),
+        h('button', { onClick: () => void openPastRide(r.id) }, 'Summary'),
+        h('button', { onClick: () => showFit(r.id) }, 'Show FIT file'),
         h('button', { class: 'danger', onClick: () => confirmDelete(`Delete your ride from ${fmt.date(r.startedAt)}? Its segment times go too. The FIT file stays in your Documents folder.`, 'Delete ride', async () => {
           await window.api.deleteRide(r.id);
           rides = await window.api.rides();

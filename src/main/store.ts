@@ -3,7 +3,7 @@ import path from 'node:path';
 import { DEFAULT_SETTINGS, type RideWithEfforts, type Settings } from '../shared/api';
 import { Course, type CourseFile } from '../shared/course';
 import { encodeFit } from '../shared/fit';
-import { emptySamples, SAMPLE_KEYS, summarize, type Ride, type RideHeader, type RideSamples } from '../shared/rides';
+import { emptySamples, rideTotals, SAMPLE_KEYS, summarize, type Ride, type RideHeader, type RideSamples } from '../shared/rides';
 import type { SegmentEffort } from '../shared/segments';
 
 const MIN_RIDE_SECONDS = 30;
@@ -57,7 +57,7 @@ export class Store {
   rides(): RideWithEfforts[] {
     return fs.readdirSync(this.rideDir).filter((f) => f.endsWith('.json'))
       .map((f) => readJson<Ride>(path.join(this.rideDir, f))).filter((r): r is Ride => !!r)
-      .map(({ samples: _samples, ...summary }) => summary)
+      .map(({ samples, ...summary }) => ({ ...summary, kilojoules: rideTotals(samples).kilojoules }))
       .sort((a, b) => b.startedAt.localeCompare(a.startedAt));
   }
 
