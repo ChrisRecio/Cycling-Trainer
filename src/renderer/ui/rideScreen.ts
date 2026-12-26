@@ -1,6 +1,7 @@
 import type { Settings } from '../../shared/api';
 import type { Course } from '../../shared/course';
 import { SAMPLE_KEYS, type Ride, type RideSamples } from '../../shared/rides';
+import { LOCK_STEP, PowerLock } from '../../shared/powerHold';
 import type { RiderInput, RideSession } from '../../shared/session';
 import { lengthOf, previewBlocks, type RunEvent } from '../../shared/workout';
 import type { Devices } from '../devices';
@@ -51,6 +52,8 @@ export class RideScreen {
   private readonly nearby = h('ol', { class: 'nearby' });
   private readonly toasts = h('div', { class: 'toasts', role: 'status' });
   private readonly banner = h('div', { class: 'banner', role: 'status', hidden: true });
+  private readonly lock = new PowerLock();
+  private readonly lockCard = h('div', { class: 'workout-card', hidden: true });
   private readonly workoutChart = h('canvas', { class: 'workout-progress' });
   private readonly workoutText = h('div', { class: 'workout-text' });
   private readonly endTest = h('button', { hidden: true, onClick: () => { this.togglePause(); this.finishRamp(); } }, 'I am done, work out my FTP');
@@ -78,7 +81,8 @@ export class RideScreen {
           cell('power', 'watts', 'big'),
           cell('hr', 'bpm', 'hr'), cell('cadence', 'rpm'),
           cell('kj', 'kJ'), cell('avgPower', 'avg watts')),
-        session.workout ? h('div', { class: 'workout-card' }, this.workoutText, this.workoutChart) : null),
+        session.workout ? h('div', { class: 'workout-card' }, this.workoutText, this.workoutChart) : null,
+        this.lockCard),
       h('div', { class: 'hud-top' },
         cell('speed', fmt.speedUnit()), cell('avgSpeed', `avg ${fmt.speedUnit()}`), cell('grade', 'gradient', 'grade'), cell('dist', `${fmt.distUnit()} ridden`),
         cell('left', `${fmt.distUnit()} to go`), cell('time', 'time'), cell('ascent', 'climbed')),
@@ -86,7 +90,7 @@ export class RideScreen {
       h('div', { class: 'hud-right' }, this.map, this.nearby),
       h('div', { class: 'hud-bottom' }, this.aheadProfile, this.lapProfile),
       this.toasts, this.banner,
-      h('div', { class: 'hints' }, o.demo ? `↑ ↓ ${session.workout ? 'free power' : 'power'}   C camera   F frame rate   Esc pause` : 'C camera   F frame rate   Esc pause', this.rate),
+      h('div', { class: 'hints' }, o.demo ? `↑ ↓ ${session.workout ? 'free power' : 'power'}   L hold power   C camera   F frame rate   Esc pause` : 'L hold power   C camera   F frame rate   Esc pause', this.rate),
       this.pauseMenu);
     document.body.append(this.el);
     this.world = new World(course, session, host, o.assets, o.settings.graphics,
@@ -128,6 +132,7 @@ export class RideScreen {
     // The pretend rider follows the workout and gives in a third above FTP, as a real one would.
     if (run && run.target !== null) this.demoPower = run.inRamp && run.target > ftp * 1.35 ? 0 : run.target;
     else if (run && this.demoPower < ftp * 0.7) this.demoPower = Math.round(ftp * 0.7);
+    if (this.lock.watts !== null) this.demoPower = this.lock.watts;
     const wobble = 1 + 0.03 * Math.sin(performance.now() / 900);
     return {
       power: Math.round(this.demoPower * wobble), cadence: this.demoPower ? 86 : 0,
@@ -152,10 +157,11 @@ export class RideScreen {
       if (effort) this.celebrate(effort.segmentId, effort.seconds);
       for (const e of session.workoutEvents.splice(0)) this.onWorkout(e);
     }
+    this.lock.tick(seconds, input);
     if (performance.now() - this.gradeAt > 400) {
       this.gradeAt = performance.now();
       this.o.devices.setLoad(session.paused ? { grade: 0 }
-        : session.workout?.command ?? { grade: session.grade * 100 * this.o.settings.trainerFeel });
+        : session.workout?.command ?? this.lock.command ?? { grade: session.grade * 100 * this.o.settings.trainerFeel });
     }
     if (session.samples.t.length - this.logged >= LOG_EVERY) this.log();
     if (session.finished) void this.end();
@@ -195,6 +201,23 @@ export class RideScreen {
     }
   }
 
+  /** A workout decides the load itself until it is over. */
+  private get inWorkout(): boolean { return !!this.o.session.workout && !this.o.session.workout.done; }
+
+  private toggleLock(): void {
+    this.lock.toggle(this.o.session.power3s, this.o.settings.ftp * 0.7);
+    this.drawLock();
+  }
+
+  private drawLock(): void {
+    const { watts } = this.lock;
+    this.lockCard.hidden = watts === null;
+    if (watts === null) return;
+    this.lockCard.replaceChildren(h('div', { class: 'workout-text' },
+      h('strong', {}, 'Holding your power'), h('div', { class: 'now' }, h('b', {}, `${watts} W`)),
+      h('span', {}, `↑ ↓ change by ${LOCK_STEP} W`), h('span', {}, 'L goes back to the hills')));
+  }
+
   private finishRamp(): void {
     for (const e of this.o.session.workout?.endRamp() ?? []) this.onWorkout(e);
   }
@@ -228,6 +251,9 @@ export class RideScreen {
     else if (e.key.toLowerCase() === 'c') this.world.nextView();
     else if (e.key.toLowerCase() === 'e' && this.o.session.workout?.inRamp && !this.o.session.paused) this.finishRamp();
     else if (e.key.toLowerCase() === 'f') this.rate.hidden = !this.rate.hidden;
+    else if (e.key.toLowerCase() === 'l' && !e.repeat && !this.inWorkout) this.toggleLock();
+    else if (this.lock.watts !== null && e.key === 'ArrowUp') this.lock.change(LOCK_STEP);
+    else if (this.lock.watts !== null && e.key === 'ArrowDown') this.lock.change(-LOCK_STEP);
     else if (this.o.demo && e.key === 'ArrowUp') this.demoPower = Math.min(800, this.demoPower + 10);
     else if (this.o.demo && e.key === 'ArrowDown') this.demoPower = Math.max(0, this.demoPower - 10);
     else return;
@@ -283,6 +309,7 @@ export class RideScreen {
     this.drawSegment(distance);
     this.drawNearby(distance, ghostD);
     this.drawWorkoutCard();
+    this.drawLock();
 
     const lost = !demo && devices.link.trainer !== 'live';
     const message = session.paused ? '' : lost ? 'Trainer signal lost. Reconnecting…' : session.waiting ? 'Start pedalling' : '';

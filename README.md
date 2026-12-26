@@ -22,7 +22,7 @@ Download `Cycling-Trainer-Setup-….exe` from [Releases](../../releases) and run
 
 The ride screen shows average speed and kilojoules as you go. Afterwards you get a summary with calories, charts and segment times, and **Past rides** can reopen it. Calories are estimated from the work at the pedals, about one per kilojoule.
 
-During a ride, `C` changes the camera, `F` shows the frame rate and `Esc` pauses. **Try without a trainer** lets you look around, with the arrow keys setting your power.
+During a ride, `C` changes the camera, `F` shows the frame rate and `Esc` pauses. `L` makes the trainer hold the power you are riding at instead of following the hills: the up and down arrows change it by 5 W, and `L` again brings the hills back. **Try without a trainer** lets you look around, with the arrow keys setting your power.
 
 ## Workouts and FTP
 

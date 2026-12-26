@@ -1,5 +1,7 @@
 /** Workouts: what they are made of, and how one is carried out second by second. */
 
+import { Easing } from './powerHold';
+
 export interface Target { unit: 'ftp' | 'watts'; value: number }
 
 export type Step =
@@ -131,8 +133,6 @@ export function cleanWorkout(w: Workout): Workout {
 /* ---------- carrying one out ---------- */
 
 const COAST_SECONDS = 3; // without pedalling before the clock waits
-const EASE_FLOOR = 0.5; // share of the target when setting off, so the pedals can be turned
-const EASE_SECONDS = 6;
 const RAMP_MISS = 0.75; // below this share of the target the step is being lost
 const RAMP_MISS_SECONDS = 10;
 const RAMP_STOP_SECONDS = 4;
@@ -154,7 +154,7 @@ export class WorkoutRun {
   private started = false;
   private idle = 0;
   private miss = 0;
-  private ease = EASE_FLOOR;
+  private easing = new Easing();
   /** Work and time in the 20-minute effort. A break counts as time at zero watts. */
   private joules = 0;
   private clock = 0;
@@ -193,7 +193,7 @@ export class WorkoutRun {
    */
   get command(): { watts: number } | { grade: number } | null {
     const { target } = this;
-    if (target !== null) return { watts: Math.round(target * this.ease) };
+    if (target !== null) return { watts: this.easing.of(target) };
     // The hills of a course would spoil an all-out effort, so tests are ridden on an even, gentle slope.
     return !this.done && this.workout.test ? { grade: 1 } : null;
   }
@@ -206,7 +206,7 @@ export class WorkoutRun {
 
     const pedalling = riding && (input.power > 0 || input.cadence > 0);
     this.idle = pedalling ? 0 : this.idle + dt;
-    this.ease = pedalling ? Math.min(1, this.ease + ((1 - EASE_FLOOR) * dt) / EASE_SECONDS) : EASE_FLOOR;
+    this.easing.tick(dt, pedalling);
     const { block } = this;
     if (block.scored) this.score(dt, riding ? input.power : 0, block.ramp);
     if (!riding || this.holding) return [];

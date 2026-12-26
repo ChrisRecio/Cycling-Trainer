@@ -70,6 +70,28 @@ try {
   assert.ok(state.triangles > 500000, `drew ${state.triangles} triangles`);
   await shot(page, 'ride');
 
+  // Hold a power instead of the hills, change it, and go back.
+  const held = await page.evaluate(() => {
+    const ride = window.__ride;
+    const { devices } = ride.o;
+    const sent = [];
+    devices.setLoad = (l) => sent.push(l);
+    for (const key of ['l', 'ArrowUp', 'l']) {
+      window.dispatchEvent(new KeyboardEvent('keydown', { key }));
+      ride.gradeAt = -1e9;
+      ride.step(1, { power: 220, cadence: 88, hr: 145 });
+    }
+    delete devices.setLoad;
+    return sent;
+  });
+  assert.deepEqual(held.slice(0, 2), [{ watts: 220 }, { watts: 225 }]);
+  assert.equal(typeof held[2].grade, 'number');
+  await page.keyboard.press('l');
+  await page.evaluate(() => { window.__ride.drawOnce(); });
+  await drawn(page);
+  await page.getByText('Holding your power').waitFor();
+  await shot(page, 'hold');
+
   if (shots) {
     for (const [name, d, view, course] of JSON.parse(process.env.VIEWS ?? '[]')) {
       void course;
@@ -135,7 +157,7 @@ try {
   await page.getByText('Ramp FTP test').first().click();
   await shot(page, 'ramp');
   await page.getByRole('button', { name: 'Try without a trainer' }).click();
-  await page.locator('section.ride .workout-card').waitFor({ timeout: 120000 });
+  await page.locator('section.ride .workout-progress').waitFor({ timeout: 120000 });
   const loads = await page.evaluate(() => {
     const ride = window.__ride;
     ride.hold();
