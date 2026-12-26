@@ -2,9 +2,10 @@ import type { Settings } from '../../shared/api';
 import type { Course } from '../../shared/course';
 import { SAMPLE_KEYS, type Ride, type RideSamples } from '../../shared/rides';
 import type { RiderInput, RideSession } from '../../shared/session';
+import { lengthOf, previewBlocks, type RunEvent } from '../../shared/workout';
 import type { Devices } from '../devices';
 import { World, type WorldAssets } from '../world/world';
-import { dot, drawMap, drawProfile, gradeColor } from './charts';
+import { dot, drawMap, drawProfile, drawWorkout, gradeColor } from './charts';
 import { fmt, h } from './dom';
 
 const LOG_EVERY = 10; // seconds of riding between crash-safe saves
@@ -21,6 +22,8 @@ export interface RideScreenOptions {
   devices: Devices;
   demo: boolean;
   best: Map<string, number>;
+  /** A test arrived at a new FTP. Not called in a try-out. */
+  onFtp: (ftp: number) => Promise<void>;
   onDone: (ride: Ride) => void;
 }
 
@@ -49,6 +52,9 @@ export class RideScreen {
   private readonly nearby = h('ol', { class: 'nearby' });
   private readonly toasts = h('div', { class: 'toasts', role: 'status' });
   private readonly banner = h('div', { class: 'banner', role: 'status', hidden: true });
+  private readonly workoutChart = h('canvas', { class: 'workout-progress' });
+  private readonly workoutText = h('div', { class: 'workout-text' });
+  private readonly endTest = h('button', { hidden: true, onClick: () => { this.togglePause(); this.finishRamp(); } }, 'I am done, work out my FTP');
   private readonly pauseMenu: HTMLElement;
   private audio: AudioContext | null = null;
 
@@ -64,13 +70,16 @@ export class RideScreen {
       h('div', { class: 'panel' },
         h('h2', {}, 'Paused'),
         h('button', { class: 'primary', onClick: () => this.togglePause() }, 'Keep riding'),
+        this.endTest,
         h('button', { onClick: () => void this.end() }, 'End and save ride')));
     const host = h('div', { class: 'world' });
     this.el = h('section', { class: 'ride' }, host,
-      h('div', { class: 'hud-left' },
-        cell('power', 'watts', 'big'),
-        cell('hr', 'bpm', 'hr'), cell('cadence', 'rpm'),
-        cell('kj', 'kJ'), cell('avgPower', 'avg watts')),
+      h('div', { class: 'left-column' },
+        h('div', { class: 'hud-left' },
+          cell('power', 'watts', 'big'),
+          cell('hr', 'bpm', 'hr'), cell('cadence', 'rpm'),
+          cell('kj', 'kJ'), cell('avgPower', 'avg watts')),
+        session.workout ? h('div', { class: 'workout-card' }, this.workoutText, this.workoutChart) : null),
       h('div', { class: 'hud-top' },
         cell('speed', fmt.speedUnit()), cell('avgSpeed', `avg ${fmt.speedUnit()}`), cell('grade', 'gradient', 'grade'), cell('dist', `${fmt.distUnit()} ridden`),
         cell('left', `${fmt.distUnit()} to go`), cell('time', 'time'), cell('ascent', 'climbed')),
@@ -78,7 +87,7 @@ export class RideScreen {
       h('div', { class: 'hud-right' }, this.map, this.nearby),
       h('div', { class: 'hud-bottom' }, this.aheadProfile, this.lapProfile),
       this.toasts, this.banner, this.tuckButton,
-      h('div', { class: 'hints' }, o.demo ? '↑ ↓ power   A aero bars   C camera   F frame rate   Esc pause' : 'A aero bars   C camera   F frame rate   Esc pause', this.rate),
+      h('div', { class: 'hints' }, o.demo ? `↑ ↓ ${session.workout ? 'free power' : 'power'}   A aero bars   C camera   F frame rate   Esc pause` : 'A aero bars   C camera   F frame rate   Esc pause', this.rate),
       this.pauseMenu);
     document.body.append(this.el);
     this.world = new World(course, session, host, o.assets, o.settings.graphics,
@@ -117,6 +126,10 @@ export class RideScreen {
   private input(): RiderInput {
     if (!this.o.demo) return this.o.devices.read();
     const { ftp } = this.o.settings;
+    const run = this.o.session.workout;
+    // The pretend rider follows the workout and gives in a third above FTP, as a real one would.
+    if (run && run.target !== null) this.demoPower = run.inRamp && run.target > ftp * 1.35 ? 0 : run.target;
+    else if (run && this.demoPower < ftp * 0.7) this.demoPower = Math.round(ftp * 0.7);
     const wobble = 1 + 0.03 * Math.sin(performance.now() / 900);
     return {
       power: Math.round(this.demoPower * wobble), cadence: this.demoPower ? 86 : 0,
@@ -139,10 +152,12 @@ export class RideScreen {
     for (let left = seconds; left > 1e-6; left -= MAX_STEP) {
       const effort = session.tick(Math.min(MAX_STEP, left), input);
       if (effort) this.celebrate(effort.segmentId, effort.seconds);
+      for (const e of session.workoutEvents.splice(0)) this.onWorkout(e);
     }
     if (performance.now() - this.gradeAt > 400) {
       this.gradeAt = performance.now();
-      this.o.devices.setGrade(session.paused ? 0 : session.grade * 100 * this.o.settings.trainerFeel);
+      this.o.devices.setLoad(session.paused ? { grade: 0 }
+        : session.workout?.command ?? { grade: session.grade * 100 * this.o.settings.trainerFeel });
     }
     if (session.samples.t.length - this.logged >= LOG_EVERY) this.log();
     if (session.finished) void this.end();
@@ -165,6 +180,25 @@ export class RideScreen {
       : isBest ? `${segment.name}: ${fmt.time(seconds)}, new best by ${fmt.time(best - seconds)}`
         : `${segment.name}: ${fmt.time(seconds)}, ${fmt.time(seconds - best)} off your best`, isBest);
     this.chime(isBest);
+  }
+
+  private onWorkout(e: RunEvent): void {
+    const run = this.o.session.workout!;
+    if (e.type === 'block') this.chime(false);
+    else if (e.type === 'done') {
+      this.toast('Workout complete. Keep riding if you like, or press Esc to end and save.', true);
+      this.chime(true);
+    } else if (this.o.demo) this.toast(`This try-out came to an FTP of ${e.ftp} W. Yours has not been changed.`, true);
+    else {
+      this.o.onFtp(e.ftp).then(
+        () => this.toast(`Your FTP is now ${e.ftp} W. It was ${run.ftp} W.`, true),
+        () => this.toast(`Your FTP came to ${e.ftp} W, but it could not be saved. Set it under Workouts.`),
+      );
+    }
+  }
+
+  private finishRamp(): void {
+    for (const e of this.o.session.workout?.endRamp() ?? []) this.onWorkout(e);
   }
 
   private toast(text: string, gold = false): void {
@@ -195,6 +229,7 @@ export class RideScreen {
     if (e.key === 'Escape') this.togglePause();
     else if (e.key.toLowerCase() === 'a') { if (!e.repeat) this.toggleTuck(); }
     else if (e.key.toLowerCase() === 'c') this.world.nextView();
+    else if (e.key.toLowerCase() === 'e' && this.o.session.workout?.inRamp && !this.o.session.paused) this.finishRamp();
     else if (e.key.toLowerCase() === 'f') this.rate.hidden = !this.rate.hidden;
     else if (this.o.demo && e.key === 'ArrowUp') this.demoPower = Math.min(800, this.demoPower + 10);
     else if (this.o.demo && e.key === 'ArrowDown') this.demoPower = Math.max(0, this.demoPower - 10);
@@ -216,6 +251,7 @@ export class RideScreen {
     const { session } = this.o;
     session.paused = !session.paused;
     this.pauseMenu.hidden = !session.paused;
+    this.endTest.hidden = !session.workout?.inRamp;
     if (session.paused) this.pauseMenu.querySelector('button')?.focus();
   }
 
@@ -259,11 +295,42 @@ export class RideScreen {
 
     this.drawSegment(distance);
     this.drawNearby(distance, ghostD);
+    this.drawWorkoutCard();
 
     const lost = !demo && devices.link.trainer !== 'live';
     const message = session.paused ? '' : lost ? 'Trainer signal lost. Reconnecting…' : session.waiting ? 'Start pedalling' : '';
     this.banner.hidden = !message;
     this.banner.textContent = message;
+  }
+
+  /** Within 5% of what the step asked for counts as holding it. */
+  private onTarget(average: number | null, asked: number | null): string {
+    if (average === null || asked === null) return '';
+    return average < asked * 0.95 ? 'low' : average > asked * 1.05 ? 'high' : 'good';
+  }
+
+  private drawWorkoutCard(): void {
+    const run = this.o.session.workout;
+    if (!run) return;
+    if (run.done) {
+      this.workoutText.replaceChildren(h('strong', {}, 'Workout complete'), h('span', {}, 'Esc to end and save'));
+      this.workoutChart.hidden = true;
+      return;
+    }
+    const { block, next, target } = run;
+    const ask = (b: typeof block) => (b.from === null ? 'your own effort' : b.from === b.to ? `${b.from} W` : `${b.from} to ${b.to} W`);
+    this.workoutText.replaceChildren(
+      h('strong', {}, block.label),
+      h('div', { class: 'now' }, h('b', {}, target === null ? 'Free' : `${target} W`), h('b', {}, fmt.time(Math.ceil(run.remaining)))),
+      h('div', { class: 'average' }, h('span', {}, 'Average this step'),
+        h('b', { class: this.onTarget(run.average, run.askedAverage) }, run.average === null ? '--' : `${Math.round(run.average)} W`)),
+      ...(run.previous ? [h('div', { class: 'average last' }, h('span', {}, `Last: ${run.previous.label}`), h('span', {}, `${Math.round(run.previous.average)} W`))] : []),
+      h('span', {}, run.holding ? 'Pedal to carry on' : run.inRamp ? 'Stop pedalling or press E when you cannot go on'
+        : next ? `Next: ${next.label}, ${ask(next)}` : 'Last step'));
+    // A ramp test has no set end, so show it only a little further than expected.
+    const until = run.inRamp || run.blocks.some((b) => b.ramp && b.start > run.time)
+      ? Math.max(run.time + 120, lengthOf(previewBlocks(run.workout, run.ftp))) : Infinity;
+    drawWorkout(this.workoutChart, run.blocks.filter((b) => b.start < until), run.ftp, run.time);
   }
 
   private drawSegment(distance: number): void {
@@ -309,7 +376,7 @@ export class RideScreen {
     if (this.ended) return;
     this.ended = true;
     this.log();
-    this.o.devices.setGrade(0);
+    this.o.devices.setLoad({ grade: 0 });
     const ride = this.o.session.toRide();
     cancelAnimationFrame(this.raf);
     clearInterval(this.background);

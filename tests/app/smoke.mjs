@@ -112,6 +112,62 @@ try {
   await page.getByRole('button', { name: 'Done' }).click();
   await page.getByRole('button', { name: 'Show FIT file' }).waitFor();
   await shot(page, 'history');
+
+  // Set an FTP, build a workout and save it.
+  await page.getByRole('navigation').getByRole('button', { name: 'Workouts' }).click();
+  await page.getByLabel('Your FTP (watts)').fill('250');
+  await page.getByLabel('Your FTP (watts)').press('Tab');
+  await page.getByText('Sweet spot 3 × 12').click();
+  await page.getByText('90% (225 W)').waitFor();
+  await shot(page, 'workouts');
+  await page.getByRole('button', { name: 'Build a workout…' }).click();
+  await page.getByLabel('Workout name').fill('Tuesday');
+  await page.getByLabel('Work power', { exact: true }).fill('120');
+  await page.getByLabel('Work power', { exact: true }).press('Tab');
+  await page.getByText('= 300 W').waitFor();
+  await page.getByLabel('Rest power, unit').selectOption('watts');
+  await page.getByRole('button', { name: 'Steady' }).click();
+  await shot(page, 'builder');
+  await page.getByRole('button', { name: 'Save workout' }).click();
+  await page.getByText('120% (300 W), 3 min at 125 W after each').waitFor();
+  const [own] = await page.evaluate(() => window.api.workouts());
+  assert.deepEqual([own.name, own.steps.map((s) => s.kind).join()], ['Tuesday', 'warmup,intervals,steady,cooldown']);
+
+  // Ride the ramp test to its result, as if on a trainer.
+  await page.getByText('Ramp FTP test').first().click();
+  await shot(page, 'ramp');
+  await page.getByRole('button', { name: 'Try without a trainer' }).click();
+  await page.locator('section.ride .workout-card').waitFor({ timeout: 120000 });
+  const loads = await page.evaluate(() => {
+    const ride = window.__ride;
+    ride.hold();
+    ride.o.demo = false;
+    ride.o.session.opts.header.demo = false;
+    const sent = [];
+    ride.o.devices.setLoad = (l) => sent.push(l);
+    const { workout } = ride.o.session;
+    const second = (power) => { ride.gradeAt = -1e9; ride.step(1, { power, cadence: power ? 90 : 0, hr: 150 }); };
+    while (!(workout.inRamp && workout.target === 360)) second(workout.target);
+    for (let i = 0; i < 20; i++) second(workout.target);
+    ride.drawOnce();
+    return sent;
+  });
+  assert.deepEqual(loads.at(-1), { watts: 360 });
+  await drawn(page);
+  await page.locator('.workout-card .average .good').waitFor();
+  await shot(page, 'ramp-ride');
+  await page.evaluate(() => { window.__ride.step(8, { power: 0, cadence: 0, hr: 150 }); });
+  await page.getByText('Your FTP is now 260 W. It was 250 W.').waitFor();
+  await page.keyboard.press('Escape');
+  await page.evaluate(() => { window.__ride.frame(); });
+  await drawn(page);
+  await page.getByRole('button', { name: 'End and save ride' }).click();
+  await page.getByText('FTP result: 260 W (250 W before the test).').waitFor();
+  await shot(page, 'ramp-summary');
+  assert.equal((await page.evaluate(() => window.api.settings())).ftp, 260);
+  await page.getByRole('button', { name: 'Go back to 250 W' }).click();
+  await page.getByText('Your FTP is back at 250 W.').waitFor();
+  assert.equal((await page.evaluate(() => window.api.settings())).ftp, 250);
   assert.deepEqual(errors, []);
   console.log(`App check passed: ${Math.round(state.distance)} m ridden, ${fits[0]} saved.`);
 } catch (e) {

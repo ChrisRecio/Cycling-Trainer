@@ -1,5 +1,5 @@
 /** Bluetooth LE payloads: Fitness Machine Service, heart rate and cycling power. */
-import type { TrainerData } from './fec';
+import { MAX_TARGET_WATTS, type TrainerData, type TrainerLoad } from './fec';
 import { ID, encodeAnt } from './antMessage';
 
 export const UUID = {
@@ -42,6 +42,14 @@ export function ftmsSimulation(gradePercent: number, crr = 0.004, cw = 0.39): Ui
   v.setUint8(6, Math.round(cw * 100));
   return out;
 }
+
+/** Set Target Power: hold these watts. Sending a gradient again ends it. */
+export function ftmsTargetPower(watts: number): Uint8Array {
+  const w = Math.round(Math.min(MAX_TARGET_WATTS, Math.max(0, watts)));
+  return Uint8Array.of(0x05, w & 0xff, w >> 8);
+}
+
+export const ftmsLoad = (l: TrainerLoad): Uint8Array => ('watts' in l ? ftmsTargetPower(l.watts) : ftmsSimulation(l.grade));
 
 export function decodeHeartRate(v: DataView): number | null {
   const flags = v.getUint8(0);

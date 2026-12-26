@@ -39,3 +39,16 @@ export const fmt = {
   gap: (s: number) => `${s >= 0 ? '+' : '−'}${fmt.time(Math.abs(s))}`,
   date: (iso: string) => new Date(iso).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }),
 };
+
+export function numberInput(value: number, min: number, max: number, onChange: (v: number) => void, props: Props = {}): HTMLInputElement {
+  const input = h('input', { type: 'number', min, max, step: 1, value: String(value), ...props, onChange: () => {
+    const v = Math.min(max, Math.max(min, Number(input.value) || min));
+    input.value = String(v);
+    onChange(v);
+  } });
+  return input;
+}
+
+export function numberField(label: string, value: number, min: number, max: number, onChange: (v: number) => void, step = 1): HTMLElement {
+  return h('label', {}, label, numberInput(value, min, max, onChange, { step }));
+}

@@ -6,8 +6,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { AntStick, type AntDevice, type AntTransport } from '../src/main/ant/stick';
 import { loadLibusb0, openLibusb0 } from '../src/main/ant/usb';
 import { AntParser, encodeAnt, ID } from '../src/shared/antMessage';
-import { decodeHeartRate, decodeIndoorBike, ftmsSimulation, tacxFrame } from '../src/shared/ble';
-import { decodeTrainerPage, trackResistancePage, userConfigPage, type TrainerData } from '../src/shared/fec';
+import { decodeHeartRate, decodeIndoorBike, ftmsLoad, ftmsSimulation, tacxFrame } from '../src/shared/ble';
+import { decodeTrainerPage, targetPowerPage, trackResistancePage, userConfigPage, type TrainerData } from '../src/shared/fec';
 
 /** Behaves like an ANT+ stick with a trainer (channel 0) and a heart rate strap (channel 1) in range. */
 class FakeStick implements AntTransport {
@@ -72,7 +72,7 @@ describe('ANT+ stick', () => {
     const seen: TrainerData = {};
     stick.on('data', (d) => Object.assign(seen, d));
     await stick.connect([{ kind: 'trainer', id: 41234 }, { kind: 'heartRate', id: 777 }], body);
-    stick.setGrade(6.5); // set before the trainer has woken up
+    stick.setLoad({ grade: 6.5 }); // set before the trainer has woken up
     expect(usb.pages(0x33)).toHaveLength(0);
     usb.page(0, TRAINER_PAGE);
     usb.page(1, HR_PAGE);
@@ -80,9 +80,30 @@ describe('ANT+ stick', () => {
     expect(seen).toEqual({ power: 250, cadence: 88, hr: 143 });
     expect(usb.pages(0x37)[0].subarray(1, 3)).toEqual(Uint8Array.of(7500 & 0xff, 7500 >> 8));
     expect(gradeOf(usb.pages(0x33).at(-1)!)).toBeCloseTo(6.5);
-    stick.setGrade(-3.25);
+    stick.setLoad({ grade: -3.25 });
     await tick();
     expect(gradeOf(usb.pages(0x33).at(-1)!)).toBeCloseTo(-3.25);
+  });
+
+  it('holds a power, and never sends an old slope or power after a new one', async () => {
+    const usb = new FakeStick();
+    stick = new AntStick(usb);
+    await stick.connect([{ kind: 'trainer', id: 1 }], body);
+    usb.page(0, TRAINER_PAGE);
+    await tick();
+    stick.setLoad({ watts: 200 });
+    await tick();
+    expect([...usb.pages(0x31).at(-1)!]).toEqual([0x31, 255, 255, 255, 255, 255, 0x20, 0x03]);
+    const slopes = usb.pages(0x33).length;
+    usb.failNext = 1;
+    stick.setLoad({ grade: 3 }); // fails once, while a new power is already waiting
+    stick.setLoad({ watts: 180 });
+    await tick(2600);
+    expect(usb.pages(0x33).length).toBe(slopes + 1);
+    expect(usb.sent.at(-1)!.data[1]).toBe(0x31); // the repeat keeps the power, not a slope
+    stick.setLoad({ grade: 0 });
+    await tick();
+    expect(usb.sent.at(-1)!.data[1]).toBe(0x33);
   });
 
   it('stops trusting a heart rate that keeps repeating without new beats', async () => {
@@ -103,7 +124,7 @@ describe('ANT+ stick', () => {
     await tick();
     const before = usb.pages(0x33).length;
     usb.failNext = 2;
-    stick.setGrade(4);
+    stick.setLoad({ grade: 4 });
     await tick();
     expect(usb.pages(0x33).length - before).toBe(3);
   });
@@ -150,6 +171,13 @@ describe('messages', () => {
     expect(decodeTrainerPage(Uint8Array.of(0x10, 25, 0, 0, 0x10, 0x27, 0xff, 0))).toEqual({ speed: 10 });
     const p = userConfigPage(80, 10);
     expect((p[4] >> 4) | (p[5] << 4)).toBe(200); // 10 kg in 0.05 kg units
+  });
+
+  it('encodes a target power for both kinds of connection', () => {
+    expect([...targetPowerPage(250.25)].slice(6)).toEqual([0xe9, 0x03]);
+    expect([...targetPowerPage(-5)].slice(6)).toEqual([0, 0]);
+    expect([...ftmsLoad({ watts: 300 })]).toEqual([0x05, 0x2c, 0x01]);
+    expect(ftmsLoad({ grade: 2 })[0]).toBe(0x11);
   });
 
   it('encodes and decodes Bluetooth fitness machine data', () => {

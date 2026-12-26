@@ -15,7 +15,7 @@ h3 { font-size: 1rem; }
 b, td, output, .gap { font-variant-numeric: tabular-nums; }
 .small { font-size: .85rem; color: var(--soft); }
 
-button, select, input[type=number] {
+button, select, input[type=number], input[type=text] {
   font: inherit; color: var(--text); background: var(--raised); border: 1px solid var(--line);
   border-radius: 6px; padding: .5rem .9rem;
 }
@@ -84,6 +84,33 @@ td.gold { color: var(--gold); }
 .traces figcaption { display: flex; justify-content: space-between; margin-bottom: .25rem; }
 .traces figcaption span { color: var(--soft); font-size: .88rem; }
 .traces canvas { display: block; width: 100%; height: 72px; background: var(--ground); border-radius: 6px; }
+main.workouts { padding: 0; }
+.course-list h3 { margin: .8rem 0 0 .9rem; color: var(--soft); font-size: .88rem; font-weight: 500; }
+main.workouts .course { padding: .5rem .9rem; }
+main.workouts .course-head { gap: 2rem; }
+main.workouts .course-head p { max-width: 62ch; line-height: 1.45; }
+.ftp-field { flex: none; }
+.ftp-field input { width: 9rem; font-size: 1.25rem; }
+.workout-chart { width: 100%; height: 170px; background: var(--panel); border-radius: 8px; flex: none; }
+.workout-steps { list-style: none; display: grid; gap: .3rem; }
+.workout-steps li { display: grid; grid-template-columns: 11rem 1fr; padding: .4rem .7rem; background: var(--panel); border-radius: 6px; }
+.workout-steps span { color: var(--soft); }
+.builder { padding: 1.3rem 1.6rem; display: grid; gap: 1rem; max-width: 1240px; }
+.builder .course-head { align-items: end; }
+.builder .name { width: 24rem; }
+.step-editor { list-style: none; display: grid; gap: .5rem; }
+.step-editor li { display: grid; grid-template-columns: 6.5rem 1fr auto; gap: 1rem; align-items: center; background: var(--panel); border-radius: 8px; padding: .6rem .9rem; }
+.step-editor .row { flex-wrap: nowrap; }
+.step-editor button { padding: .4rem .6rem; }
+.fields, .field, .pair { display: flex; align-items: center; gap: .5rem; flex-wrap: wrap; }
+.field { flex-wrap: nowrap; }
+.pair { flex-basis: 100%; }
+.fields { color: var(--soft); }
+.fields input { width: 4.6rem; padding: .4rem .5rem; }
+.fields select { padding: .4rem .5rem; }
+.watts { min-width: 4.2rem; }
+.add { align-self: center; color: var(--soft); }
+.workout-result { display: grid; gap: .5rem; justify-items: start; background: var(--raised); border-radius: 8px; padding: .9rem 1.1rem; }
 dialog { background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 10px; padding: 1.4rem; max-width: 460px; }
 dialog::backdrop { background: rgb(6 14 12 / .6); }
 dialog p { margin-bottom: 1.1rem; line-height: 1.45; }
@@ -97,8 +124,22 @@ html:has(section.ride) { font-size: clamp(14px, min(1.9vh, 1.13vw), 44px); }
 section.ride { position: fixed; inset: 0; overflow: hidden; }
 .world { position: absolute; inset: 0; }
 .world canvas { display: block; }
-.hud-left, .hud-top, .hud-right, .hud-bottom, .segment-card { position: absolute; background: rgb(16 32 29 / .9); border-radius: 0.625rem; }
-.hud-left { left: 1.125rem; top: 1.125rem; padding: 1rem 1.3rem; display: grid; grid-template-columns: auto auto; gap: .7rem 1.8rem; }
+.left-column, .hud-top, .hud-right, .hud-bottom, .segment-card { position: absolute; }
+.hud-left, .workout-card, .hud-top, .hud-right, .hud-bottom, .segment-card { background: rgb(16 32 29 / .9); border-radius: 0.625rem; }
+.left-column { left: 1.125rem; top: 1.125rem; display: grid; gap: .6rem; justify-items: start; }
+.workout-card { width: 18rem; padding: .8rem 1.1rem; display: grid; gap: .5rem; }
+.workout-text { display: grid; gap: .15rem; }
+.workout-text span { color: var(--soft); font-size: .92rem; }
+.workout-text .now { display: flex; justify-content: space-between; }
+.workout-text b { font-size: 2.1rem; line-height: 1.15; }
+.workout-text .now b:first-child { color: var(--gold); }
+.workout-text .average { display: flex; justify-content: space-between; align-items: baseline; }
+.workout-text .average b { font-size: 1.5rem; }
+.workout-text .average .good { color: var(--good); }
+.workout-text .average .low { color: #ff9c80; }
+.workout-text .average .high { color: #8fe9ff; }
+.workout-progress { width: 100%; height: 3.4rem; }
+.hud-left { padding: 1rem 1.3rem; display: grid; grid-template-columns: auto auto; gap: .7rem 1.8rem; }
 .hud-left .big { grid-column: 1 / -1; }
 .hud-left .big b { font-size: 4.6rem; line-height: .95; color: var(--gold); min-width: 3.2ch; }
 .hr b { color: #ff8f77; }
