@@ -1,4 +1,5 @@
 import type { SegmentEffort } from './segments';
+import type { WorkoutRecord } from './workout';
 
 /** One second of riding. Columns are parallel arrays to keep ride files small. */
 export interface RideSamples {
@@ -28,6 +29,7 @@ export interface RideSummary {
   finished: boolean;
   /** Ridden in demo mode, without a trainer. */
   demo: boolean;
+  workout?: WorkoutRecord;
 }
 
 export interface Ride extends RideSummary {
@@ -35,7 +37,7 @@ export interface Ride extends RideSummary {
   efforts: SegmentEffort[];
 }
 
-export type RideHeader = Pick<Ride, 'id' | 'courseId' | 'courseName' | 'startedAt' | 'startDistance' | 'demo'>;
+export type RideHeader = Pick<Ride, 'id' | 'courseId' | 'courseName' | 'startedAt' | 'startDistance' | 'demo' | 'workout'>;
 
 export function emptySamples(): RideSamples {
   return { t: [], wall: [], d: [], power: [], hr: [], cadence: [], speed: [] };

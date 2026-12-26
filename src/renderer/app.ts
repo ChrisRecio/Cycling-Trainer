@@ -1,4 +1,5 @@
 import type { Api, RideWithEfforts, SavedDevice, Settings } from '../shared/api';
+import { BIKES, type BikeId } from '../shared/bikes';
 import { Course, type CourseFile } from '../shared/course';
 import { stepSpeed } from '../shared/physics';
 import { caloriesFor, Ghost, leaderboards, placeOf, rideTotals, type BoardEntry, type Ride } from '../shared/rides';
@@ -6,14 +7,16 @@ import { RideSession } from '../shared/session';
 import { findSegments, type Segment } from '../shared/segments';
 import { Devices, type Link } from './devices';
 import { dot, drawMap, drawProfile, drawTrace } from './ui/charts';
-import { fmt, h, setUnits } from './ui/dom';
+import { FTP_RANGE, WorkoutRun, type Workout } from '../shared/workout';
+import { fmt, h, numberField, setUnits } from './ui/dom';
 import { RideScreen } from './ui/rideScreen';
+import { WorkoutsTab } from './ui/workouts';
 import { loadWorld, type WorldAssets } from './world/world';
 
 declare global { interface Window { api: Api } }
 
-type Tab = 'ride' | 'devices' | 'history' | 'settings';
-const TABS: [Tab, string][] = [['ride', 'Ride'], ['devices', 'Trainer and sensors'], ['history', 'Past rides'], ['settings', 'Settings']];
+type Tab = 'ride' | 'workouts' | 'devices' | 'history' | 'settings';
+const TABS: [Tab, string][] = [['ride', 'Ride'], ['workouts', 'Workouts'], ['devices', 'Trainer and sensors'], ['history', 'Past rides'], ['settings', 'Settings']];
 const LINK_TEXT: Record<Link, string> = { none: 'Not set up', searching: 'Searching…', live: 'Connected', lost: 'No signal' };
 const linkText = (kind: SavedDevice['kind']) => (kind === 'heartRate' && devices.link[kind] === 'lost' ? 'No heartbeat' : LINK_TEXT[devices.link[kind]]);
 
@@ -26,6 +29,15 @@ let riding: RideScreen | null = null;
 let loading = false;
 /** The summary stays up until it is closed, even when a sensor goes quiet behind it. */
 let summaryOpen = false;
+const workouts = new WorkoutsTab({
+  settings: () => settings,
+  saveFtp: (ftp) => save({ ftp }),
+  courses: () => courses, course: () => course(), selectCourse: (c) => selectCourse(c),
+  trainerReady: () => devices.link.trainer === 'live',
+  start: (w, demo) => void startRide(demo, w),
+  redraw: () => render(), whenShown: (fn) => whenShown(fn),
+  confirm: (text, label, act) => confirmDelete(text, label, act), notice: (text) => notice(text),
+});
 const choice = { courseId: '', laps: 1, start: 0, ghostId: '' };
 const root = document.getElementById('app')!;
 
@@ -48,17 +60,19 @@ async function save(patch: Partial<Settings>): Promise<void> {
 
 function render(): void {
   if (riding || loading || summaryOpen) return;
-  const body = { ride: rideTab, devices: devicesTab, history: historyTab, settings: settingsTab }[tab]();
+  const body = { ride: rideTab, workouts: () => workouts.view(), devices: devicesTab, history: historyTab, settings: settingsTab }[tab]();
   root.replaceChildren(
     h('header', {},
       h('h1', {}, 'Cycling Trainer'),
       h('nav', {}, ...TABS.map(([id, name]) => h('button', {
         class: id === tab ? 'tab on' : 'tab', 'aria-current': id === tab ? 'page' : undefined, onClick: () => go(id),
       }, name))),
-      h('div', { class: 'links' }, linkChip('trainer', 'Trainer'), linkChip('heartRate', 'Heart rate'))),
+      links()),
     h('main', { class: tab }, body));
   root.dispatchEvent(new Event('shown'));
 }
+
+const links = () => h('div', { class: 'links' }, linkChip('trainer', 'Trainer'), linkChip('heartRate', 'Heart rate'));
 
 function go(next: Tab): void {
   const leaving = tab;
@@ -213,15 +227,6 @@ function rideTab(): HTMLElement {
       c.file.attribution ? h('p', { class: 'small' }, c.file.attribution) : null));
 }
 
-function numberField(label: string, value: number, min: number, max: number, onChange: (v: number) => void, step = 1): HTMLElement {
-  const input = h('input', { type: 'number', min, max, step, value: String(value), onChange: () => {
-    const v = Math.min(max, Math.max(min, Number(input.value) || min));
-    input.value = String(v);
-    onChange(v);
-  } });
-  return h('label', {}, label, input);
-}
-
 async function importGpx(): Promise<void> {
   const r = await window.api.importGpx();
   if (r.error) notice(r.error);
@@ -232,7 +237,7 @@ async function importGpx(): Promise<void> {
   render();
 }
 
-async function startRide(demo: boolean): Promise<void> {
+async function startRide(demo: boolean, workout?: Workout): Promise<void> {
   if (loading) return;
   const c = course();
   loading = true;
@@ -241,7 +246,7 @@ async function startRide(demo: boolean): Promise<void> {
     const assets = await loadWorld(c);
     // Building the first stretch of the course blocks drawing, so let the message appear first.
     await new Promise((done) => { setTimeout(done, 50); });
-    await openRide(c, assets, demo);
+    await openRide(c, assets, demo, workout);
   } catch (e) {
     riding = null;
     document.querySelector('section.ride')?.remove();
@@ -251,23 +256,26 @@ async function startRide(demo: boolean): Promise<void> {
   render();
 }
 
-async function openRide(c: Course, assets: WorldAssets, demo: boolean): Promise<void> {
+async function openRide(c: Course, assets: WorldAssets, demo: boolean, workout?: Workout): Promise<void> {
   let ghost: Ghost | null = null;
-  if (choice.ghostId) {
+  // A workout is set by time, so it always gets the whole course.
+  const start = workout ? 0 : choice.start;
+  if (choice.ghostId && !workout) {
     const past = await window.api.ride(choice.ghostId);
     if (past && Ghost.covers(past, choice.start)) ghost = new Ghost(past, choice.start);
   }
   const session = new RideSession({
-    course: c, laps: choice.laps, botCount: settings.bots, ftp: settings.ftp, ghost,
+    course: c, laps: workout ? c.maxLaps : choice.laps, workout: workout ? new WorkoutRun(workout, settings.ftp) : null, botCount: settings.bots, ftp: settings.ftp, ghost,
     body: { riderKg: settings.riderKg, bikeKg: settings.bikeKg },
     header: {
       id: `ride-${Date.now()}`, courseId: c.file.id, courseName: c.file.name,
-      startedAt: new Date().toISOString(), startDistance: choice.start, demo,
+      startedAt: new Date().toISOString(), startDistance: start, demo,
     },
   });
   riding = new RideScreen({
-    session, course: c, assets, settings, devices, demo, 
+    session, course: c, assets, settings, devices, demo,
     times: new Map([...leaderboards(rides, c.file.id)].map(([id, board]) => [id, board.map((e) => e.seconds)])),
+    onFtp: (ftp) => save({ ftp }),
     onDone: (ride) => void finishRide(ride),
   });
   (window as unknown as { __ride: unknown }).__ride = riding;
@@ -336,6 +344,7 @@ function summary(ride: Ride, saved: boolean, note: string, close: () => void): H
       stat(kj.toLocaleString(), 'kJ'), stat(`≈ ${Math.round(caloriesFor(totals.kilojoules)).toLocaleString()}`, 'calories'),
       stat(String(ride.avgPower), 'avg watts'), stat(ride.avgHr ? String(ride.avgHr) : '--', 'avg bpm'),
       stat(totals.avgCadence ? String(totals.avgCadence) : '--', 'avg rpm')),
+    ride.workout ? workoutResult(ride.workout, ride.demo) : null,
     figures,
     ride.efforts.length ? h('table', {},
       h('thead', {}, h('tr', {}, ...['Segment', 'Lap', 'Time', 'Against your best', 'Leaderboard'].map((t) => h('th', {}, t)))),
@@ -358,6 +367,28 @@ function summary(ride: Ride, saved: boolean, note: string, close: () => void): H
       saved ? h('button', { onClick: () => showFit(ride.id) }, 'Show FIT file') : null));
   new ResizeObserver(() => { for (const [canvas, draw] of charts) draw(canvas); }).observe(el);
   return el;
+}
+
+function workoutResult(w: NonNullable<Ride['workout']>, demo: boolean): HTMLElement {
+  const { ftpBefore: before, ftpAfter: after } = w;
+  const text = h('p', {});
+  const box = h('div', { class: 'workout-result' }, h('strong', {}, `${w.name}${w.completed || after !== undefined ? '' : ', stopped early'}`), text);
+  if (!w.test) text.textContent = `Ridden with your FTP at ${before} W.`;
+  else if (after === undefined) text.textContent = 'The test was not finished, so your FTP stays as it was.';
+  else if (demo) text.textContent = `This try-out came to ${after} W. Your FTP has not been changed.`;
+  else {
+    text.textContent = `FTP result: ${after} W (${before} W before the test).`;
+    // Offered only while the test's result is still the FTP in use.
+    if (settings.ftp === after && after !== before) {
+      text.textContent += ' Your workouts now use it.';
+      const undo = h('button', { onClick: () => void save({ ftp: before }).then(() => {
+        text.textContent = `The test came to ${after} W. Your FTP is back at ${before} W.`;
+        undo.remove();
+      }) }, `Go back to ${before} W`);
+      box.append(undo);
+    }
+  }
+  return box;
 }
 
 function showFit(id: string): void {
@@ -436,7 +467,7 @@ function historyTab(): HTMLElement {
   return h('table', {},
     h('thead', {}, h('tr', {}, ...['Date', 'Course', 'Distance', 'Time', 'Climbed', 'kJ', 'Avg watts', 'Avg bpm', ''].map((t) => h('th', {}, t)))),
     h('tbody', {}, ...rides.map((r) => h('tr', {},
-      h('td', {}, fmt.date(r.startedAt)), h('td', {}, r.demo ? `${r.courseName} (no trainer)` : r.courseName),
+      h('td', {}, fmt.date(r.startedAt)), h('td', {}, `${r.workout ? `${r.workout.name}, ` : ''}${r.courseName}${r.demo ? ' (no trainer)' : ''}`),
       h('td', {}, fmt.distU(r.distance)), h('td', {}, fmt.time(r.seconds)), h('td', {}, fmt.height(r.ascent)),
       h('td', {}, Math.round(r.kilojoules).toLocaleString()), h('td', {}, String(r.avgPower)), h('td', {}, r.avgHr ? String(r.avgHr) : '--'),
       h('td', { class: 'row' },
@@ -459,7 +490,7 @@ function settingsTab(): HTMLElement {
   const feel = h('output', {}, `${Math.round(settings.trainerFeel * 100)}%`);
   return h('div', { class: 'panel settings-form' },
     weight('Your weight', 'riderKg', 30, 200), weight('Bike weight', 'bikeKg', 4, 30),
-    numberField('FTP, the watts you can hold for an hour', settings.ftp, 50, 600, (v) => void save({ ftp: v })),
+    numberField('FTP, the watts you can hold for an hour', settings.ftp, FTP_RANGE.min, FTP_RANGE.max, (v) => void save({ ftp: v })),
     h('label', {}, 'Units', h('select', { onChange: (e: Event) => void save({ units: (e.target as HTMLSelectElement).value as Settings['units'] }).then(render) },
       h('option', { value: 'metric', selected: !lb }, 'Kilometres and kilograms'), h('option', { value: 'imperial', selected: lb }, 'Miles and pounds'))),
     h('label', {}, h('span', {}, 'Hill strength on the trainer ', feel),
@@ -467,12 +498,17 @@ function settingsTab(): HTMLElement {
         onInput: (e: Event) => { feel.textContent = `${(e.target as HTMLInputElement).value}%`; },
         onChange: (e: Event) => void save({ trainerFeel: Number((e.target as HTMLInputElement).value) / 100 }) }),
       h('span', { class: 'small' }, 'At 100% the trainer gets the real gradient. Lower it for easier gearing on steep climbs. Your speed on screen always uses the real hill.')),
+    h('label', {}, 'Your bike in the ride', h('select', { onChange: (e: Event) => void save({ bike: (e.target as HTMLSelectElement).value as BikeId }) },
+      ...BIKES.map((b) => h('option', { value: b.id, selected: settings.bike === b.id }, b.name))),
+      h('span', { class: 'small' }, 'This changes the look only, not your speed.')),
+    h('label', {}, 'Bike colour', h('input', { type: 'color', value: settings.bikeColor,
+      onChange: (e: Event) => void save({ bikeColor: (e.target as HTMLInputElement).value }) })),
     h('label', {}, 'Graphics', h('select', { onChange: (e: Event) => void save({ graphics: (e.target as HTMLSelectElement).value as Settings['graphics'] }) },
       h('option', { value: 'full', selected: settings.graphics === 'full' }, 'Full detail'),
       h('option', { value: 'light', selected: settings.graphics === 'light' }, 'Lighter, for slower PCs')),
       h('span', { class: 'small' }, 'If the picture still stutters, the ride lowers its sharpness by itself.')),
     h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: settings.sound,
-      onChange: (e: Event) => void save({ sound: (e.target as HTMLInputElement).checked }) }), 'Play a sound after each segment'),
+      onChange: (e: Event) => void save({ sound: (e.target as HTMLInputElement).checked }) }), 'Play sounds for segments and workout steps'),
     h('p', { class: 'small' }, `Version ${window.api.version}`));
 }
 
@@ -492,13 +528,18 @@ async function main(): Promise<void> {
   devices.onChange = () => {
     // Redraw only on real changes, so a slider being dragged is not replaced under the pointer.
     const now = JSON.stringify([devices.link, devices.antState, devices.found]);
-    if (now !== last) { last = now; render(); }
+    if (now === last) return;
+    last = now;
+    // The builder holds half-typed values, so only the connection buttons above it are renewed.
+    if (tab === 'workouts' && workouts.editing) root.querySelector('.links')?.replaceWith(links());
+    else render();
   };
   window.api.onBleFound((list) => { bleFound = list; if (blePicking) render(); });
   await loadCourses();
+  await workouts.load();
   rides = await window.api.rides();
   selectCourse(courses[0]);
-  window.addEventListener('resize', () => { if (tab === 'ride') render(); });
+  window.addEventListener('resize', () => { if (tab === 'ride' || tab === 'workouts') render(); });
   render();
   await devices.connectAnt();
 }

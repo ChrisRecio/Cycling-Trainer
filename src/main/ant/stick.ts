@@ -1,7 +1,7 @@
 import { EventEmitter } from 'node:events';
 import { AntParser, encodeAnt, ID, type AntMessage } from '../../shared/antMessage';
 import {
-  decodeHeartRatePage, decodeTrainerPage, trackResistancePage, userConfigPage, windResistancePage,
+  decodeHeartRatePage, decodeTrainerPage, loadPage, sameLoad, userConfigPage, windResistancePage, type TrainerLoad,
 } from '../../shared/fec';
 
 /** A USB stick reduced to raw bytes, so tests can stand in for the hardware. */
@@ -24,8 +24,11 @@ const ANT_PLUS_KEY = [0xb9, 0xa5, 0x21, 0xfb, 0xbd, 0x72, 0xc3, 0x45];
 const ANT_PLUS_RF = 57;
 const NETWORK = 0;
 const EVENT = { txCompleted: 5, txFailed: 6, searchTimeout: 1, rxFailGoToSearch: 8 };
-const RESEND_MS = 2000; // the trainer drops the slope if it stops hearing from us
+const RESEND_MS = 2000; // the trainer drops its load if it stops hearing from us
 const SIGNAL_LOST_MS = 5000;
+
+/** A slope and a target power replace each other, so only the newest of the two may be sent. */
+const slot = (page: Uint8Array) => (page[0] === 0x31 ? 0x33 : page[0]);
 
 const delay = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
@@ -41,7 +44,7 @@ export class AntStick extends EventEmitter {
   private seen = new Set<string>();
   private lastHeard: Partial<Record<DeviceKind, number>> = {};
   private live: Partial<Record<DeviceKind, boolean>> = {};
-  private grade = 0;
+  private load: TrainerLoad = { grade: 0 };
   private outbox: Uint8Array[] = [];
   private sending: Uint8Array | null = null;
   private sentAt = 0;
@@ -108,11 +111,10 @@ export class AntStick extends EventEmitter {
     if (this.live.trainer) this.queue(userConfigPage(body.riderKg, body.bikeKg));
   }
 
-  /** Gradient in percent. */
-  setGrade(percent: number): void {
-    if (Math.abs(percent - this.grade) < 0.05) return;
-    this.grade = percent;
-    this.queue(trackResistancePage(percent));
+  setLoad(load: TrainerLoad): void {
+    if (sameLoad(load, this.load)) return;
+    this.load = load;
+    this.queue(loadPage(load));
   }
 
   async close(): Promise<void> {
@@ -137,13 +139,13 @@ export class AntStick extends EventEmitter {
     }
     if (!this.live.trainer) return;
     if (this.sending && now - this.sentAt > 1500) this.sending = null; // no answer from the stick
-    if (now - this.sentAt > RESEND_MS) this.queue(trackResistancePage(this.grade));
+    if (now - this.sentAt > RESEND_MS) this.queue(loadPage(this.load));
     this.flush();
   }
 
   private queue(page: Uint8Array): void {
-    if (!this.live.trainer) return; // the current slope is sent as soon as the trainer appears
-    this.outbox = this.outbox.filter((p) => p[0] !== page[0]);
+    if (!this.live.trainer) return; // the current load is sent as soon as the trainer appears
+    this.outbox = this.outbox.filter((p) => slot(p) !== slot(page));
     this.outbox.push(page);
     this.flush();
   }
@@ -179,7 +181,7 @@ export class AntStick extends EventEmitter {
         const page = this.sending;
         this.sending = null;
         // Retry a failed page unless a newer one of the same kind is waiting.
-        if (code === EVENT.txFailed && !this.outbox.some((p) => p[0] === page[0])) this.outbox.unshift(page);
+        if (code === EVENT.txFailed && !this.outbox.some((p) => slot(p) === slot(page))) this.outbox.unshift(page);
         this.flush();
       }
       return;
@@ -203,7 +205,7 @@ export class AntStick extends EventEmitter {
       if (kind === 'trainer') {
         this.queue(userConfigPage(this.body.riderKg, this.body.bikeKg));
         this.queue(windResistancePage());
-        this.queue(trackResistancePage(this.grade));
+        this.queue(loadPage(this.load));
       }
     }
     if (kind === 'trainer') {

@@ -1,5 +1,6 @@
 import type { Course } from '../../shared/course';
 import type { Segment } from '../../shared/segments';
+import { lengthOf, type Block } from '../../shared/workout';
 
 const FLAT = '#5f9e7c';
 export function gradeColor(g: number): string {
@@ -131,4 +132,49 @@ export function dot(g: CanvasRenderingContext2D, p: { x: number; y: number }, r:
   g.lineWidth = 1.5;
   g.strokeStyle = ring;
   g.stroke();
+}
+
+/** Colour of an effort by its share of FTP, from easy to all-out. */
+export function effortColor(share: number): string {
+  if (share < 0.6) return '#6f8f86';
+  if (share < 0.76) return '#4f8fa8';
+  if (share < 0.9) return FLAT;
+  if (share < 1.06) return '#d9b13b';
+  if (share < 1.2) return '#e2803a';
+  return '#cf4631';
+}
+
+/** A workout as blocks of power over time, with a dashed line at FTP. `at` marks the rider's place in it. */
+export function drawWorkout(canvas: HTMLCanvasElement, blocks: Block[], ftp: number, at?: number): void {
+  const { g, w, h } = prepare(canvas);
+  const total = Math.max(1, lengthOf(blocks));
+  const top = Math.max(ftp * 1.25, ...blocks.map((b) => Math.max(b.from ?? 0, b.to ?? 0) * 1.05));
+  const x = (t: number) => (t / total) * w;
+  const y = (watts: number) => h - (watts / top) * (h - 4);
+  for (const b of blocks) {
+    const [a, z] = [x(b.start), Math.max(x(b.start) + 1, x(b.end) - 1)];
+    // Free efforts have no set power, so they are drawn as a pale block at FTP height.
+    const [from, to] = [b.from ?? ftp, b.to ?? ftp];
+    g.globalAlpha = b.from === null ? 0.3 : 1;
+    g.fillStyle = b.from === null ? '#edf3ea' : effortColor((from + to) / 2 / ftp);
+    g.beginPath();
+    g.moveTo(a, h);
+    g.lineTo(a, y(from));
+    g.lineTo(z, y(to));
+    g.lineTo(z, h);
+    g.fill();
+  }
+  g.globalAlpha = 1;
+  g.strokeStyle = 'rgba(237,243,234,.6)';
+  g.lineWidth = 1;
+  g.setLineDash([4, 4]);
+  g.beginPath();
+  g.moveTo(0, y(ftp));
+  g.lineTo(w, y(ftp));
+  g.stroke();
+  g.setLineDash([]);
+  if (at !== undefined) {
+    g.fillStyle = '#ffc22e';
+    g.fillRect(Math.min(w - 2, x(at) - 1), 0, 3, h);
+  }
 }
