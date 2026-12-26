@@ -11,6 +11,8 @@ import { fmt, h } from './dom';
 const LOG_EVERY = 10; // seconds of riding between crash-safe saves
 const AHEAD = 4000;
 const MAX_STEP = 0.1;
+/** Shortest time between drawn frames, ms. A 60 Hz screen draws every frame; a 144 Hz one every second frame, so the graphics card can rest. */
+const FRAME_GAP = 13;
 
 export interface RideScreenOptions {
   session: RideSession;
@@ -31,6 +33,10 @@ export class RideScreen {
   private readonly world: World;
   private last = performance.now();
   private raf = 0;
+  private drawnAt = 0;
+  /** When recent frames were drawn, for the frame rate display. */
+  private frames: number[] = [];
+  private readonly rate = h('span', { hidden: true });
   private readonly background: ReturnType<typeof setInterval>;
   private hudAt = 0;
   private gradeAt = 0;
@@ -80,7 +86,7 @@ export class RideScreen {
       h('div', { class: 'hud-right' }, this.map, this.nearby),
       h('div', { class: 'hud-bottom' }, this.aheadProfile, this.lapProfile),
       this.toasts, this.banner,
-      h('div', { class: 'hints' }, o.demo ? `↑ ↓ ${session.workout ? 'free power' : 'power'}   C camera   Esc pause` : 'C camera   Esc pause'),
+      h('div', { class: 'hints' }, o.demo ? `↑ ↓ ${session.workout ? 'free power' : 'power'}   C camera   F frame rate   Esc pause` : 'C camera   F frame rate   Esc pause', this.rate),
       this.pauseMenu);
     document.body.append(this.el);
     this.world = new World(course, session, host, o.assets, o.settings.graphics);
@@ -95,13 +101,24 @@ export class RideScreen {
     this.raf = requestAnimationFrame(this.frame);
   }
 
-  private frame = (): void => {
+  private frame = (now = performance.now()): void => {
     this.raf = requestAnimationFrame(this.frame);
+    if (now - this.drawnAt < FRAME_GAP) return;
+    this.drawnAt = now;
+    this.frames.push(now);
     const dt = this.advance();
     if (this.ended) return;
     this.world.render(this.o.session, dt);
-    if (performance.now() - this.hudAt > 200) { this.hudAt = performance.now(); this.drawHud(); }
+    if (performance.now() - this.hudAt > 200) { this.hudAt = performance.now(); this.drawHud(); this.showRate(now); }
   };
+
+  /** Frames drawn in the last second, the longest wait between two of them, and the sharpness. */
+  private showRate(now: number): void {
+    this.frames = this.frames.filter((t) => t > now - 1000);
+    if (this.rate.hidden) return;
+    const longest = this.frames.reduce((most, t, i) => (i ? Math.max(most, t - this.frames[i - 1]) : 0), 0);
+    this.rate.textContent = `   ${this.frames.length} fps, slowest frame ${Math.round(longest)} ms, sharpness ${Math.round(this.world.sharpness * 100)}%`;
+  }
 
   private input(): RiderInput {
     if (!this.o.demo) return this.o.devices.read();
@@ -209,6 +226,7 @@ export class RideScreen {
     if (e.key === 'Escape') this.togglePause();
     else if (e.key.toLowerCase() === 'c') this.world.nextView();
     else if (e.key.toLowerCase() === 'e' && this.o.session.workout?.inRamp && !this.o.session.paused) this.finishRamp();
+    else if (e.key.toLowerCase() === 'f') this.rate.hidden = !this.rate.hidden;
     else if (this.o.demo && e.key === 'ArrowUp') this.demoPower = Math.min(800, this.demoPower + 10);
     else if (this.o.demo && e.key === 'ArrowDown') this.demoPower = Math.max(0, this.demoPower - 10);
     else return;
