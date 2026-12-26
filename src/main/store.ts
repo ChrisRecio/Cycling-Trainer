@@ -7,6 +7,7 @@ import { Course, type CourseFile } from '../shared/course';
 import { encodeFit } from '../shared/fit';
 import { emptySamples, rideTotals, SAMPLE_KEYS, summarize, type Ride, type RideHeader, type RideSamples } from '../shared/rides';
 import type { SegmentEffort } from '../shared/segments';
+import { rideStats } from '../shared/training';
 import { cleanWorkout, FTP_RANGE, type Workout } from '../shared/workout';
 
 const MIN_RIDE_SECONDS = 30;
@@ -81,9 +82,25 @@ export class Store {
 
   rides(): RideWithEfforts[] {
     return fs.readdirSync(this.rideDir).filter((f) => f.endsWith('.json'))
-      .map((f) => readJson<Ride>(path.join(this.rideDir, f))).filter((r): r is Ride => !!r)
-      .map(({ samples, ...summary }) => ({ ...summary, kilojoules: rideTotals(samples).kilojoules }))
+      .map((f) => this.rideRow(path.join(this.rideDir, f))).filter((r) => r !== null)
       .sort((a, b) => b.startedAt.localeCompare(a.startedAt));
+  }
+
+  /** A ride file never changes unless its size or time does, and reading every second of every ride is slow. */
+  private readonly rows = new Map<string, { stamp: string; row: RideWithEfforts | null }>();
+  private rideRow(p: string): RideWithEfforts | null {
+    const { mtimeMs, size } = fs.statSync(p);
+    const stamp = `${mtimeMs}/${size}`;
+    const known = this.rows.get(p);
+    if (known?.stamp === stamp) return known.row;
+    const ride = readJson<Ride>(p);
+    let row: RideWithEfforts | null = null;
+    if (ride) {
+      const { samples, ...summary } = ride;
+      row = { ...summary, kilojoules: rideTotals(samples).kilojoules, stats: rideStats(samples) };
+    }
+    this.rows.set(p, { stamp, row });
+    return row;
   }
 
   ride(id: string): Ride | null {
