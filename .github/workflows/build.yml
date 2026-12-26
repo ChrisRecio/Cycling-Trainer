@@ -77,12 +77,11 @@ jobs:
         run: node tests/app/recovery.mjs $env:APP
       - name: Build a newer version for the installed one to find
         if: matrix.check == 'update'
-        shell: pwsh
+        shell: bash # PowerShell splits the -c options at their dots
         env: { BUILD_VERSION: 99.0.0 }
         run: |
           npm run build
-          if ($LASTEXITCODE -ne 0) { exit 1 }
-          npx electron-builder --win --x64 --publish never '-c.extraMetadata.version=99.0.0' '-c.directories.output=release-next'
+          npx electron-builder --win --x64 --publish never -c.extraMetadata.version=99.0.0 -c.directories.output=release-next
       - if: matrix.check == 'update'
         shell: pwsh
         run: node tests/app/update.mjs $env:APP release-next 99.0.0
