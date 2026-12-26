@@ -2,10 +2,10 @@
 
 A single-player Windows game for riding real courses on a smart trainer. The road follows each course's real path and elevation, the trainer gets harder and easier with the hills, and everything stays on your PC.
 
-- **Courses:** Ironman Lake Placid and Ironman Mont-Tremblant (two laps each), plus any GPX route you import.
+- **Courses:** Ironman Lake Placid and Ironman Mont-Tremblant (two laps each), nine shorter routes, plus any GPX route you import.
 - **Hardware:** ANT+ through a USB stick, or Bluetooth. Built for the Garmin Tacx Flux 2 and a standard heart rate monitor.
 - **On the road:** climb and sprint segments with a leaderboard of your own efforts, your own past rides as ghosts, simulated riders for company, and pace partners who hold the W/kg you choose.
-- **The view:** the real hills, mountains and lakes around both bundled courses, with forests, grass, riders and light drawn in detail. Settings has a lighter option for slower PCs.
+- **The view:** the real hills, mountains and lakes around every bundled course, with forests, grass, riders and light drawn in detail. Settings has a lighter option for slower PCs.
 - **Workouts:** a library with warm-ups, intervals and cool-downs, a builder for your own, and two FTP tests. The trainer holds the target power.
 - **Your data:** every ride is saved as a FIT file in `Documents\Cycling Trainer`, ready to import into Garmin Connect.
 
@@ -26,6 +26,22 @@ The ride screen shows average speed and kilojoules as you go. Afterwards you get
 
 During a ride, `A` moves you on and off the aero bars if your bike has them, `C` changes the camera, `F` shows the frame rate and `Esc` pauses. **Try without a trainer** lets you look around, with the arrow keys setting your power.
 
+## Routes
+
+| Route | Where | Length | Climbing |
+| --- | --- | --- | --- |
+| Presque Isle Loop | Erie, Pennsylvania | 20.9 km | 14 m |
+| Mirror Lake Loop | Lake Placid, New York | 4.4 km | 23 m |
+| River Road Loop | Lake Placid, New York | 14.9 km | 111 m |
+| Mercer Island Loop | Mercer Island, Washington | 21.3 km | 175 m |
+| Wilmington and Jay Loop | Wilmington, New York | 22.3 km | 235 m |
+| Tremblant Village Loop | Mont-Tremblant, Quebec | 26.1 km | 230 m |
+| Chemin Duplessis, out and back | Mont-Tremblant, Quebec | 27.7 km | 345 m |
+| Old La Honda Road | Woodside, California | 5.3 km | 401 m |
+| Whiteface Mountain Climb | Wilmington, New York | 12.9 km | 1,083 m |
+
+The list shows how long each lap takes at 70% of your FTP. Loops can be ridden for several laps; the last two are climbs that end at the top.
+
 ## Workouts and FTP
 
 Open **Workouts**, choose one and a route to ride it on, then **Start workout**. Targets are fixed watts or a percentage of your FTP, and the watts follow when your FTP changes. Set your FTP on the same page. The workout's clock waits when you stop pedalling. The ride screen shows your average power for the current step: green within 5% of the target, orange below it and blue above.
@@ -39,7 +55,7 @@ Two tests set your FTP for you:
 
 Stopping a test early, or trying one without a trainer, leaves your FTP alone. The ride summary can undo the change.
 
-The Flux 2 is listed as simulating climbs up to 16%. Neither bundled course is steeper than that.
+The Flux 2 is listed as simulating climbs up to 16%. No bundled course is steeper than that.
 
 If the ANT+ stick is not found, check in Device Manager that it has a driver. The app works with both the libusb-win32 driver from Garmin and WinUSB.
 
@@ -84,7 +100,7 @@ Work starts as a GitHub issue and is merged through a pull request once the chec
 
 ### How the courses were made
 
-`tools/courses` rebuilds them: `pip install -r requirements.txt`, then `python fetch_roads.py`, `python build_courses.py`, `python fetch_lakes.py` and `python fetch_terrain.py`. Building the courses drops their lakes, so always fetch the lakes again afterwards. It follows the published turn lists along OpenStreetMap roads (through Overture Maps) and reads the height every 15 metres from lidar-based government elevation models. They are not Ironman's own GPX files, and a race may change its course from year to year. The land heights and lakes around the courses are real. Trees, houses, fields and power lines are invented, and so are the hills around an imported GPX route.
+The routes are listed in `tools/courses/routes.py`, and each script takes route ids to work on just those. `tools/courses` rebuilds them: `pip install -r requirements.txt`, then `python fetch_roads.py`, `python build_courses.py`, `python fetch_lakes.py` and `python fetch_terrain.py`. Building the courses drops their lakes, so always fetch the lakes again afterwards. The Ironman courses follow the published turn lists along OpenStreetMap roads (through Overture Maps), the shorter routes the roads they are named after. Heights are read every 15 metres from lidar-based government elevation models. The Ironman courses are not Ironman's own GPX files, and a race may change its course from year to year. The land heights and lakes around the courses are real. Trees, houses, fields and power lines are invented, and so are the hills around an imported GPX route.
 
 ### How the graphics were made
 

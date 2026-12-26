@@ -1,6 +1,6 @@
-"""Build the bundled race courses: real road geometry plus lidar elevation.
+"""Build the bundled courses in routes.py: real road geometry plus lidar elevation.
 
-Usage: python fetch_roads.py && python build_courses.py
+Usage: python fetch_roads.py && python build_courses.py [route ids]
 Each leg routes along the named roads only, so a shortcut can't sneak in.
 """
 import json
@@ -11,54 +11,11 @@ import numpy as np
 
 from elevation import sample
 from road_graph import RoadGraph, haversine, path_length
+from routes import chosen
 
 HERE = pathlib.Path(__file__).parent
 OUT = HERE.parents[1] / "courses"
 STEP_M = 15.0
-
-COURSES = [
-    {
-        "id": "ironman-lake-placid", "area": "lake-placid", "elevation": "usgs",
-        "name": "Ironman Lake Placid", "location": "Lake Placid, New York, USA", "laps": 2,
-        "theme": "adirondack",
-        # (lon, lat), roads allowed on the way there, optional marker
-        "start": (-73.98382, 44.28159),
-        "legs": [
-            ((-73.90829, 44.22621), r"Colden|Mill Pond|South Main|Sentinel|Cascade Road", None),
-            ((-73.91914, 44.22271), r"Bobsled Run", "Bobsled Run turnaround"),
-            ((-73.90829, 44.22621), r"Bobsled Run", None),
-            ((-73.7921, 44.2561), r"\[73|73\]|,73", None),
-            ((-73.7277, 44.3753), r"9N", None),
-            ((-73.7806, 44.3924), r"\[86\]", None),
-            ((-73.7826, 44.4032), r"Bilhuber", None),
-            ((-73.7423, 44.4586), r"Ha[sz]elton", "Haselton Road turnaround"),
-            ((-73.8154, 44.3885), r"Ha[sz]elton|Black Brook", None),
-            ((-73.9817, 44.2810), r"\[86\]|,86", "Main Street turnaround"),
-            ((-73.9706, 44.2890), r"86|Cobble Hill|Northwood", None),
-            ((-73.9745, 44.2936), r"Northwood", None),
-            ((-73.9851, 44.2916), r"Mirror Lake Drive", None),
-            ((-73.98419, 44.28351), r"Main Street", None),
-            ((-73.98382, 44.28159), r"Cummings|School Street", None),
-        ],
-    },
-    {
-        "id": "ironman-mont-tremblant", "area": "mont-tremblant", "elevation": "hrdem",
-        "name": "Ironman Mont-Tremblant", "location": "Mont-Tremblant, Quebec, Canada", "laps": 2,
-        "theme": "laurentian",
-        "start": (-74.58989, 46.20787),
-        "legs": [
-            ((-74.6137, 46.1332), r"Deslauriers|Duplessis|Ryan|327|^$", None),
-            ((-74.7496, 46.2789), r"117|^$|Ryan", "Labelle turnaround"),
-            ((-74.6137, 46.1332), r"117|^$|Ryan", None),
-            ((-74.5985, 46.1187), r"117|^$|Jovite", "Saint-Jovite turnaround"),
-            ((-74.6137, 46.1332), r"117|^$|Jovite|Ryan", None),
-            ((-74.5941, 46.2069), r"Ryan|327|^$", None),
-            ((-74.5154, 46.2088), r"Duplessis|^$", "Lac-Superieur turnaround"),
-            ((-74.58989, 46.20787), r"Duplessis|Deslauriers", None),
-        ],
-    },
-]
-
 
 def resample(points, step):
     cum = np.concatenate([[0], np.cumsum([haversine(a, b) for a, b in zip(points, points[1:])])])
@@ -77,11 +34,13 @@ def close_gaps(z, half):
     return view(np.pad(dilated, half, mode="edge"), 2 * half + 1).min(1)
 
 
-def gaussian(z, sigma):
-    """Smooth a closed lap, reading across the lap line so both ends agree."""
+def gaussian(z, sigma, loop):
+    """Smooth the heights. A closed lap is read across the lap line, so both ends agree."""
     r = int(4 * sigma)
     k = np.exp(-0.5 * (np.arange(-r, r + 1) / sigma) ** 2)
-    return np.convolve(np.pad(z[:-1], (r, r + 1), mode="wrap"), k / k.sum(), mode="valid")
+    # Mirroring through the end point keeps the slope of a climb right up to its ends.
+    padded = np.pad(z[:-1], (r, r + 1), mode="wrap") if loop else np.pad(z, r, mode="reflect", reflect_type="odd")
+    return np.convolve(padded, k / k.sum(), mode="valid")
 
 
 def road_sections(points, labels, min_m=250):
@@ -123,13 +82,13 @@ def build(spec):
     if missing.mean() > 0.02:
         raise SystemExit(f"{missing.mean():.1%} of the elevation samples are missing")
     raw = np.interp(at, at[~missing], raw[~missing])
-    z = gaussian(close_gaps(raw, half=4), sigma=2.5)
+    z = gaussian(close_gaps(raw, half=4), sigma=2.5, loop=points[0] == points[-1])
     grade = np.diff(z) / np.diff(at) * 100
     print(f"  lap {at[-1] / 1000:.2f} km, gain {np.clip(np.diff(z), 0, None).sum():.0f} m, "
           f"grade {grade.min():.1f}% to {grade.max():.1f}%, "
           f"height {z.min():.0f}-{z.max():.0f} m, missing {missing.sum()}")
     OUT.mkdir(exist_ok=True)
-    course = {k: spec[k] for k in ("id", "name", "location", "laps", "theme")}
+    course = {k: spec[k] for k in ("id", "name", "location", "kind", "laps", "theme", "wild") if k in spec}
     course["attribution"] = "Roads © OpenStreetMap contributors, Overture Maps Foundation (ODbL). Elevation: " + (
         "USGS 3DEP." if spec["elevation"] == "usgs"
         else "HRDEM, Natural Resources Canada (Open Government Licence - Canada).")
@@ -142,5 +101,5 @@ def build(spec):
 
 
 if __name__ == "__main__":
-    for course_spec in COURSES:
+    for course_spec in chosen():
         build(course_spec)

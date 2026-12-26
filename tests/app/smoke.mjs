@@ -49,7 +49,7 @@ try {
   await page.getByLabel('Your bike in the ride').selectOption('beam');
   await shot(page, 'settings');
   await page.getByRole('navigation').getByRole('button', { name: 'Ride', exact: true }).click();
-  await page.getByRole('button', { name: /Mont-Tremblant/ }).click();
+  await page.getByRole('button', { name: /^Ironman Mont-Tremblant/ }).click();
   await page.getByRole('heading', { name: 'Ironman Mont-Tremblant' }).waitFor();
   await page.getByLabel('Pace partners').selectOption('2.5');
   await page.getByLabel('Weather').selectOption('rain');
@@ -126,7 +126,7 @@ try {
     efforts: [{ segmentId, lap: 0, seconds, at: 10 }],
   })));
   await page.reload();
-  await page.getByRole('button', { name: /Mont-Tremblant/ }).click();
+  await page.getByRole('button', { name: /^Ironman Mont-Tremblant/ }).click();
   await page.getByText('best of 3').click();
   const board = page.locator('dialog.board');
   assert.deepEqual(await board.locator('tbody b').allTextContents(), ['1:35', '1:39', '1:41']);
