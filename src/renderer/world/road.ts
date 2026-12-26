@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import type { Course } from '../../shared/course';
 import type { Ground } from './ground';
 import { hash, smoothstep } from './noise';
+import { light } from './sky';
 
 export const HALF = 3.9;
 export const ROAD_CHUNK = 20; // samples per piece of road
@@ -22,7 +23,7 @@ function surfaceMaterial(t: RoadTextures): THREE.MeshStandardMaterial {
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvLane = lane;');
     s.fragmentShader = s.fragmentShader
       .replace('#include <common>', `#include <common>
-        uniform sampler2D tWear, tNoise; varying vec3 vLane; float roadGloss;
+        uniform sampler2D tWear, tNoise; varying vec3 vLane; float roadGloss; float wetness;
         float stripe(float x, float at, float halfWidth) { float w = fwidth(x) + 0.004; return 1.0 - smoothstep(halfWidth - w, halfWidth + w, abs(x - at)); }`)
       // vLane: metres right of centre, metres along, and how much overtaking is forbidden.
       .replace('#include <map_fragment>', `#include <map_fragment>
@@ -44,7 +45,13 @@ function surfaceMaterial(t: RoadTextures): THREE.MeshStandardMaterial {
         // Dust and grit gather outside the edge line.
         float dust = smoothstep(3.45, 3.95, abs(x) + (chip.g - 0.5) * 0.35);
         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.2, 0.18, 0.145), dust * 0.55);
-        roadGloss = mix(0.88, 0.62, max(wear.r * 0.5, painted));`)
+        roadGloss = mix(0.88, 0.62, max(wear.r * 0.5, painted));
+        ${light.wet ? `// Wet tarmac is darker and shines, with standing water in the worn wheel tracks.
+        float pool = smoothstep(0.55, 0.74, slow.g * 0.6 + chip.r * 0.12 + slow.b * 0.35);
+        diffuseColor.rgb *= mix(0.62, 0.42, pool);
+        roadGloss = mix(0.34 + 0.12 * chip.g, 0.05, pool); wetness = pool;` : ''}`)
+      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+        ${light.wet ? 'normal = normalize(mix(normal, nonPerturbedNormal, 0.45 + 0.5 * wetness));' : ''}`)
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = roadGloss;');
   };
   m.customProgramCacheKey = () => 'road';

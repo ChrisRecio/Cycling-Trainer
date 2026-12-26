@@ -4,7 +4,9 @@ import type { CourseFile } from './course';
 import type { TrainerData, TrainerLoad } from './fec';
 import type { EffortStats, Ride, RideHeader, RideSamples, RideSummary } from './rides';
 import type { SegmentEffort } from './segments';
+import type { Volumes } from './sounds';
 import type { RideStats } from './training';
+import type { WeatherChoice } from './weather';
 import type { Workout } from './workout';
 
 export interface SavedDevice { kind: 'trainer' | 'heartRate'; via: 'ant' | 'ble'; id: string; name: string }
@@ -25,8 +27,12 @@ export interface Settings {
   bots: number;
   /** Pace partners' W/kg; 0 for none. */
   paceWkg: number;
+  /** Chimes for segments and workout steps. */
   sound: boolean;
+  /** Loudness of each kind of ride sound, 0 to 1. */
+  volumes: Volumes;
   graphics: 'full' | 'light';
+  weather: WeatherChoice;
   /** The look of your own bike in the ride. */
   bike: BikeId;
   bikeColor: string;
@@ -36,7 +42,7 @@ export interface Settings {
 }
 
 export const DEFAULT_SETTINGS: Settings = {
-  riderKg: 75, bikeKg: 9, cda: CDA, crr: CRR, drafting: false, ftp: 200, units: 'metric', trainerFeel: 1, bots: 14, paceWkg: 0, sound: true, graphics: 'full', bike: 'triathlon', bikeColor: '#1d5f7a', devices: [], profileSet: false,
+  riderKg: 75, bikeKg: 9, cda: CDA, crr: CRR, drafting: false, ftp: 200, units: 'metric', trainerFeel: 1, bots: 14, paceWkg: 0, sound: true, volumes: { road: 0.6, bike: 0.6, riders: 0.6, nature: 0.6 }, graphics: 'full', weather: 'day', bike: 'triathlon', bikeColor: '#1d5f7a', devices: [], profileSet: false,
 };
 
 export type AntEvent =

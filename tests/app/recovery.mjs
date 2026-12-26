@@ -87,13 +87,14 @@ try {
   }, answer);
   await close(1);
   assert.ok((await rideFor(page, 10)) > 0, 'keeps riding');
+  const ridden = await page.evaluate(() => window.__ride.o.session.time);
   const closed = new Promise((r) => { app.process().once('exit', r); });
   await close(0);
   await closed;
   app = null;
   assert.equal(saved().length, 2);
   // A machine that draws too slowly to answer in time falls back to the log, up to 5 seconds behind.
-  assert.ok(saved().some((r) => Math.abs(r.seconds - 72) < 7), `saved ${saved().map((r) => r.seconds)} s`);
+  assert.ok(saved().some((r) => Math.abs(r.seconds - ridden) < 7), `saved ${saved().map((r) => r.seconds)} s of ${ridden}`);
   assert.deepEqual(fs.readdirSync(path.join(dir, 'data')).filter((f) => f.endsWith('.jsonl')), []);
   console.log('Recovery check passed.');
 } catch (e) {
