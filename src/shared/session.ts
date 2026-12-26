@@ -2,9 +2,10 @@ import type { Course } from './course';
 import { BotField } from './bots';
 import { stepSpeed, type RiderBody } from './physics';
 import { emptySamples, summarize, type Ghost, type Ride, type RideHeader } from './rides';
+import type { WorkoutRun, RunEvent } from './workout';
 import { findSegments, SegmentTimer, type SegmentEffort } from './segments';
 
-export interface RiderInput { power: number; cadence: number; hr: number }
+export interface RiderInput { power: number; cadence: number; hr: number; /** The trainer cannot be heard. */ lost?: boolean }
 
 export interface SessionOptions {
   course: Course;
@@ -14,6 +15,7 @@ export interface SessionOptions {
   botCount: number;
   ftp: number;
   ghost: Ghost | null;
+  workout?: WorkoutRun | null;
   seed?: number;
 }
 
@@ -25,6 +27,9 @@ export class RideSession {
   readonly timer: SegmentTimer;
   readonly bots: BotField;
   readonly ghost: Ghost | null;
+  readonly workout: WorkoutRun | null;
+  /** What happened in the workout since the screen last looked. */
+  workoutEvents: RunEvent[] = [];
   readonly finish: number;
   readonly samples = emptySamples();
 
@@ -59,6 +64,7 @@ export class RideSession {
     this.effortWkg = (opts.ftp * 0.65) / opts.body.riderKg;
     this.bots = new BotField(opts.course, opts.botCount, this.distance, this.effortWkg, opts.seed);
     this.ghost = opts.ghost;
+    this.workout = opts.workout ?? null;
     this.grade = opts.course.gradeAt(this.distance);
   }
 
@@ -74,6 +80,7 @@ export class RideSession {
     if (this.finished) return null;
     this.wall += dt;
     if (this.waiting && input.power > 0) this.waiting = false;
+    if (this.workout) this.workoutEvents.push(...this.workout.tick(dt, input, this.running));
     if (!this.running) return null;
 
     const { course } = this;
@@ -114,7 +121,7 @@ export class RideSession {
   }
 
   toRide(): Ride {
-    return summarize(this.opts.header, this.samples, this.timer.efforts, (d) => this.course.elevation(d), this.finished);
+    return summarize({ ...this.opts.header, ...(this.workout && { workout: this.workout.record() }) }, this.samples, this.timer.efforts, (d) => this.course.elevation(d), this.finished);
   }
 }
 

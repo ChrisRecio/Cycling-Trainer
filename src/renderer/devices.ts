@@ -1,6 +1,6 @@
-import { UUID, FTMS_REQUEST_CONTROL, FTMS_START, decodeHeartRate, decodeIndoorBike, ftmsSimulation, tacxFrame } from '../shared/ble';
+import { UUID, FTMS_REQUEST_CONTROL, FTMS_START, decodeHeartRate, decodeIndoorBike, ftmsLoad, tacxFrame } from '../shared/ble';
 import { AntParser, ID } from '../shared/antMessage';
-import { decodeTrainerPage, trackResistancePage, userConfigPage, type TrainerData } from '../shared/fec';
+import { decodeTrainerPage, loadPage, sameLoad, userConfigPage, type TrainerData, type TrainerLoad } from '../shared/fec';
 import type { AntEvent, SavedDevice, Settings } from '../shared/api';
 import type { RiderInput } from '../shared/session';
 
@@ -9,7 +9,7 @@ export type Link = 'none' | 'searching' | 'live' | 'lost';
 
 const STALE_MS = 4000;
 
-/** Live sensor values from ANT+ and Bluetooth, and the slope sent back to the trainer. */
+/** Live sensor values from ANT+ and Bluetooth, and the slope or power sent back to the trainer. */
 export class Devices {
   readonly link: Record<Kind, Link> = { trainer: 'none', heartRate: 'none' };
   antState: Extract<AntEvent, { type: 'status' }> = { type: 'status', state: 'off' };
@@ -18,7 +18,7 @@ export class Devices {
   private values = { power: 0, cadence: 0, hr: 0 };
   private heard = { power: 0, cadence: 0, hr: 0 };
   private ble: Partial<Record<Kind, BleLink>> = {};
-  private lastGrade = 0;
+  private load: TrainerLoad = { grade: 0 };
 
   constructor(private settings: Settings) {
     window.api.onAnt((e) => this.onAnt(e));
@@ -31,13 +31,13 @@ export class Devices {
   /** Latest values; anything not refreshed recently reads as zero. */
   read(now = performance.now()): RiderInput {
     const fresh = (k: keyof typeof this.heard) => (now - this.heard[k] < STALE_MS ? this.values[k] : 0);
-    return { power: fresh('power'), cadence: fresh('cadence'), hr: fresh('hr') };
+    return { power: fresh('power'), cadence: fresh('cadence'), hr: fresh('hr'), lost: now - this.heard.power >= STALE_MS };
   }
 
-  setGrade(percent: number): void {
-    this.lastGrade = percent;
-    window.api.setGrade(percent);
-    this.ble.trainer?.setGrade(percent);
+  setLoad(load: TrainerLoad): void {
+    this.load = load;
+    window.api.setLoad(load);
+    this.ble.trainer?.setLoad(load);
   }
 
   /** Start following saved ANT+ devices. */
@@ -74,7 +74,7 @@ export class Devices {
     this.onChange();
     try {
       await link.open();
-      link.setGrade(this.lastGrade);
+      link.setLoad(this.load);
     } catch (e) {
       link.close();
       delete this.ble[kind];
@@ -111,10 +111,10 @@ class BleLink {
   private closed = false;
   private reconnecting = false;
   private write: ((bytes: Uint8Array) => Promise<void>) | null = null;
-  private encodeGrade: (g: number) => Uint8Array = ftmsSimulation;
+  private encode: (l: TrainerLoad) => Uint8Array = ftmsLoad;
   private pending: Uint8Array | null = null;
   private busy = false;
-  private grade = 0;
+  private load: TrainerLoad = { grade: 0 };
   private keepAlive: ReturnType<typeof setInterval> | null = null;
 
   constructor(
@@ -137,7 +137,7 @@ class BleLink {
       const ftms = await gatt.getPrimaryService(UUID.ftms).catch(() => null);
       if (ftms) await this.openFtms(ftms);
       else await this.openTacx(await gatt.getPrimaryService(UUID.tacxFec));
-      this.keepAlive ??= setInterval(() => this.sendGrade(), 2000);
+      this.keepAlive ??= setInterval(() => this.sendLoad(), 2000);
     }
     this.onLink('live');
   }
@@ -146,7 +146,7 @@ class BleLink {
     await listen(await service.getCharacteristic(UUID.indoorBikeData), (v) => this.onData(decodeIndoorBike(v)));
     const control = await service.getCharacteristic(UUID.controlPoint);
     await listen(control, () => {}); // the trainer refuses commands unless its replies are being listened to
-    this.encodeGrade = ftmsSimulation;
+    this.encode = ftmsLoad;
     await control.writeValueWithResponse(FTMS_REQUEST_CONTROL);
     await control.writeValueWithResponse(FTMS_START);
     this.write = (b) => control.writeValueWithResponse(b as Uint8Array<ArrayBuffer>);
@@ -162,24 +162,24 @@ class BleLink {
       }
     });
     const tx = await service.getCharacteristic(UUID.tacxFecWrite);
-    this.encodeGrade = (g) => tacxFrame(trackResistancePage(g));
+    this.encode = (l) => tacxFrame(loadPage(l));
     const write = (b: Uint8Array) => tx.writeValue(b as Uint8Array<ArrayBuffer>);
     await write(tacxFrame(userConfigPage(this.settings.riderKg, this.settings.bikeKg)));
     this.write = write;
   }
 
-  setGrade(g: number): void {
-    if (Math.abs(g - this.grade) < 0.05) return;
-    this.grade = g;
-    this.sendGrade();
+  setLoad(l: TrainerLoad): void {
+    if (sameLoad(l, this.load)) return;
+    this.load = l;
+    this.sendLoad();
   }
 
-  private sendGrade(): void {
-    this.pending = this.encodeGrade(this.grade);
+  private sendLoad(): void {
+    this.pending = this.encode(this.load);
     void this.pump();
   }
 
-  /** Bluetooth allows one write at a time, and only the newest slope matters. */
+  /** Bluetooth allows one write at a time, and only the newest load matters. */
   private async pump(): Promise<void> {
     if (this.busy) return;
     this.busy = true;

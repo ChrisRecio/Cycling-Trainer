@@ -5,6 +5,7 @@ import { Course, type CourseFile } from '../shared/course';
 import { encodeFit } from '../shared/fit';
 import { emptySamples, rideTotals, SAMPLE_KEYS, summarize, type Ride, type RideHeader, type RideSamples } from '../shared/rides';
 import type { SegmentEffort } from '../shared/segments';
+import { cleanWorkout, FTP_RANGE, type Workout } from '../shared/workout';
 
 const MIN_RIDE_SECONDS = 30;
 
@@ -12,14 +13,17 @@ const MIN_RIDE_SECONDS = 30;
 export class Store {
   private readonly rideDir: string;
   private readonly courseDir: string;
+  private readonly workoutDir: string;
   private readonly journal: string;
 
   constructor(private readonly dataDir: string, private readonly bundledCourses: string, private readonly fitDir: string) {
     this.rideDir = path.join(dataDir, 'rides');
     this.courseDir = path.join(dataDir, 'courses');
+    this.workoutDir = path.join(dataDir, 'workouts');
     this.journal = path.join(dataDir, 'ride-in-progress.jsonl');
     fs.mkdirSync(this.rideDir, { recursive: true });
     fs.mkdirSync(this.courseDir, { recursive: true });
+    fs.mkdirSync(this.workoutDir, { recursive: true });
   }
 
   settings(): Settings {
@@ -32,7 +36,7 @@ export class Store {
     const D = DEFAULT_SETTINGS;
     const clean: Settings = {
       riderKg: num(s.riderKg, 30, 200, D.riderKg), bikeKg: num(s.bikeKg, 4, 30, D.bikeKg),
-      ftp: num(s.ftp, 50, 600, D.ftp), units: s.units === 'imperial' ? 'imperial' : 'metric',
+      ftp: Math.round(num(s.ftp, FTP_RANGE.min, FTP_RANGE.max, D.ftp)), units: s.units === 'imperial' ? 'imperial' : 'metric',
       trainerFeel: num(s.trainerFeel, 0, 1, 1), bots: Math.round(num(s.bots, 0, 40, D.bots)),
       sound: !!s.sound, graphics: s.graphics === 'light' ? 'light' : 'full', devices: Array.isArray(s.devices) ? s.devices : [],
     };
@@ -52,6 +56,23 @@ export class Store {
 
   deleteCourse(id: string): void {
     fs.rmSync(path.join(this.courseDir, `${safeId(id)}.json`), { force: true });
+  }
+
+  workouts(): Workout[] {
+    return fs.readdirSync(this.workoutDir).filter((f) => f.endsWith('.json')).flatMap((f) => {
+      const w = readJson<Workout>(path.join(this.workoutDir, f));
+      try { return w ? [cleanWorkout(w)] : []; } catch { return []; }
+    }).sort((a, b) => a.name.localeCompare(b.name));
+  }
+
+  saveWorkout(w: Workout): Workout {
+    const clean = cleanWorkout(w);
+    writeAtomic(path.join(this.workoutDir, `${safeId(clean.id)}.json`), JSON.stringify(clean, null, 2));
+    return clean;
+  }
+
+  deleteWorkout(id: string): void {
+    fs.rmSync(path.join(this.workoutDir, `${safeId(id)}.json`), { force: true });
   }
 
   rides(): RideWithEfforts[] {
