@@ -85,8 +85,10 @@ try {
     }
   }
   const ridden = await page.evaluate(() => window.__ride.o.session.kilojoules);
+  await page.keyboard.press('f');
   await page.keyboard.press('Escape');
   await page.evaluate(() => { window.__ride.frame(); }); // one turn of the real frame loop
+  await page.getByText('fps, slowest frame').waitFor();
   await drawn(page);
   await page.getByRole('button', { name: 'End and save ride' }).click();
   await page.getByText('Saved. To add it to Garmin Connect').waitFor();
