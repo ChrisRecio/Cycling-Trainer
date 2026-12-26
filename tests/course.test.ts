@@ -1,3 +1,4 @@
+import fs from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { Course } from '../src/shared/course';
 import { parseGpx } from '../src/shared/gpx';
@@ -63,6 +64,39 @@ describe.each([
     expect(segments.filter((s) => s.kind === 'sprint').length).toBeGreaterThanOrEqual(3);
     segments.slice(1).forEach((s, i) => expect(s.start).toBeGreaterThanOrEqual(segments[i].end));
     for (const s of segments.filter((x) => x.kind === 'climb')) expect(s.avgGrade).toBeGreaterThanOrEqual(0.03);
+  });
+});
+
+describe('shorter routes', () => {
+  const ids = fs.readdirSync(new URL('../courses/', import.meta.url)).map((f) => f.replace('.json', '')).filter((id) => !id.startsWith('ironman-'));
+
+  it.each(ids)('%s is rideable', (id) => {
+    const course = new Course(bundled(id));
+    expect(course.file.id).toBe(id);
+    expect(course.usualLaps).toBe(1);
+    expect(course.isLoop).toBe(course.file.kind !== 'climb');
+    expect(course.lapLength).toBeLessThan(30000);
+    for (let i = 0; i < course.n; i++) expect(Math.abs(course.grade[i])).toBeLessThan(0.13);
+    for (let i = 1; i < course.n; i++) expect(Math.abs(course.grade[i] - course.grade[i - 1])).toBeLessThan(0.03);
+    let prev = course.lane(0, 1.6);
+    for (let d = 1; d < course.lapLength + (course.isLoop ? 200 : 0); d += 1) {
+      const p = course.lane(d, 1.6);
+      expect(Math.hypot(p.x - prev.x, p.y - prev.y), `at ${d} m`).toBeLessThan(2.5);
+      prev = p;
+    }
+  });
+
+  // Published figures: the timed climb from the bridge to Skyline, the highway from Route 86 to the castle, the park loop.
+  it.each([['old-la-honda', 5.4, 393], ['whiteface-mountain', 12.9, 1080], ['presque-isle', 21, null]])('%s matches its published size', (id, km, climb) => {
+    const course = new Course(bundled(id));
+    expect(Math.abs(course.lapLength / 1000 - km) / km).toBeLessThan(0.03);
+    if (climb) expect(Math.abs(course.gainPerLap - climb) / climb).toBeLessThan(0.05);
+    if (climb) expect(findSegments(course)).toHaveLength(1);
+  });
+
+  it('has something flat, something rolling and something steep', () => {
+    const kinds = new Set(ids.map((id) => bundled(id).kind));
+    expect([...kinds].sort()).toEqual(['climb', 'flat', 'rolling']);
   });
 });
 

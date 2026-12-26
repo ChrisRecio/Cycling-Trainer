@@ -39,7 +39,6 @@ const PICTURES = new Set<string>(['grass', 'litter', 'rock', 'asphalt', 'gravel'
 export interface WorldAssets { riders: RiderAssets; forest: ForestAssets; surface: Record<(typeof SURFACES)[number], THREE.Texture>; land: HeightModel | null }
 
 let shared: Promise<Omit<WorldAssets, 'land'>> | null = null;
-const MEASURED = new Set(['ironman-lake-placid', 'ironman-mont-tremblant']);
 
 /** Reads everything the ride draws. The big parts are kept for the next ride. */
 export async function loadWorld(course: Course): Promise<WorldAssets> {
@@ -50,8 +49,8 @@ export async function loadWorld(course: Course): Promise<WorldAssets> {
     riders, forest, surface: Object.fromEntries(SURFACES.map((n, i) => [n, list[i]])) as WorldAssets['surface'],
   }));
   shared.catch(() => { shared = null; });
-  const { id } = course.file;
-  const land = MEASURED.has(id) ? await loadPack<Omit<HeightModel, 'decimetres'>>(`land-${id}`) : null;
+  const { id, kind } = course.file;
+  const land = kind ? await loadPack<Omit<HeightModel, 'decimetres'>>(`land-${id}`) : null;
   return { ...await shared, land: land && { ...land.meta, decimetres: land.arrays.decimetres as Int16Array } };
 }
 

@@ -7,6 +7,7 @@ const COARSE = 700;
 const LATTICE = 90;
 const FAR = 5000;
 const SHORE = 32;
+const SQUARE = 64; // metres; more than SHORE, and than the 32 m a lake takes to reach its full depth
 
 export interface GroundPoint {
   height: number;
@@ -19,7 +20,11 @@ export interface GroundPoint {
 /** Measured heights on the course's own metre grid, from tools/courses/fetch_terrain.py. */
 export interface HeightModel { x: number; y: number; step: number; width: number; height: number; decimetres: Int16Array }
 
-export interface Lake { level: number; rings: [number, number][][]; box: [number, number, number, number] }
+export interface Lake {
+  level: number; rings: [number, number][][]; box: [number, number, number, number];
+  /** Shore pieces by the squares they come near, and by the rows they cross. Each is ax, ay, bx, by. */
+  near: Map<number, number[][]>; rows: Map<number, number[][]>;
+}
 
 /**
  * Land around the course. It meets the road at the road's real elevation, follows the
@@ -52,7 +57,28 @@ export class Ground {
       const p = this.nearRoad(...rings[0][k]);
       if (p.d < 30) level = Math.min(level, p.z - 1.1);
     }
-    this.lakes.push({ level, rings, box: [Math.min(...xs) - SHORE, Math.min(...ys) - SHORE, Math.max(...xs) + SHORE, Math.max(...ys) + SHORE] });
+    // A great lake has thousands of shore pieces, and every spot of ground asks about them.
+    const near: Lake['near'] = new Map();
+    const rows: Lake['rows'] = new Map();
+    for (const ring of rings) {
+      for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+        const [ax, ay] = ring[j];
+        const [bx, by] = ring[i];
+        const edge = [ax, ay, bx, by];
+        const low = Math.min(ay, by);
+        const high = Math.max(ay, by);
+        for (let r = Math.floor(low / SQUARE); r <= Math.floor(high / SQUARE); r++) push(rows, r, edge);
+        const steps = Math.ceil(Math.hypot(bx - ax, by - ay) / SQUARE) || 1;
+        const seen = new Set<number>();
+        for (let s = 0; s <= steps; s++) {
+          const cx = Math.floor((ax + ((bx - ax) * s) / steps) / SQUARE);
+          const cy = Math.floor((ay + ((by - ay) * s) / steps) / SQUARE);
+          for (let a = cx - 1; a <= cx + 1; a++) for (let b = cy - 1; b <= cy + 1; b++) seen.add(a * 100003 + b);
+        }
+        for (const k of seen) push(near, k, edge);
+      }
+    }
+    this.lakes.push({ level, rings, near, rows, box: [Math.min(...xs) - SHORE, Math.min(...ys) - SHORE, Math.max(...xs) + SHORE, Math.max(...ys) + SHORE] });
   }
 
   private nearRoad(x: number, y: number): { d: number; z: number } {
@@ -87,20 +113,18 @@ export class Ground {
     return sum / 10;
   }
 
-  /** Distance inside (negative) or outside (positive) a lake's shore, within a few tens of metres. */
+  /** Distance inside (negative) or outside (positive) a lake's shore, exact to SHORE metres and capped beyond. */
   private shore(l: Lake, x: number, y: number): number {
     let inside = false;
-    let best = Infinity;
-    for (const ring of l.rings) {
-      for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
-        const [ax, ay] = ring[j];
-        const [bx, by] = ring[i];
-        if (ay > y !== by > y && x < ((bx - ax) * (y - ay)) / (by - ay) + ax) inside = !inside;
-        const dx = bx - ax;
-        const dy = by - ay;
-        const f = Math.min(1, Math.max(0, ((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy || 1)));
-        best = Math.min(best, (x - ax - f * dx) ** 2 + (y - ay - f * dy) ** 2);
-      }
+    let best = SQUARE * SQUARE;
+    for (const [ax, ay, bx, by] of l.rows.get(Math.floor(y / SQUARE)) ?? []) {
+      if (ay > y !== by > y && x < ((bx - ax) * (y - ay)) / (by - ay) + ax) inside = !inside;
+    }
+    for (const [ax, ay, bx, by] of l.near.get(key(x, y, SQUARE)) ?? []) {
+      const dx = bx - ax;
+      const dy = by - ay;
+      const f = Math.min(1, Math.max(0, ((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy || 1)));
+      best = Math.min(best, (x - ax - f * dx) ** 2 + (y - ay - f * dy) ** 2);
     }
     return (inside ? -1 : 1) * Math.sqrt(best);
   }

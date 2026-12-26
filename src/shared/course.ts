@@ -2,12 +2,18 @@
 
 export interface CourseMarker { name: string; d: number }
 
+export type CourseKind = 'race' | 'flat' | 'rolling' | 'climb';
+
 export interface CourseFile {
   id: string;
   name: string;
   location: string;
   laps: number;
   theme: string;
+  /** Set on bundled courses only, which also have real land around them. */
+  kind?: CourseKind;
+  /** No houses or power lines beside the road. */
+  wild?: boolean;
   attribution?: string;
   markers?: CourseMarker[];
   roads?: CourseMarker[];
@@ -123,6 +129,11 @@ export class Course {
   /** Laps that can be ridden back to back; a point-to-point course has one. */
   get maxLaps(): number {
     return this.isLoop ? Math.max(1, this.file.laps) : 1;
+  }
+
+  /** A race is ridden in full unless you choose otherwise; anything else starts with one lap. */
+  get usualLaps(): number {
+    return this.file.kind === 'race' ? this.maxLaps : 1;
   }
 
   /** Lap distance for a total ride distance. */

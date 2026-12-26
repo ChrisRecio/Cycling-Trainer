@@ -36,6 +36,11 @@ export const fmt = {
     const ss = String(t % 60).padStart(2, '0');
     return hh ? `${hh}:${String(mm).padStart(2, '0')}:${ss}` : `${mm}:${ss}`;
   },
+  /** A length of time to plan by: "40 min", "2 h 5 min". */
+  about(s: number): string {
+    const m = Math.max(1, Math.round(s / 60));
+    return m < 60 ? `${m} min` : m % 60 ? `${Math.floor(m / 60)} h ${m % 60} min` : `${m / 60} h`;
+  },
   gap: (s: number) => `${s >= 0 ? '+' : '−'}${fmt.time(Math.abs(s))}`,
   date: (iso: string) => new Date(iso).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }),
 };

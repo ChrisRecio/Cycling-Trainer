@@ -11,9 +11,11 @@ function measured(id: string): HeightModel {
   return { ...meta, decimetres: arrays.decimetres as Int16Array };
 }
 
+const ids = fs.readdirSync(new URL('../courses/', import.meta.url)).map((f) => f.replace('.json', ''));
+
 describe.each([
-  ['ironman-lake-placid', 'real'], ['ironman-lake-placid', 'invented'],
-  ['ironman-mont-tremblant', 'real'], ['ironman-mont-tremblant', 'invented'],
+  ...ids.map((id) => [id, 'real']),
+  ['ironman-lake-placid', 'invented'], ['ironman-mont-tremblant', 'invented'],
 ])('land around %s, %s hills', (id, hills) => {
   const course = new Course(bundled(id));
   const ground = new Ground(course, hills === 'real' ? measured(id) : null);
@@ -42,12 +44,14 @@ describe.each([
   });
 
   it('has no cliffs', () => {
+    // The top of Whiteface really is this steep.
+    const steepest = id === 'whiteface-mountain' ? 7.5 : 6;
     for (let d = 0; d < course.lapLength; d += 2111) {
       let prev: number | null = null;
       for (let o = 30; o < 1500; o += 5) {
         const p = beside(d, o);
         const { height } = ground.sample(p.x, p.y);
-        if (prev !== null) expect(Math.abs(height - prev), `at ${d} m, ${o} m aside`).toBeLessThan(6);
+        if (prev !== null) expect(Math.abs(height - prev), `at ${d} m, ${o} m aside`).toBeLessThan(steepest);
         prev = height;
       }
     }

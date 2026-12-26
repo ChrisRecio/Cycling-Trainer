@@ -160,6 +160,7 @@ export class Village {
   /** Houses in a tile's clearings, set back from the road and facing it. */
   settle(ox: number, oy: number, tile: number): Spot[] {
     const out: Spot[] = [];
+    if (this.course.file.wild) return out;
     const GRID = 40;
     for (let i = 0; i < tile / GRID; i++) {
       for (let j = 0; j < tile / GRID; j++) {
@@ -206,7 +207,7 @@ export class Village {
     const { course } = this;
     const EVERY = 3;
     const block = Math.floor(from / 160);
-    if (hash(block, 41) < 0.4) return [];
+    if (course.file.wild || hash(block, 41) < 0.4) return [];
     const side = hash(block, 42) < 0.5 ? -1 : 1;
     const spot = (i: number) => {
       const d = Math.min(course.lapLength - 0.01, i * course.step);
