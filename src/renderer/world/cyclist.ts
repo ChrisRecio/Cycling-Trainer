@@ -1,8 +1,8 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { loadPack, loadTexture } from './assets';
-import type { BikeId } from '../../shared/bikes';
-import { BB, bikeGeometry, CRANK_R, partsMaterial, PEDAL_Z, WHEEL_R, WHEELS } from './bike';
+import { ridesTucked, type BikeId } from '../../shared/bikes';
+import { BB, bikeGeometry, CRANK_R, hasAeroBars, partsMaterial, PEDAL_Z, WHEEL_R, WHEELS } from './bike';
 
 /** A rider and road bike facing +X. The body comes from tools/graphics/build_riders.py. */
 
@@ -13,6 +13,8 @@ interface RiderMeta {
   l2: number;
   ankle: [number, number];
   head: number[];
+  /** Where the head goes in the tuck on the aero bars. */
+  tuckHead: number[];
   headTilt: number;
   skull: { min: number[]; max: number[] };
   eyes: number[];
@@ -44,6 +46,8 @@ export async function loadRiders(): Promise<RiderAssets> {
     geometry.setAttribute('skinIndex', new THREE.BufferAttribute(arrays.skin, 4));
     geometry.setAttribute('skinWeight', new THREE.BufferAttribute(arrays.weight, 4, true));
     geometry.setIndex(new THREE.BufferAttribute(arrays.index, 1));
+    geometry.morphAttributes.position = [new THREE.BufferAttribute(arrays.tuckPosition, 3)];
+    geometry.morphAttributes.normal = [new THREE.BufferAttribute(arrays.tuckNormal, 3, true)];
     return { meta, geometry, helmet: helmet(meta), glasses: glasses(meta), hair: key === 'f' ? ponytail(meta) : null, color, mask, bump };
   };
   const [m, f] = await Promise.all([load('m'), load('f')]);
@@ -190,6 +194,9 @@ function kitMaterial(body: Body, look: CyclistLook): THREE.MeshStandardMaterial 
   return m;
 }
 
+/** Seconds to move between the grips and the aero bars. */
+const TUCK_TIME = 1.1;
+
 export class Cyclist {
   readonly group = new THREE.Group();
   private readonly lean = new THREE.Group();
@@ -199,8 +206,15 @@ export class Cyclist {
   private readonly bones: THREE.Bone[] = [];
   private readonly own: { dispose(): void }[] = [];
   private readonly meta: RiderMeta;
+  private readonly body: THREE.SkinnedMesh;
+  /** Helmet, glasses and hair, which move with the head. */
+  private readonly headwear: THREE.Mesh[] = [];
+  readonly canTuck: boolean;
   private pedal = Math.random() * 6;
   private roll = 0;
+  /** 0 with hands on the hoods or grips, 1 tucked on the aero bars. */
+  private tucked = 0;
+  private wantsTuck = false;
 
   constructor(assets: RiderAssets, look: CyclistLook) {
     const body = assets[look.female ? 'f' : 'm'];
@@ -215,7 +229,9 @@ export class Cyclist {
       this.lean.add(o);
       return o;
     };
-    const bike = bikeGeometry(look.bike ?? 'climber');
+    const model = look.bike ?? 'climber';
+    const bike = bikeGeometry(model);
+    this.canTuck = hasAeroBars(model);
     const parts = partsMaterial();
     mesh(bike.frame, this.keep(new THREE.MeshPhysicalMaterial({ color: look.frame ?? 0x23272d, vertexColors: true, roughness: 0.38, clearcoat: 1, clearcoatRoughness: 0.08 })));
     mesh(bike.fittings, parts);
@@ -227,9 +243,9 @@ export class Cyclist {
     this.crank = mesh(bike.cranks, parts);
     this.crank.position.set(BB.x, BB.y, 0);
     for (let i = 0; i < 2; i++) this.pedals.push(mesh(bike.pedal, parts));
-    mesh(body.helmet, this.keep(new THREE.MeshPhysicalMaterial({ color: look.jersey, vertexColors: true, roughness: 0.45, clearcoat: 0.7, clearcoatRoughness: 0.2, side: THREE.DoubleSide })));
-    mesh(body.glasses, lensMaterial);
-    if (body.hair) mesh(body.hair, this.keep(new THREE.MeshStandardMaterial({ color: look.hair ?? 0x4a3220, roughness: 0.6 })));
+    this.headwear.push(mesh(body.helmet, this.keep(new THREE.MeshPhysicalMaterial({ color: look.jersey, vertexColors: true, roughness: 0.45, clearcoat: 0.7, clearcoatRoughness: 0.2, side: THREE.DoubleSide }))));
+    this.headwear.push(mesh(body.glasses, lensMaterial));
+    if (body.hair) this.headwear.push(mesh(body.hair, this.keep(new THREE.MeshStandardMaterial({ color: look.hair ?? 0x4a3220, roughness: 0.6 }))));
 
     // Bones: the still upper body, then thigh, shin and foot for the left and right legs.
     const still = new THREE.Bone();
@@ -255,12 +271,21 @@ export class Cyclist {
     this.lean.add(rider);
     const skeleton = this.keep(new THREE.Skeleton(this.bones, inverses));
     rider.bind(skeleton, new THREE.Matrix4());
+    this.body = rider;
     this.animate(0, 0, 0);
   }
 
   private keep<T extends { dispose(): void }>(x: T): T { this.own.push(x); return x; }
 
-  animate(dt: number, speed: number, cadence: number): void {
+  /** `tuck` asks for the aero bars, on bikes that have them. */
+  animate(dt: number, speed: number, cadence: number, tuck = false): void {
+    this.wantsTuck = tuck;
+    const goal = tuck && this.canTuck ? 1 : 0;
+    this.tucked += Math.sign(goal - this.tucked) * Math.min(Math.abs(goal - this.tucked), dt / TUCK_TIME);
+    const lean = THREE.MathUtils.smootherstep(this.tucked, 0, 1);
+    this.body.morphTargetInfluences![0] = lean;
+    const { head, tuckHead } = this.meta;
+    for (const m of this.headwear) m.position.set((tuckHead[0] - head[0]) * lean, (tuckHead[1] - head[1]) * lean, 0);
     this.pedal -= (cadence / 60) * Math.PI * 2 * dt; // clockwise seen from the right-hand side
     this.roll -= (speed / WHEEL_R) * dt;
     for (const w of this.wheels) w.rotation.z = this.roll;
@@ -294,6 +319,11 @@ export class Cyclist {
     });
     // The bike rocks a little under each pedal stroke.
     this.lean.rotation.x = cadence > 0 ? Math.sin(this.pedal) * 0.012 : 0;
+  }
+
+  /** For riders nobody steers: on the aero bars whenever the road suits them. */
+  cruise(dt: number, speed: number, cadence: number, grade: number): void {
+    this.animate(dt, speed, cadence, ridesTucked(this.wantsTuck, speed, grade));
   }
 
   dispose(): void {

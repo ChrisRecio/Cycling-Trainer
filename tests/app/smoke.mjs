@@ -46,7 +46,7 @@ try {
   await shot(page, 'devices');
 
   await page.getByRole('button', { name: 'Settings' }).click();
-  await page.getByLabel('Your bike in the ride').selectOption('aero');
+  await page.getByLabel('Your bike in the ride').selectOption('beam');
   await shot(page, 'settings');
   await page.getByRole('navigation').getByRole('button', { name: 'Ride', exact: true }).click();
   await page.getByRole('button', { name: /Mont-Tremblant/ }).click();
@@ -87,6 +87,8 @@ try {
   }
   const ridden = await page.evaluate(() => window.__ride.o.session.kilojoules);
   await page.keyboard.press('f');
+  await page.keyboard.press('a');
+  await page.getByRole('button', { name: 'Sit up (A)' }).waitFor();
   await page.keyboard.press('Escape');
   await page.evaluate(() => { window.__ride.frame(); }); // one turn of the real frame loop
   await page.getByText('fps, slowest frame').waitFor();

@@ -21,7 +21,7 @@ Download `Cycling-Trainer-Setup-….exe` from [Releases](../../releases) and run
 
 The ride screen shows average speed and kilojoules as you go. Afterwards you get a summary with calories, charts and segment times, and **Past rides** can reopen it. Calories are estimated from the work at the pedals, about one per kilojoule.
 
-During a ride, `C` changes the camera, `F` shows the frame rate and `Esc` pauses. **Try without a trainer** lets you look around, with the arrow keys setting your power.
+During a ride, `A` moves you on and off the aero bars if your bike has them, `C` changes the camera, `F` shows the frame rate and `Esc` pauses. **Try without a trainer** lets you look around, with the arrow keys setting your power.
 
 The Flux 2 is listed as simulating climbs up to 16%. Neither bundled course is steeper than that.
 
@@ -62,7 +62,7 @@ Work starts as a GitHub issue and is merged through a pull request once the chec
 `tools/graphics` turns openly licensed models and photos into the files the ride draws. Each script says at its top which npm package it reads.
 
 - **Riders:** `build_riders.py` poses [MakeHuman](http://www.makehumancommunity.org) bodies (CC0) on the bike and dresses them.
-- **Bikes:** drawn by `src/renderer/world/bike.ts`. Their shapes follow well-known bikes, without brand names or logos on them, and they change nothing about your speed. This project is not affiliated with any bike maker.
+- **Bikes:** drawn by `src/renderer/world/bike.ts`. Their shapes follow well-known bikes, without brand names or logos on them, and they change nothing about your speed, and neither do the aero bars. This project is not affiliated with any bike maker.
 - **Trees:** `build_trees.mjs` grows them with [EZ-Tree](https://github.com/dgreenheck/ez-tree) by Dan Greenheck (MIT).
 - **Surfaces and sky:** `build_textures.py` uses the pictures that come with EZ-Tree (bark from texturecan.com and Poly Haven) and a rock surface from the aframe-enviropacks package (MIT). It computes the asphalt, clouds, road wear and ripples.
 

@@ -87,6 +87,9 @@ export class World {
   private readonly farTiles = new Map<string, THREE.Mesh>();
   private readonly roads = new Map<number, THREE.Group>();
   private readonly player: Cyclist;
+  /** Whether you are on the aero bars. It changes the look only. */
+  tuck = false;
+  private eyeDrop = 0;
   private readonly bots: Cyclist[] = [];
   private readonly ghost: Cyclist | null = null;
   private readonly sun = new THREE.DirectionalLight(SUN_COLOR, SUN_POWER);
@@ -174,6 +177,9 @@ export class World {
     return this.ratio / Math.min(this.detail.ratio, window.devicePixelRatio);
   }
 
+  /** Whether your bike has aero bars. */
+  get canTuck(): boolean { return this.player.canTuck; }
+
   nextView(): View {
     this.view = VIEWS[(VIEWS.indexOf(this.view) + 1) % VIEWS.length];
     return this.view;
@@ -250,7 +256,7 @@ export class World {
 
     this.pose(this.player, me, me);
     this.player.group.visible = this.view !== 'rider';
-    this.player.animate(running ? dt : 0, session.speed, session.input.cadence || (session.input.power > 0 ? 80 : 0));
+    this.player.animate(running ? dt : 0, session.speed, session.input.cadence || (session.input.power > 0 ? 80 : 0), this.tuck);
     session.bots.bots.forEach((b, i) => {
       const near = Math.abs(b.d - distance) < 700;
       this.bots[i].group.visible = near;
@@ -259,7 +265,7 @@ export class World {
       const level = Math.max(0, 1 - Math.abs(b.d - distance) / 5);
       const lane = b.offset + (b.offset < LANE ? -1 : 1) * Math.max(0, 0.9 - Math.abs(b.offset - LANE)) * level;
       this.pose(this.bots[i], this.place(b.d, lane), me);
-      this.bots[i].animate(running ? dt : 0, b.speed, b.cadence);
+      this.bots[i].cruise(running ? dt : 0, b.speed, b.cadence, this.course.gradeAt(b.d));
     });
     if (this.ghost && session.ghost) {
       const d = session.ghost.distanceAt(session.time);
@@ -267,7 +273,7 @@ export class World {
       this.ghost.group.visible = near;
       if (near) {
         this.pose(this.ghost, this.place(d, 0.5), me);
-        this.ghost.animate(running ? dt : 0, session.speed, 82);
+        this.ghost.cruise(running ? dt : 0, session.speed, 82, this.course.gradeAt(d));
       }
     }
     this.moveCamera(me, dt);
@@ -310,7 +316,8 @@ export class World {
     const look = new THREE.Vector3();
     switch (this.view) {
       case 'rider':
-        eye.copy(f).multiplyScalar(0.25).setY(1.62);
+        this.eyeDrop += ((this.tuck ? 0.14 : 0) - this.eyeDrop) * Math.min(1, dt * 4);
+        eye.copy(f).multiplyScalar(0.25).setY(1.62 - this.eyeDrop);
         look.copy(f).multiplyScalar(20).setY(1.0 + rise * 20);
         break;
       case 'side':

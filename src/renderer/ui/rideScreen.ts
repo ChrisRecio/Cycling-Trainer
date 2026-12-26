@@ -34,6 +34,7 @@ export class RideScreen {
   /** When recent frames were drawn, for the frame rate display. */
   private frames: number[] = [];
   private readonly rate = h('span', { hidden: true });
+  private readonly tuckButton = h('button', { class: 'tuck', hidden: true, onClick: () => this.toggleTuck() }, 'Get on the aero bars (A)');
   private readonly background: ReturnType<typeof setInterval>;
   private hudAt = 0;
   private gradeAt = 0;
@@ -76,12 +77,13 @@ export class RideScreen {
       this.segmentCard,
       h('div', { class: 'hud-right' }, this.map, this.nearby),
       h('div', { class: 'hud-bottom' }, this.aheadProfile, this.lapProfile),
-      this.toasts, this.banner,
-      h('div', { class: 'hints' }, o.demo ? '↑ ↓ power   C camera   F frame rate   Esc pause' : 'C camera   F frame rate   Esc pause', this.rate),
+      this.toasts, this.banner, this.tuckButton,
+      h('div', { class: 'hints' }, o.demo ? '↑ ↓ power   A aero bars   C camera   F frame rate   Esc pause' : 'A aero bars   C camera   F frame rate   Esc pause', this.rate),
       this.pauseMenu);
     document.body.append(this.el);
     this.world = new World(course, session, host, o.assets, o.settings.graphics,
       { bike: o.settings.bike, frame: Number.parseInt(o.settings.bikeColor.slice(1), 16) });
+    this.tuckButton.hidden = !this.world.canTuck;
     this.world.preload(session.distance);
     window.addEventListener('keydown', this.key);
     void window.api.beginRide(session.toRide());
@@ -191,6 +193,7 @@ export class RideScreen {
 
   private key = (e: KeyboardEvent): void => {
     if (e.key === 'Escape') this.togglePause();
+    else if (e.key.toLowerCase() === 'a') { if (!e.repeat) this.toggleTuck(); }
     else if (e.key.toLowerCase() === 'c') this.world.nextView();
     else if (e.key.toLowerCase() === 'f') this.rate.hidden = !this.rate.hidden;
     else if (this.o.demo && e.key === 'ArrowUp') this.demoPower = Math.min(800, this.demoPower + 10);
@@ -198,6 +201,16 @@ export class RideScreen {
     else return;
     e.preventDefault();
   };
+
+  private toggleTuck(): void {
+    this.tuckButton.blur(); // so Space and Enter do not press it again
+    if (!this.world.canTuck) {
+      this.toast('This bike has no aero bars. Choose a triathlon or time trial bike in Settings.');
+      return;
+    }
+    this.world.tuck = !this.world.tuck;
+    this.tuckButton.textContent = this.world.tuck ? 'Sit up (A)' : 'Get on the aero bars (A)';
+  }
 
   private togglePause(): void {
     const { session } = this.o;
