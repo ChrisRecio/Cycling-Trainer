@@ -2,11 +2,14 @@ import type { Settings } from '../../shared/api';
 import type { Course } from '../../shared/course';
 import { placeOf, SAMPLE_KEYS, type Ride, type RideSamples } from '../../shared/rides';
 import type { RiderInput, RideSession } from '../../shared/session';
+import type { Heard } from '../../shared/sounds';
+import { pickWeather } from '../../shared/weather';
 import { lengthOf, previewBlocks, type RunEvent } from '../../shared/workout';
 import type { Devices } from '../devices';
-import { World, type WorldAssets } from '../world/world';
+import { LANE, World, type WorldAssets } from '../world/world';
 import { dot, drawMap, drawProfile, drawWorkout, gradeColor } from './charts';
 import { fmt, h } from './dom';
+import { RideSound } from './sound';
 
 const LOG_EVERY = 10; // seconds of riding between crash-safe saves
 const AHEAD = 4000;
@@ -57,11 +60,12 @@ export class RideScreen {
   private readonly workoutText = h('div', { class: 'workout-text' });
   private readonly endTest = h('button', { hidden: true, onClick: () => { this.togglePause(); this.finishRamp(); } }, 'I am done, work out my FTP');
   private readonly pauseMenu: HTMLElement;
-  private audio: AudioContext | null = null;
+  private readonly sound: RideSound;
 
   constructor(private readonly o: RideScreenOptions) {
     const { session, course } = o;
     this.demoPower = Math.round(o.settings.ftp * 0.7);
+    const weather = pickWeather(o.settings.weather);
     const cell = (key: string, label: string, cls = '') => {
       const v = h('b', {}, '0');
       this.text.set(key, v);
@@ -92,7 +96,8 @@ export class RideScreen {
       this.pauseMenu);
     document.body.append(this.el);
     this.world = new World(course, session, host, o.assets, o.settings.graphics,
-      { bike: o.settings.bike, frame: Number.parseInt(o.settings.bikeColor.slice(1), 16) });
+      { bike: o.settings.bike, frame: Number.parseInt(o.settings.bikeColor.slice(1), 16) }, weather);
+    this.sound = new RideSound(new AudioContext(), o.settings.volumes, weather);
     this.tuckButton.hidden = !this.world.canTuck;
     this.world.preload(session.distance);
     window.addEventListener('keydown', this.key);
@@ -144,7 +149,20 @@ export class RideScreen {
     this.last = now;
     if (this.ended) return 0;
     this.step(dt, this.input());
+    if (!this.ended) this.sound.update(this.heard(), dt);
     return dt;
+  }
+
+  private heard(): Heard | null {
+    const { session } = this.o;
+    if (session.paused) return null;
+    let other: Heard['other'] = null;
+    for (const b of session.bots.bots) {
+      const ahead = b.d - session.distance;
+      if (!other || Math.abs(ahead) < Math.abs(other.ahead)) other = { ahead, right: b.offset - LANE, speed: b.speed, coasting: !b.cadence };
+    }
+    const { cadence, power } = session.input;
+    return { speed: session.speed, cadence: cadence || (power > 0 ? 80 : 0), power, drafting: session.drafting, other };
   }
 
   /** Split from the clock so tests can ride quickly. */
@@ -212,20 +230,7 @@ export class RideScreen {
 
   private chime(good: boolean): void {
     if (!this.o.settings.sound) return;
-    this.audio ??= new AudioContext();
-    const { audio } = this;
-    (good ? [523, 659, 784] : [523, 587]).forEach((f, i) => {
-      const osc = audio.createOscillator();
-      const gain = audio.createGain();
-      const at = audio.currentTime + i * 0.14;
-      osc.frequency.value = f;
-      osc.type = 'triangle';
-      gain.gain.setValueAtTime(0.18, at);
-      gain.gain.exponentialRampToValueAtTime(0.001, at + 0.45);
-      osc.connect(gain).connect(audio.destination);
-      osc.start(at);
-      osc.stop(at + 0.5);
-    });
+    this.sound.chime(good);
   }
 
   private key = (e: KeyboardEvent): void => {
@@ -386,7 +391,7 @@ export class RideScreen {
     cancelAnimationFrame(this.raf);
     clearInterval(this.background);
     window.removeEventListener('keydown', this.key);
-    void this.audio?.close();
+    this.sound.close();
     this.world.dispose();
     this.el.remove();
     this.o.onDone(ride);

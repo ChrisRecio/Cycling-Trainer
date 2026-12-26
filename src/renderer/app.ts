@@ -5,8 +5,10 @@ import { stepSpeed } from '../shared/physics';
 import { caloriesFor, Ghost, leaderboards, placeOf, rideTotals, type BoardEntry, type Ride } from '../shared/rides';
 import { RideSession } from '../shared/session';
 import { findSegments, type Segment } from '../shared/segments';
+import { VOLUMES } from '../shared/sounds';
 import { Devices, type Link } from './devices';
 import { dot, drawMap, drawProfile, drawTrace } from './ui/charts';
+import { WEATHERS, type WeatherChoice } from '../shared/weather';
 import { FTP_RANGE, WorkoutRun, type Workout } from '../shared/workout';
 import { fmt, h, numberField, setUnits } from './ui/dom';
 import { RideScreen } from './ui/rideScreen';
@@ -219,7 +221,9 @@ function rideTab(): HTMLElement {
             h('option', { value: '' }, past.length ? 'No' : 'None from this start point yet'),
             ...past.map((r) => h('option', { value: r.id, selected: r.id === choice.ghostId },
               `${fmt.date(r.startedAt)}, ${fmt.distU(r.distance)} in ${fmt.time(r.seconds)}`)))),
-        numberField('Simulated riders', settings.bots, 0, 40, (v) => void save({ bots: v }))),
+        numberField('Simulated riders', settings.bots, 0, 40, (v) => void save({ bots: v })),
+        h('label', {}, 'Weather', h('select', { onChange: (e: Event) => void save({ weather: (e.target as HTMLSelectElement).value as WeatherChoice }) },
+          ...[...WEATHERS, { id: 'surprise', name: 'Surprise me' }].map((w) => h('option', { value: w.id, selected: settings.weather === w.id }, w.name))))),
       h('div', { class: 'go' },
         h('button', { class: 'primary large', disabled: !live, onClick: () => void startRide(false) }, 'Ride'),
         h('button', { onClick: () => void startRide(true) }, 'Try without a trainer'),
@@ -508,7 +512,14 @@ function settingsTab(): HTMLElement {
       h('option', { value: 'light', selected: settings.graphics === 'light' }, 'Lighter, for slower PCs')),
       h('span', { class: 'small' }, 'If the picture still stutters, the ride lowers its sharpness by itself.')),
     h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: settings.sound,
-      onChange: (e: Event) => void save({ sound: (e.target as HTMLInputElement).checked }) }), 'Play sounds for segments and workout steps'),
+      onChange: (e: Event) => void save({ sound: (e.target as HTMLInputElement).checked }) }), 'Play a chime for segments and workout steps'),
+    ...VOLUMES.map(({ id, name }) => {
+      const shown = h('output', {}, `${Math.round(settings.volumes[id] * 100)}%`);
+      return h('label', {}, h('span', {}, `${name}, loudness `, shown),
+        h('input', { type: 'range', min: 0, max: 100, step: 5, value: Math.round(settings.volumes[id] * 100),
+          onInput: (e: Event) => { shown.textContent = `${(e.target as HTMLInputElement).value}%`; },
+          onChange: (e: Event) => void save({ volumes: { ...settings.volumes, [id]: Number((e.target as HTMLInputElement).value) / 100 } }) }));
+    }),
     h('p', { class: 'small' }, `Version ${window.api.version}`));
 }
 

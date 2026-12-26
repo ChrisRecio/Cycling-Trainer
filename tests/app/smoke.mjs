@@ -51,6 +51,7 @@ try {
   await page.getByRole('navigation').getByRole('button', { name: 'Ride', exact: true }).click();
   await page.getByRole('button', { name: /Mont-Tremblant/ }).click();
   await page.getByRole('heading', { name: 'Ironman Mont-Tremblant' }).waitFor();
+  await page.getByLabel('Weather').selectOption('rain');
   // Draw only when asked. Without a graphics card the frame loop would keep the machine busy for minutes.
   await page.evaluate(() => { window.requestAnimationFrame = () => 0; });
   await page.getByRole('button', { name: 'Try without a trainer' }).click();
