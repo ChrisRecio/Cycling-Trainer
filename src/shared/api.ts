@@ -1,0 +1,57 @@
+import type { CourseFile } from './course';
+import type { TrainerData } from './fec';
+import type { Ride, RideHeader, RideSamples, RideSummary } from './rides';
+import type { SegmentEffort } from './segments';
+
+export interface SavedDevice { kind: 'trainer' | 'heartRate'; via: 'ant' | 'ble'; id: string; name: string }
+
+export interface Settings {
+  riderKg: number;
+  bikeKg: number;
+  ftp: number;
+  units: 'metric' | 'imperial';
+  /** Share of the real gradient sent to the trainer, 0 to 1. Your speed always uses the real gradient. */
+  trainerFeel: number;
+  bots: number;
+  sound: boolean;
+  devices: SavedDevice[];
+}
+
+export const DEFAULT_SETTINGS: Settings = {
+  riderKg: 75, bikeKg: 9, ftp: 200, units: 'metric', trainerFeel: 1, bots: 14, sound: true, devices: [],
+};
+
+export type AntEvent =
+  | { type: 'found'; device: SavedDevice }
+  | { type: 'data'; data: TrainerData }
+  | { type: 'signal'; kind: SavedDevice['kind']; live: boolean }
+  | { type: 'status'; state: 'off' | 'scanning' | 'connected' | 'error'; message?: string };
+
+export type RideWithEfforts = RideSummary & { efforts: SegmentEffort[] };
+
+/** Everything the screens may ask of the desktop side. */
+export interface Api {
+  settings(): Promise<Settings>;
+  saveSettings(s: Settings): Promise<Settings>;
+  courses(): Promise<CourseFile[]>;
+  importGpx(): Promise<{ course?: CourseFile; error?: string }>;
+  deleteCourse(id: string): Promise<void>;
+  rides(): Promise<RideWithEfforts[]>;
+  ride(id: string): Promise<Ride | null>;
+  deleteRide(id: string): Promise<void>;
+  /** Starts the crash-safe log for a ride. */
+  beginRide(header: RideHeader): Promise<void>;
+  logRide(rows: RideSamples, efforts: SegmentEffort[]): Promise<void>;
+  /** Saves the finished ride and its FIT file; null when it was too short to keep. */
+  endRide(ride: Ride): Promise<{ fitPath: string } | null>;
+  showFit(rideId: string): Promise<boolean>;
+  antScan(): Promise<void>;
+  antConnect(): Promise<void>;
+  antStop(): Promise<void>;
+  setGrade(percent: number): void;
+  onAnt(fn: (e: AntEvent) => void): void;
+  /** Bluetooth devices seen while a search is open. */
+  onBleFound(fn: (devices: { id: string; name: string }[]) => void): void;
+  pickBle(id: string): void;
+  version: string;
+}

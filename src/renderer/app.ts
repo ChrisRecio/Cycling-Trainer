@@ -1,0 +1,404 @@
+import type { Api, RideWithEfforts, SavedDevice, Settings } from '../shared/api';
+import { Course, type CourseFile } from '../shared/course';
+import { stepSpeed } from '../shared/physics';
+import { bestEfforts, Ghost, type Ride } from '../shared/rides';
+import { RideSession } from '../shared/session';
+import { findSegments } from '../shared/segments';
+import { Devices, type Link } from './devices';
+import { dot, drawMap, drawProfile } from './ui/charts';
+import { fmt, h, setUnits } from './ui/dom';
+import { RideScreen } from './ui/rideScreen';
+
+declare global { interface Window { api: Api } }
+
+type Tab = 'ride' | 'devices' | 'history' | 'settings';
+const TABS: [Tab, string][] = [['ride', 'Ride'], ['devices', 'Trainer and sensors'], ['history', 'Past rides'], ['settings', 'Settings']];
+const LINK_TEXT: Record<Link, string> = { none: 'Not set up', searching: 'Searching…', live: 'Connected', lost: 'No signal' };
+
+let settings: Settings;
+let courses: Course[] = [];
+let rides: RideWithEfforts[] = [];
+let devices: Devices;
+let tab: Tab = 'ride';
+let riding: RideScreen | null = null;
+const choice = { courseId: '', laps: 1, start: 0, ghostId: '' };
+const root = document.getElementById('app')!;
+
+const course = () => courses.find((c) => c.file.id === choice.courseId) ?? courses[0];
+
+function selectCourse(c: Course): void {
+  choice.courseId = c.file.id;
+  choice.laps = c.file.id.startsWith('gpx-') ? 1 : c.maxLaps;
+  choice.start = 0;
+  choice.ghostId = '';
+}
+
+async function save(patch: Partial<Settings>): Promise<void> {
+  settings = await window.api.saveSettings({ ...settings, ...patch });
+  setUnits(settings.units);
+  devices.setSettings(settings);
+}
+
+/* ---------- frame ---------- */
+
+function render(): void {
+  if (riding) return;
+  const body = { ride: rideTab, devices: devicesTab, history: historyTab, settings: settingsTab }[tab]();
+  root.replaceChildren(
+    h('header', {},
+      h('h1', {}, 'Cycling Trainer'),
+      h('nav', {}, ...TABS.map(([id, name]) => h('button', {
+        class: id === tab ? 'tab on' : 'tab', 'aria-current': id === tab ? 'page' : undefined, onClick: () => go(id),
+      }, name))),
+      h('div', { class: 'links' }, linkChip('trainer', 'Trainer'), linkChip('heartRate', 'Heart rate'))),
+    h('main', { class: tab }, body));
+  root.dispatchEvent(new Event('shown'));
+}
+
+function go(next: Tab): void {
+  const leaving = tab;
+  tab = next;
+  if (leaving === 'devices' && next !== 'devices') void devices.connectAnt();
+  render();
+}
+
+function linkChip(kind: SavedDevice['kind'], name: string): HTMLElement {
+  return h('button', { class: `chip ${devices.link[kind]}`, onClick: () => go('devices') }, `${name}: ${LINK_TEXT[devices.link[kind]]}`);
+}
+
+/** Draw once the element is on the page and has a size. */
+function whenShown(fn: () => void): void { root.addEventListener('shown', fn, { once: true }); }
+
+function notice(text: string): void {
+  const d = h('dialog', {}, h('p', {}, text), h('button', { class: 'primary', onClick: () => d.close() }, 'OK'));
+  d.addEventListener('close', () => d.remove());
+  document.body.append(d);
+  d.showModal();
+}
+
+function confirmDelete(text: string, label: string, act: () => Promise<void>): void {
+  const d = h('dialog', {}, h('p', {}, text), h('div', { class: 'row' },
+    h('button', { onClick: () => d.close() }, 'Keep it'),
+    h('button', { class: 'danger', onClick: () => { d.close(); void act(); } }, label)));
+  d.addEventListener('close', () => d.remove());
+  document.body.append(d);
+  d.showModal();
+}
+
+/* ---------- ride tab ---------- */
+
+const estimates = new Map<string, number>();
+function estimateLap(c: Course): number {
+  const power = settings.ftp * 0.7;
+  const key = `${c.file.id}/${power}/${settings.riderKg}/${settings.bikeKg}`;
+  let t = estimates.get(key);
+  if (t === undefined) {
+    let v = 5;
+    t = 0;
+    for (let d = 0; d < c.lapLength; t += 1) {
+      v = stepSpeed(settings, { speed: v, power, grade: c.gradeAt(d), elevation: c.elevation(d), maxSpeed: c.safeSpeedAt(d), draft: 1 }, 1);
+      d += Math.max(0.5, v);
+    }
+    estimates.set(key, t);
+  }
+  return t;
+}
+
+function rideTab(): HTMLElement {
+  const c = course();
+  const segments = findSegments(c);
+  const best = bestEfforts(rides, c.file.id);
+  const finish = c.lapLength * choice.laps;
+  const map = h('canvas', { class: 'course-map' });
+  const profile = h('canvas', { class: 'course-profile', title: 'Click to choose where to start' });
+  const paint = () => {
+    const project = drawMap(map, c, '#e9efe4', 3);
+    const at = drawProfile(profile, c, 0, c.lapLength, { segments });
+    const p = c.centre(choice.start);
+    dot(map.getContext('2d')!, project(p.x, p.y), 6, '#ffc22e');
+    const lapStart = c.lapDistance(choice.start);
+    dot(profile.getContext('2d')!, at(lapStart), 6, '#ffc22e');
+  };
+  whenShown(paint);
+
+  const startText = h('output', {}, choice.start ? fmt.distU(choice.start) : 'Start line');
+  const start = h('input', {
+    type: 'range', min: 0, max: Math.max(0, Math.floor(finish - 500)), step: 100, value: choice.start, 'aria-label': 'Start point',
+    onInput: () => { setStart(Number(start.value)); },
+    onChange: () => render(),
+  });
+  const setStart = (d: number) => {
+    choice.start = d;
+    startText.textContent = d ? fmt.distU(d) : 'Start line';
+    paint();
+  };
+  profile.addEventListener('click', (e) => {
+    setStart(Math.min(finish - 500, Math.max(0, (e.offsetX / profile.clientWidth) * c.lapLength)));
+    render();
+  });
+
+  const past = rides.filter((r) => r.courseId === c.file.id && !r.demo
+    && r.startDistance <= choice.start + 20 && r.startDistance + r.distance > choice.start + 500);
+  if (!past.some((r) => r.id === choice.ghostId)) choice.ghostId = '';
+
+  const live = devices.link.trainer === 'live';
+  return h('div', { class: 'ride-layout' },
+    h('aside', { class: 'course-list' },
+      ...courses.map((x) => h('button', {
+        class: x === c ? 'course on' : 'course', onClick: () => { selectCourse(x); render(); },
+      },
+      h('strong', {}, x.file.name), h('span', {}, x.file.location),
+      h('span', {}, `${fmt.distU(x.lapLength)} ${x.isLoop ? 'per lap' : 'one way'}, ${fmt.height(x.gainPerLap)} up`))),
+      h('button', { onClick: () => void importGpx() }, 'Import a GPX route…')),
+    h('section', { class: 'course-view' },
+      h('div', { class: 'course-head' },
+        h('div', {}, h('h2', {}, c.file.name),
+          h('p', {}, `${fmt.distU(finish)}, ${fmt.height(c.gainPerLap * choice.laps)} of climbing. About ${fmt.time(estimateLap(c) * choice.laps).replace(/:\d\d$/, '')} h at ${Math.round(settings.ftp * 0.7)} W.`)),
+        c.file.id.startsWith('gpx-') ? h('button', {
+          class: 'danger', onClick: () => confirmDelete(`Remove "${c.file.name}"? Rides on it stay, but can no longer be raced or exported.`, 'Remove route', async () => {
+            await window.api.deleteCourse(c.file.id);
+            await loadCourses();
+            selectCourse(courses[0]);
+            render();
+          }),
+        }, 'Remove') : null),
+      h('div', { class: 'course-figure' }, map,
+        h('div', { class: 'segments' }, h('h3', {}, 'Climbs and sprints'),
+          h('ul', {}, ...(segments.length ? segments.map((s) => h('li', { class: s.kind },
+            h('strong', {}, s.name),
+            h('span', {}, `${fmt.dist(s.start)} ${fmt.distUnit()}: ${fmt.distU(s.end - s.start)} at ${fmt.pct(s.avgGrade)}`),
+            h('b', {}, best.has(s.id) ? fmt.time(best.get(s.id)!) : 'No time yet'))) : [h('li', {}, 'This route is too short or flat for segments.')])))),
+      profile,
+      h('div', { class: 'options' },
+        c.maxLaps > 1 ? h('label', {}, 'Laps',
+          h('select', { onChange: (e: Event) => { choice.laps = Number((e.target as HTMLSelectElement).value); choice.start = Math.min(choice.start, c.lapLength * choice.laps - 500); render(); } },
+            ...Array.from({ length: c.maxLaps }, (_, i) => h('option', { value: i + 1, selected: i + 1 === choice.laps }, String(i + 1))))) : null,
+        h('label', {}, h('span', {}, 'Start at ', startText), start),
+        h('label', {}, 'Race a past ride',
+          h('select', { disabled: !past.length, onChange: (e: Event) => { choice.ghostId = (e.target as HTMLSelectElement).value; } },
+            h('option', { value: '' }, past.length ? 'No' : 'None from this start point yet'),
+            ...past.map((r) => h('option', { value: r.id, selected: r.id === choice.ghostId },
+              `${fmt.date(r.startedAt)}, ${fmt.distU(r.distance)} in ${fmt.time(r.seconds)}`)))),
+        numberField('Simulated riders', settings.bots, 0, 40, (v) => void save({ bots: v }))),
+      h('div', { class: 'go' },
+        h('button', { class: 'primary large', disabled: !live, onClick: () => void startRide(false) }, 'Ride'),
+        h('button', { onClick: () => void startRide(true) }, 'Try without a trainer'),
+        live ? null : h('p', {}, devices.saved('trainer') ? 'Turn the pedals to wake the trainer.' : 'Set up your trainer first, under Trainer and sensors.')),
+      c.file.attribution ? h('p', { class: 'small' }, c.file.attribution) : null));
+}
+
+function numberField(label: string, value: number, min: number, max: number, onChange: (v: number) => void, step = 1): HTMLElement {
+  const input = h('input', { type: 'number', min, max, step, value: String(value), onChange: () => {
+    const v = Math.min(max, Math.max(min, Number(input.value) || min));
+    input.value = String(v);
+    onChange(v);
+  } });
+  return h('label', {}, label, input);
+}
+
+async function importGpx(): Promise<void> {
+  const r = await window.api.importGpx();
+  if (r.error) notice(r.error);
+  if (!r.course) return;
+  await loadCourses();
+  const c = courses.find((x) => x.file.id === r.course!.id);
+  if (c) selectCourse(c);
+  render();
+}
+
+async function startRide(demo: boolean): Promise<void> {
+  const c = course();
+  let ghost: Ghost | null = null;
+  if (choice.ghostId) {
+    const past = await window.api.ride(choice.ghostId);
+    if (past && Ghost.covers(past, choice.start)) ghost = new Ghost(past, choice.start);
+  }
+  const session = new RideSession({
+    course: c, laps: choice.laps, botCount: settings.bots, ftp: settings.ftp, ghost,
+    body: { riderKg: settings.riderKg, bikeKg: settings.bikeKg },
+    header: {
+      id: `ride-${Date.now()}`, courseId: c.file.id, courseName: c.file.name,
+      startedAt: new Date().toISOString(), startDistance: choice.start, demo,
+    },
+  });
+  riding = new RideScreen({
+    session, course: c, settings, devices, demo, best: bestEfforts(rides, c.file.id),
+    onDone: (ride) => void finishRide(ride),
+  });
+  (window as unknown as { __ride: unknown }).__ride = riding;
+  root.replaceChildren();
+}
+
+async function finishRide(ride: Ride): Promise<void> {
+  let fit: { fitPath: string } | null = null;
+  let problem = '';
+  try { fit = await window.api.endRide(ride); } catch (e) { problem = (e as Error).message; }
+  const before = bestEfforts(rides, ride.courseId);
+  rides = await window.api.rides();
+  riding = null;
+  root.replaceChildren(h('main', { class: 'summary' }, summary(ride, before, fit, problem)));
+}
+
+function summary(ride: Ride, before: Map<string, number>, fit: { fitPath: string } | null, problem: string): HTMLElement {
+  const c = courses.find((x) => x.file.id === ride.courseId)!;
+  const segments = findSegments(c);
+  const stat = (v: string, name: string) => h('div', { class: 'cell' }, h('b', {}, v), h('span', {}, name));
+  return h('section', { class: 'panel' },
+    h('h2', {}, ride.finished ? `${ride.courseName} finished` : ride.courseName),
+    h('div', { class: 'stats' },
+      stat(fmt.dist(ride.distance), fmt.distUnit()), stat(fmt.time(ride.seconds), 'time'), stat(fmt.height(ride.ascent), 'climbed'),
+      stat(String(ride.avgPower), 'avg watts'), stat(ride.avgHr ? String(ride.avgHr) : '--', 'avg bpm'),
+      stat(fmt.speed(ride.distance / Math.max(1, ride.seconds)), `avg ${fmt.speedUnit()}`)),
+    ride.efforts.length ? h('table', {},
+      h('thead', {}, h('tr', {}, ...['Segment', 'Lap', 'Time', 'Against your best'].map((t) => h('th', {}, t)))),
+      h('tbody', {}, ...ride.efforts.map((e) => {
+        const b = before.get(e.segmentId);
+        return h('tr', {},
+          h('td', {}, segments.find((s) => s.id === e.segmentId)?.name ?? e.segmentId), h('td', {}, String(e.lap + 1)),
+          h('td', {}, fmt.time(e.seconds)),
+          h('td', { class: b === undefined || e.seconds < b ? 'gold' : '' }, b === undefined ? 'First time' : fmt.gap(e.seconds - b)));
+      }))) : null,
+    h('p', {}, problem ? `The ride could not be saved: ${problem}`
+      : fit ? 'Saved. To add it to Garmin Connect, open connect.garmin.com, choose Import Data and drop in the FIT file.'
+        : 'This ride was under 30 seconds, so it was not saved.'),
+    ride.demo && fit ? h('p', {}, 'This was a try-out without a trainer, so it does not count towards your best times.') : null,
+    h('div', { class: 'row' },
+      h('button', { class: 'primary', onClick: () => { tab = 'ride'; render(); } }, 'Done'),
+      fit ? h('button', { onClick: () => void window.api.showFit(ride.id) }, 'Show FIT file') : null));
+}
+
+/* ---------- devices tab ---------- */
+
+let bleNote = '';
+let blePicking: SavedDevice['kind'] | null = null;
+let bleFound: { id: string; name: string }[] = [];
+
+function devicesTab(): HTMLElement {
+  const block = (kind: SavedDevice['kind'], title: string) => {
+    const saved = devices.saved(kind);
+    const found = devices.found.filter((d) => d.kind === kind && d.id !== saved?.id);
+    return h('section', { class: 'panel' },
+      h('h2', {}, title),
+      h('p', { class: `status ${devices.link[kind]}` }, saved
+        ? `${saved.name} over ${saved.via === 'ant' ? 'ANT+' : 'Bluetooth'}. ${LINK_TEXT[devices.link[kind]]}.` : 'Nothing chosen yet.'),
+      saved ? h('div', { class: 'row' },
+        saved.via === 'ble' && devices.link[kind] !== 'live' ? h('button', { class: 'primary', onClick: () => void pairBle(kind) }, 'Connect') : null,
+        h('button', { onClick: () => { devices.forget(kind); void useDevice(kind, null); } }, 'Forget')) : null,
+      h('ul', { class: 'found' }, ...found.map((d) => h('li', {}, h('span', {}, `${d.name} (ANT+)`),
+        h('button', { onClick: () => void useDevice(kind, d) }, 'Use this one')))),
+      blePicking === kind ? h('div', {},
+        h('ul', { class: 'found' }, ...bleFound.map((d) => h('li', {}, h('span', {}, `${d.name || 'Unnamed device'} (Bluetooth)`),
+          h('button', { onClick: () => window.api.pickBle(d.id) }, 'Use this one')))),
+        h('p', {}, 'Searching over Bluetooth…'),
+        h('button', { onClick: () => window.api.pickBle('') }, 'Stop searching'))
+        : h('button', { disabled: blePicking !== null, onClick: () => void pairBle(kind) }, 'Search Bluetooth'));
+  };
+  const { state, message } = devices.antState;
+  return h('div', { class: 'device-layout' },
+    h('section', { class: 'panel wide' },
+      h('h2', {}, 'ANT+ stick'),
+      h('p', { class: state === 'error' ? 'status lost' : 'status' }, state === 'error' ? message ?? '' : {
+        off: 'Search to find your trainer and heart rate monitor.',
+        scanning: 'Searching. Turn the pedals and wear the heart rate strap so both wake up.',
+        connected: 'Following your chosen devices.',
+      }[state]),
+      h('button', { class: 'primary', disabled: state === 'scanning', onClick: () => void devices.scanAnt() }, 'Search ANT+')),
+    block('trainer', 'Smart trainer'), block('heartRate', 'Heart rate monitor'),
+    bleNote ? h('p', { class: 'status lost wide' }, bleNote) : null);
+}
+
+async function useDevice(kind: SavedDevice['kind'], d: SavedDevice | null): Promise<void> {
+  if (d?.via === 'ant') devices.forget(kind);
+  await save({ devices: [...settings.devices.filter((x) => x.kind !== kind), ...(d ? [d] : [])] });
+  devices.found = devices.found.filter((x) => x.kind !== kind);
+  // Keep searching while the other device is still to be chosen.
+  if (!devices.found.length && (d?.via === 'ant' || devices.antState.state !== 'scanning')) await devices.connectAnt();
+  render();
+}
+
+async function pairBle(kind: SavedDevice['kind']): Promise<void> {
+  bleNote = '';
+  bleFound = [];
+  blePicking = kind;
+  render();
+  try {
+    await useDevice(kind, await devices.connectBle(kind));
+  } catch (e) {
+    const { name, message } = e as Error;
+    bleNote = name === 'NotFoundError' ? 'No Bluetooth device was chosen. Check that Bluetooth is on and that no other app is using the device.'
+      : `Could not connect over Bluetooth: ${message}`;
+  }
+  blePicking = null;
+  render();
+}
+
+/* ---------- history and settings ---------- */
+
+function historyTab(): HTMLElement {
+  if (!rides.length) return h('p', { class: 'empty' }, 'Your rides will be listed here once you have finished one.');
+  return h('table', {},
+    h('thead', {}, h('tr', {}, ...['Date', 'Course', 'Distance', 'Time', 'Climbed', 'Avg watts', 'Avg bpm', ''].map((t) => h('th', {}, t)))),
+    h('tbody', {}, ...rides.map((r) => h('tr', {},
+      h('td', {}, fmt.date(r.startedAt)), h('td', {}, r.demo ? `${r.courseName} (no trainer)` : r.courseName),
+      h('td', {}, fmt.distU(r.distance)), h('td', {}, fmt.time(r.seconds)), h('td', {}, fmt.height(r.ascent)),
+      h('td', {}, String(r.avgPower)), h('td', {}, r.avgHr ? String(r.avgHr) : '--'),
+      h('td', { class: 'row' },
+        h('button', { onClick: () => void window.api.showFit(r.id).then((ok) => { if (!ok) notice('This ride could not be found.'); }, (e: Error) => notice(e.message)) }, 'Show FIT file'),
+        h('button', { class: 'danger', onClick: () => confirmDelete(`Delete your ride from ${fmt.date(r.startedAt)}? Its segment times go too. The FIT file stays in your Documents folder.`, 'Delete ride', async () => {
+          await window.api.deleteRide(r.id);
+          rides = await window.api.rides();
+          render();
+        }) }, 'Delete'))))));
+}
+
+function settingsTab(): HTMLElement {
+  const lb = settings.units === 'imperial';
+  const weight = (label: string, key: 'riderKg' | 'bikeKg', lo: number, hi: number) => {
+    const k = lb ? 2.20462 : 1;
+    return numberField(`${label} (${lb ? 'lb' : 'kg'})`, Math.round(settings[key] * k * 10) / 10, Math.round(lo * k), Math.round(hi * k),
+      (v) => void save({ [key]: v / k }), 0.1);
+  };
+  const feel = h('output', {}, `${Math.round(settings.trainerFeel * 100)}%`);
+  return h('div', { class: 'panel settings-form' },
+    weight('Your weight', 'riderKg', 30, 200), weight('Bike weight', 'bikeKg', 4, 30),
+    numberField('FTP, the watts you can hold for an hour', settings.ftp, 50, 600, (v) => void save({ ftp: v })),
+    h('label', {}, 'Units', h('select', { onChange: (e: Event) => void save({ units: (e.target as HTMLSelectElement).value as Settings['units'] }).then(render) },
+      h('option', { value: 'metric', selected: !lb }, 'Kilometres and kilograms'), h('option', { value: 'imperial', selected: lb }, 'Miles and pounds'))),
+    h('label', {}, h('span', {}, 'Hill strength on the trainer ', feel),
+      h('input', { type: 'range', min: 0, max: 100, step: 5, value: Math.round(settings.trainerFeel * 100),
+        onInput: (e: Event) => { feel.textContent = `${(e.target as HTMLInputElement).value}%`; },
+        onChange: (e: Event) => void save({ trainerFeel: Number((e.target as HTMLInputElement).value) / 100 }) }),
+      h('span', { class: 'small' }, 'At 100% the trainer gets the real gradient. Lower it for easier gearing on steep climbs. Your speed on screen always uses the real hill.')),
+    h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: settings.sound,
+      onChange: (e: Event) => void save({ sound: (e.target as HTMLInputElement).checked }) }), 'Play a sound after each segment'),
+    h('p', { class: 'small' }, `Version ${window.api.version}`));
+}
+
+/* ---------- start-up ---------- */
+
+async function loadCourses(): Promise<void> {
+  courses = (await window.api.courses()).flatMap((f: CourseFile) => {
+    try { return [new Course(f)]; } catch { return []; }
+  });
+}
+
+async function main(): Promise<void> {
+  settings = await window.api.settings();
+  setUnits(settings.units);
+  devices = new Devices(settings);
+  let last = '';
+  devices.onChange = () => {
+    // Redraw only on real changes, so a slider being dragged is not replaced under the pointer.
+    const now = JSON.stringify([devices.link, devices.antState, devices.found]);
+    if (now !== last) { last = now; render(); }
+  };
+  window.api.onBleFound((list) => { bleFound = list; if (blePicking) render(); });
+  await loadCourses();
+  rides = await window.api.rides();
+  selectCourse(courses[0]);
+  window.addEventListener('resize', () => { if (tab === 'ride') render(); });
+  render();
+  await devices.connectAnt();
+}
+
+void main();

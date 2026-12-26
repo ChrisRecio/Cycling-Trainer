@@ -1,0 +1,123 @@
+import type { SegmentEffort } from './segments';
+
+/** One second of riding. Columns are parallel arrays to keep ride files small. */
+export interface RideSamples {
+  /** Ride time in seconds; stops while paused. */
+  t: number[];
+  /** Real time in seconds since the ride began. */
+  wall: number[];
+  /** Course distance in metres, counted from the start line of lap one. */
+  d: number[];
+  power: number[];
+  hr: number[];
+  cadence: number[];
+  speed: number[];
+}
+
+export interface RideSummary {
+  id: string;
+  courseId: string;
+  courseName: string;
+  startedAt: string; // ISO time
+  startDistance: number;
+  distance: number;
+  seconds: number;
+  ascent: number;
+  avgPower: number;
+  avgHr: number;
+  finished: boolean;
+  /** Ridden in demo mode, without a trainer. */
+  demo: boolean;
+}
+
+export interface Ride extends RideSummary {
+  samples: RideSamples;
+  efforts: SegmentEffort[];
+}
+
+export type RideHeader = Pick<Ride, 'id' | 'courseId' | 'courseName' | 'startedAt' | 'startDistance' | 'demo'>;
+
+export function emptySamples(): RideSamples {
+  return { t: [], wall: [], d: [], power: [], hr: [], cadence: [], speed: [] };
+}
+
+export const SAMPLE_KEYS = ['t', 'wall', 'd', 'power', 'hr', 'cadence', 'speed'] as const;
+
+/** Mean of the values above zero, so sensor dropouts don't drag heart rate down. */
+function meanPositive(v: number[]): number {
+  let sum = 0;
+  let n = 0;
+  for (const x of v) if (x > 0) { sum += x; n++; }
+  return n ? Math.round(sum / n) : 0;
+}
+
+export function summarize(
+  header: RideHeader, samples: RideSamples, efforts: SegmentEffort[],
+  elevation: (d: number) => number, finished: boolean,
+): Ride {
+  const n = samples.t.length;
+  let ascent = 0;
+  for (let i = 1; i < n; i++) ascent += Math.max(0, elevation(samples.d[i]) - elevation(samples.d[i - 1]));
+  const powerSum = samples.power.reduce((a, b) => a + b, 0);
+  return {
+    ...header,
+    distance: n ? samples.d[n - 1] - header.startDistance : 0,
+    seconds: n ? samples.t[n - 1] : 0,
+    ascent, avgPower: n ? Math.round(powerSum / n) : 0, avgHr: meanPositive(samples.hr),
+    finished, samples, efforts,
+  };
+}
+
+/** Best time for each segment over earlier rides. */
+export function bestEfforts(rides: Pick<Ride, 'courseId' | 'efforts' | 'demo'>[], courseId: string): Map<string, number> {
+  const best = new Map<string, number>();
+  for (const r of rides) {
+    if (r.courseId !== courseId || r.demo) continue;
+    for (const e of r.efforts) {
+      const b = best.get(e.segmentId);
+      if (b === undefined || e.seconds < b) best.set(e.segmentId, e.seconds);
+    }
+  }
+  return best;
+}
+
+function interpolate(xs: number[], ys: number[], x: number): number {
+  let lo = 0;
+  let hi = xs.length - 1;
+  if (x <= xs[0]) return ys[0];
+  if (x >= xs[hi]) return ys[hi];
+  while (hi - lo > 1) {
+    const mid = (lo + hi) >> 1;
+    if (xs[mid] <= x) lo = mid; else hi = mid;
+  }
+  const span = xs[hi] - xs[lo];
+  return span > 0 ? ys[lo] + ((ys[hi] - ys[lo]) * (x - xs[lo])) / span : ys[lo];
+}
+
+/** Replays a past ride, lined up so it passes your start point as you set off. */
+export class Ghost {
+  private readonly t0: number;
+  readonly finalDistance: number;
+
+  constructor(readonly ride: Pick<Ride, 'samples' | 'startedAt'>, startDistance: number) {
+    const { d, t } = ride.samples;
+    if (!Ghost.covers(ride, startDistance)) throw new Error('That ride does not pass your start point.');
+    this.t0 = interpolate(d, t, startDistance);
+    this.finalDistance = d[d.length - 1];
+  }
+
+  static covers(ride: Pick<Ride, 'samples'>, startDistance: number): boolean {
+    const { d } = ride.samples;
+    return d.length > 1 && d[0] <= startDistance + 20 && d[d.length - 1] > startDistance + 20;
+  }
+
+  distanceAt(rideTime: number): number {
+    return interpolate(this.ride.samples.t, this.ride.samples.d, this.t0 + rideTime);
+  }
+
+  /** Seconds you are ahead (+) or behind (-) at your current distance; null once the ghost's ride ended before it. */
+  lead(rideTime: number, distance: number): number | null {
+    if (distance > this.finalDistance) return null;
+    return interpolate(this.ride.samples.d, this.ride.samples.t, distance) - this.t0 - rideTime;
+  }
+}

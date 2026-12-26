@@ -1,0 +1,95 @@
+/**
+ * Starts the real app, takes a short ride without a trainer, and checks that it was saved.
+ * Usage: node tests/app/smoke.mjs [path to installed app] ; set SHOTS=<folder> to keep screenshots.
+ */
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { _electron } from 'playwright-core';
+
+const packaged = process.argv[2];
+const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ct-app-'));
+const shots = process.env.SHOTS;
+const env = { ...process.env, CYCLING_TRAINER_TEST_DIR: dir };
+delete env.NODE_OPTIONS;
+const app = await _electron.launch({
+  ...(packaged ? { executablePath: packaged } : {}),
+  args: [...(packaged ? [] : ['.']), '--no-sandbox', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'],
+  env,
+});
+const errors = [];
+const shot = async (page, name) => { if (shots) await page.screenshot({ path: path.join(shots, `${name}.png`) }); };
+let failed = false;
+try {
+  const page = await app.firstWindow();
+  page.on('pageerror', (e) => errors.push(String(e)));
+  page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
+  await page.getByRole('heading', { name: 'Ironman Lake Placid' }).waitFor();
+  await shot(page, 'home');
+  assert.equal(await page.locator('.go .primary').isDisabled(), true, 'needs a trainer');
+
+  await page.getByRole('button', { name: 'Trainer and sensors' }).click();
+  await page.getByRole('button', { name: 'Search ANT+' }).click();
+  // Machines that run this have no ANT+ stick, so this also proves the USB code loads and reports it.
+  await page.getByText('No USB ANT+ stick found.').waitFor({ timeout: 15000 });
+  await shot(page, 'devices');
+
+  await page.getByRole('button', { name: 'Settings' }).click();
+  await shot(page, 'settings');
+  await page.getByRole('navigation').getByRole('button', { name: 'Ride', exact: true }).click();
+  await page.getByRole('button', { name: /Mont-Tremblant/ }).click();
+  await page.getByRole('heading', { name: 'Ironman Mont-Tremblant' }).waitFor();
+  await page.getByRole('button', { name: 'Try without a trainer' }).click();
+  await page.locator('section.ride canvas').first().waitFor({ timeout: 60000 });
+
+  // Ride two minutes at once instead of waiting for them.
+  const state = await page.evaluate(() => {
+    const ride = window.__ride;
+    ride.hold();
+    ride.step(120, { power: 220, cadence: 88, hr: 145 });
+    ride.drawOnce();
+    const { session } = ride.o;
+    return { distance: session.distance, time: session.time, triangles: ride.world.renderer.info.render.triangles };
+  });
+  assert.ok(state.distance > 700, `rode ${state.distance} m`);
+  assert.ok(state.triangles > 50000, `drew ${state.triangles} triangles`);
+  await shot(page, 'ride');
+
+  if (shots) {
+    for (const [name, d, view, course] of JSON.parse(process.env.VIEWS ?? '[]')) {
+      void course;
+      await page.evaluate(([at, v]) => {
+        const r = window.__ride;
+        r.o.session.distance = at;
+        for (const b of r.o.session.bots.bots) b.d = at + (b.d - at) % 200;
+        r.o.session.bots.bots.forEach((b, i) => { b.d = at + 6 + i * 9 - 40; });
+        r.step(3, { power: 230, cadence: 88, hr: 150 });
+        r.world.camHeading = null;
+        r.drawOnce(v);
+      }, [d, view]);
+      await shot(page, name);
+    }
+  }
+  await page.keyboard.press('Escape');
+  await page.evaluate(() => { window.__ride.drawOnce(); });
+  await page.getByRole('button', { name: 'End and save ride' }).click();
+  await page.getByText('Saved. To add it to Garmin Connect').waitFor();
+  await shot(page, 'summary');
+  const fits = fs.readdirSync(path.join(dir, 'fit'));
+  assert.equal(fits.length, 1);
+  assert.ok(fs.statSync(path.join(dir, 'fit', fits[0])).size > 2000);
+  await page.getByRole('button', { name: 'Done' }).click();
+  await page.getByRole('button', { name: 'Past rides' }).click();
+  await page.getByRole('button', { name: 'Show FIT file' }).waitFor();
+  await shot(page, 'history');
+  assert.deepEqual(errors, []);
+  console.log(`App check passed: ${Math.round(state.distance)} m ridden, ${fits[0]} saved.`);
+} catch (e) {
+  failed = true;
+  console.error(e, errors);
+} finally {
+  await app.close();
+  fs.rmSync(dir, { recursive: true, force: true });
+}
+process.exit(failed ? 1 : 0);

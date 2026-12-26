@@ -1,0 +1,190 @@
+import { Decoder, Stream } from '@garmin/fitsdk';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { Store } from '../src/main/store';
+import { Course } from '../src/shared/course';
+import { encodeFit } from '../src/shared/fit';
+import { CDA, CRR, steadySpeed } from '../src/shared/physics';
+import { bestEfforts, Ghost, type RideHeader } from '../src/shared/rides';
+import { RideSession } from '../src/shared/session';
+import { bundled, straight } from './helpers';
+
+const body = { riderKg: 75, bikeKg: 9 };
+const header = (o: Partial<RideHeader> = {}): RideHeader => ({
+  id: 'ride-1', courseId: 'test', courseName: 'Test road', startedAt: '2026-12-26T15:00:00.000Z', startDistance: 0, demo: false, ...o,
+});
+const session = (course: Course, o: { start?: number; ghost?: Ghost; bots?: number; laps?: number } = {}) => new RideSession({
+  course, header: header({ courseId: course.file.id, startDistance: o.start ?? 0 }), body, laps: o.laps ?? 1,
+  botCount: o.bots ?? 0, ftp: 200, ghost: o.ghost ?? null, seed: 7,
+});
+const ride = (s: RideSession, seconds: number, power: number) => {
+  for (let i = 0; i < seconds * 10 && !s.finished; i++) s.tick(0.1, { power, cadence: 85, hr: 140 });
+};
+
+describe('physics', () => {
+  it.each([[200, 0], [250, 0.08], [150, 0.03]])('balances %i W at gradient %f', (power, grade) => {
+    const v = steadySpeed(body, power, grade);
+    const slope = Math.atan(grade);
+    const force = 84 * 9.80665 * (Math.sin(slope) + CRR * Math.cos(slope)) + 0.5 * 1.225 * CDA * v * v;
+    expect(force * v).toBeCloseTo(power * 0.976, 0);
+  });
+
+  it('gives familiar speeds', () => {
+    expect(steadySpeed(body, 200, 0) * 3.6).toBeGreaterThan(32);
+    expect(steadySpeed(body, 200, 0) * 3.6).toBeLessThan(37);
+    expect(steadySpeed(body, 0, -0.05) * 3.6).toBeGreaterThan(45);
+    expect(steadySpeed(body, 0, 0.05)).toBe(0);
+  });
+});
+
+describe('ride session', () => {
+  it('waits for pedalling, pauses by itself at a standstill and resumes', () => {
+    const s = session(straight(3000, () => 100));
+    ride(s, 5, 0);
+    expect(s.time).toBe(0);
+    ride(s, 20, 200);
+    expect(s.running).toBe(true);
+    ride(s, 300, 0);
+    expect(s.waiting).toBe(true);
+    const at = s.time;
+    ride(s, 10, 0);
+    expect(s.time).toBe(at);
+    ride(s, 1, 150);
+    expect(s.time).toBeGreaterThan(at);
+  });
+
+  it('times a climb and keeps the best', () => {
+    const c = straight(5000, (d) => 100 + Math.min(80, Math.max(0, d - 1500) * 0.05));
+    const slow = session(c); ride(slow, 3000, 180);
+    const fast = session(c); ride(fast, 3000, 260);
+    const a = slow.timer.efforts.find((e) => e.segmentId.startsWith('climb'))!;
+    const b = fast.timer.efforts.find((e) => e.segmentId.startsWith('climb'))!;
+    expect(b.seconds).toBeLessThan(a.seconds);
+    const best = bestEfforts([slow.toRide(), fast.toRide(), { ...fast.toRide(), demo: true, efforts: [{ ...b, seconds: 1 }] }], 'test');
+    expect(best.get(a.segmentId)).toBe(b.seconds);
+  });
+
+  it('does not time a segment joined halfway', () => {
+    const c = straight(5000, (d) => 100 + Math.min(80, Math.max(0, d - 1500) * 0.05));
+    const s = session(c, { start: 2000 });
+    ride(s, 3000, 250);
+    expect(s.finished).toBe(true);
+    expect(s.timer.efforts.some((e) => e.segmentId.startsWith('climb'))).toBe(false);
+  });
+
+  it('replays a past ride as a ghost, from any shared start point', () => {
+    const c = straight(6000, () => 100);
+    const old = session(c); ride(old, 3000, 180);
+    const past = old.toRide();
+    const now = session(c, { start: 1000, ghost: new Ghost(past, 1000) });
+    ride(now, 120, 280);
+    expect(now.ghost!.distanceAt(0)).toBeCloseTo(1000, 0);
+    expect(now.distance).toBeGreaterThan(now.ghost!.distanceAt(now.time));
+    expect(now.ghost!.lead(now.time, now.distance)!).toBeGreaterThan(0);
+    expect(Ghost.covers(past, 7000)).toBe(false);
+  });
+
+  it('keeps simulated riders around the rider for a long stretch', () => {
+    const c = new Course(bundled('ironman-lake-placid'));
+    const s = session(c, { bots: 14, start: 5000, laps: 2 });
+    let near = 0;
+    for (let m = 0; m < 60; m++) {
+      ride(s, 60, 160);
+      near += s.bots.bots.filter((b) => Math.abs(b.d - s.distance) < 800).length;
+      for (const b of s.bots.bots) expect(Number.isFinite(b.d) && b.speed < 30).toBe(true);
+    }
+    expect(near / 60).toBeGreaterThan(6);
+  });
+
+  it('rides both laps of Lake Placid to the finish', () => {
+    const c = new Course(bundled('ironman-lake-placid'));
+    const s = session(c, { laps: 2 });
+    ride(s, 12 * 3600, 180);
+    expect(s.finished).toBe(true);
+    const r = s.toRide();
+    expect(r.distance).toBeCloseTo(c.lapLength * 2, -1);
+    expect(r.ascent).toBeGreaterThan(1850);
+    expect(r.seconds / 3600).toBeGreaterThan(5);
+    expect(r.seconds / 3600).toBeLessThan(7.5);
+    expect(new Set(s.timer.efforts.map((e) => e.lap))).toEqual(new Set([0, 1]));
+  });
+});
+
+describe('FIT file', () => {
+  it('is read correctly by the official Garmin decoder', () => {
+    const c = new Course({ ...bundled('ironman-mont-tremblant') });
+    const s = session(c, { start: 4000 });
+    ride(s, 300, 210);
+    s.paused = true; ride(s, 60, 0); s.paused = false;
+    ride(s, 120, 190);
+    const r = s.toRide();
+    const bytes = encodeFit(r, c);
+    const decoder = new Decoder(Stream.fromByteArray([...bytes]));
+    expect(decoder.isFIT()).toBe(true);
+    expect(decoder.checkIntegrity()).toBe(true);
+    const { messages, errors } = decoder.read();
+    expect(errors).toEqual([]);
+    const m = messages as Record<string, Record<string, unknown>[]>;
+    expect(m.fileIdMesgs[0].type).toBe('activity');
+    const [ses] = m.sessionMesgs;
+    expect(ses.sport).toBe('cycling');
+    expect(ses.subSport).toBe('virtualActivity');
+    expect(ses.totalDistance as number).toBeCloseTo(r.distance, 0);
+    expect(ses.totalTimerTime as number).toBeCloseTo(420, 0);
+    expect(ses.totalElapsedTime as number).toBeCloseTo(480, -1);
+    expect(ses.avgPower as number).toBeCloseTo(204, -1);
+    expect(ses.startTime).toEqual(new Date('2026-12-26T15:00:00Z'));
+    expect(m.recordMesgs.length).toBeGreaterThan(400);
+    const rec = m.recordMesgs[200];
+    expect(rec.power).toBe(210);
+    expect(rec.heartRate).toBe(140);
+    expect(rec.cadence).toBe(85);
+    const p = c.centre(r.samples.d[200]);
+    const [lon, lat] = c.toLonLat(p.x, p.y);
+    expect((rec.positionLat as number) * (180 / 2 ** 31)).toBeCloseTo(lat, 4);
+    expect((rec.positionLong as number) * (180 / 2 ** 31)).toBeCloseTo(lon, 4);
+    expect(rec.altitude as number).toBeCloseTo(p.z, 0);
+    expect(m.eventMesgs.map((e) => e.eventType)).toEqual(['start', 'stop', 'start', 'stopAll']);
+  });
+});
+
+describe('saved files', () => {
+  let dir: string;
+  let store: Store;
+  beforeEach(() => {
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ct-'));
+    store = new Store(path.join(dir, 'data'), path.resolve('courses'), path.join(dir, 'fit'));
+  });
+  afterEach(() => fs.rmSync(dir, { recursive: true, force: true }));
+
+  const lakePlacid = () => new Course(bundled('ironman-lake-placid'));
+
+  it('saves a ride with its FIT file', () => {
+    const s = session(lakePlacid()); ride(s, 60, 200);
+    const saved = store.endRide(s.toRide())!;
+    expect(fs.existsSync(saved.fitPath)).toBe(true);
+    expect(store.rides()).toHaveLength(1);
+    expect(store.ride('ride-1')!.samples.t.length).toBeGreaterThan(55);
+    fs.rmSync(saved.fitPath);
+    expect(fs.existsSync(store.fitPath('ride-1')!)).toBe(true);
+  });
+
+  it('recovers a ride after a crash, even with a torn last line', () => {
+    const s = session(lakePlacid()); ride(s, 90, 200);
+    store.beginRide(header({ courseId: 'ironman-lake-placid', courseName: 'Ironman Lake Placid' }));
+    store.logRide(s.samples, []);
+    fs.appendFileSync(path.join(dir, 'data', 'ride-in-progress.jsonl'), '{"rows":{"t":[9');
+    const r = store.recover()!;
+    expect(Math.abs(r.distance - s.distance)).toBeLessThan(15); // at most the last second
+    expect(store.rides()).toHaveLength(1);
+    expect(store.recover()).toBeNull();
+  });
+
+  it('drops rides under 30 seconds and rejects unsafe names', () => {
+    const s = session(lakePlacid()); ride(s, 10, 200);
+    expect(store.endRide(s.toRide())).toBeNull();
+    expect(() => store.ride('../settings')).toThrow();
+  });
+});

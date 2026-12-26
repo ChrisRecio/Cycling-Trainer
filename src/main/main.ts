@@ -1,0 +1,178 @@
+import { app, BrowserWindow, dialog, ipcMain, Menu, powerSaveBlocker, shell } from 'electron';
+import { randomUUID } from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
+import type { AntEvent, SavedDevice, Settings } from '../shared/api';
+import type { TrainerData } from '../shared/fec';
+import { parseGpx } from '../shared/gpx';
+import type { Ride, RideHeader, RideSamples } from '../shared/rides';
+import type { SegmentEffort } from '../shared/segments';
+import { AntStick, type AntDevice } from './ant/stick';
+import { openStick } from './ant/usb';
+import { Store } from './store';
+
+const TEST_DIR = process.env.CYCLING_TRAINER_TEST_DIR; // keeps automated tests away from real rides
+if (TEST_DIR) app.setPath('userData', path.join(TEST_DIR, 'data'));
+if (!app.requestSingleInstanceLock()) app.quit();
+
+let win: BrowserWindow | null = null;
+let store: Store;
+
+/* ---------- ANT+ ---------- */
+
+let stick: AntStick | null = null;
+let wanted: 'off' | 'scan' | 'connect' = 'off';
+let retry: ReturnType<typeof setTimeout> | null = null;
+let queue: Promise<void> = Promise.resolve();
+
+const send = (e: AntEvent) => { if (win && !win.isDestroyed()) win.webContents.send('ant', e); };
+const label = (d: AntDevice) => `${d.kind === 'trainer' ? 'Trainer' : 'Heart rate monitor'} ${d.id}`;
+
+/** Requests run one at a time, because the stick can only follow one conversation. */
+function antMode(mode: typeof wanted): Promise<void> {
+  wanted = mode;
+  if (retry) clearTimeout(retry);
+  retry = null;
+  queue = queue.then(() => applyAnt(mode));
+  return queue;
+}
+
+async function applyAnt(mode: typeof wanted): Promise<void> {
+  if (mode !== wanted) return; // a newer request replaced this one
+  const devices = store.settings().devices.filter((d) => d.via === 'ant');
+  if (mode === 'off' || (mode === 'connect' && !devices.length)) {
+    await stick?.close().catch(() => {});
+    stick = null;
+    send({ type: 'status', state: 'off' });
+    return;
+  }
+  try {
+    if (!stick) {
+      stick = new AntStick(await openStick());
+      const mine = stick;
+      mine.on('found', (d: AntDevice) => send({ type: 'found', device: { kind: d.kind, via: 'ant', id: String(d.id), name: label(d) } }));
+      mine.on('data', (data: TrainerData) => send({ type: 'data', data }));
+      mine.on('signal', (kind: SavedDevice['kind'], live: boolean) => send({ type: 'signal', kind, live }));
+      mine.on('lost', (e: Error) => {
+        if (stick !== mine) return;
+        void mine.close().catch(() => {});
+        stick = null;
+        fail(e);
+      });
+    }
+    if (mode === 'scan') await stick.scan();
+    else {
+      const { riderKg, bikeKg } = store.settings();
+      await stick.connect(devices.map((d) => ({ kind: d.kind, id: Number(d.id) })), { riderKg, bikeKg });
+    }
+    send({ type: 'status', state: mode === 'scan' ? 'scanning' : 'connected' });
+  } catch (e) {
+    await stick?.close().catch(() => {});
+    stick = null;
+    fail(e as Error);
+  }
+}
+
+function fail(e: Error): void {
+  send({ type: 'signal', kind: 'trainer', live: false });
+  send({ type: 'signal', kind: 'heartRate', live: false });
+  send({ type: 'status', state: 'error', message: e.message });
+  const mode = wanted;
+  if (mode !== 'off' && !retry) retry = setTimeout(() => { retry = null; void antMode(mode); }, 4000);
+}
+
+/* ---------- window ---------- */
+
+function createWindow(): void {
+  win = new BrowserWindow({
+    width: 1440, height: 860, minWidth: 1024, minHeight: 640, show: false,
+    backgroundColor: '#10201d', title: 'Cycling Trainer',
+    webPreferences: {
+      preload: path.join(__dirname, 'preload.cjs'),
+      contextIsolation: true, nodeIntegration: false, sandbox: true,
+      backgroundThrottling: false, // keep riding while another window is in front
+    },
+  });
+  win.once('ready-to-show', () => { if (!TEST_DIR) win?.maximize(); win?.show(); });
+  win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  win.webContents.on('will-navigate', (e) => e.preventDefault());
+
+  let pick: ((id: string) => void) | null = null;
+  win.webContents.on('select-bluetooth-device', (event, devices, callback) => {
+    event.preventDefault(); // the list keeps growing until something is picked
+    pick = callback;
+    win?.webContents.send('ble-found', devices.map((d) => ({ id: d.deviceId, name: d.deviceName })));
+  });
+  ipcMain.removeAllListeners('ble-pick');
+  ipcMain.on('ble-pick', (_e, id: string) => { pick?.(id); pick = null; });
+
+  void win.loadFile(path.join(__dirname, 'renderer', 'index.html'));
+  win.on('closed', () => { win = null; });
+}
+
+function registerIpc(): void {
+  const handle = <A extends unknown[], R>(name: string, fn: (...args: A) => R) =>
+    ipcMain.handle(name, (_e, ...args) => fn(...(args as A)));
+
+  handle('settings', () => store.settings());
+  handle('saveSettings', (s: Settings) => {
+    const saved = store.saveSettings(s);
+    stick?.setBody(saved);
+    return saved;
+  });
+  handle('courses', () => store.courses());
+  handle('importGpx', async () => {
+    const r = await dialog.showOpenDialog(win!, {
+      title: 'Import a GPX route', properties: ['openFile'], filters: [{ name: 'GPX route', extensions: ['gpx'] }],
+    });
+    if (r.canceled || !r.filePaths[0]) return {};
+    try {
+      const file = r.filePaths[0];
+      const course = parseGpx(fs.readFileSync(file, 'utf8'), path.basename(file, path.extname(file)), `gpx-${randomUUID()}`);
+      store.addCourse(course);
+      return { course };
+    } catch (e) {
+      return { error: (e as Error).message };
+    }
+  });
+  handle('deleteCourse', (id: string) => store.deleteCourse(id));
+  handle('rides', () => store.rides());
+  handle('ride', (id: string) => store.ride(id));
+  handle('deleteRide', (id: string) => store.deleteRide(id));
+
+  let awake: number | null = null;
+  handle('beginRide', (h: RideHeader) => {
+    store.beginRide(h);
+    awake ??= powerSaveBlocker.start('prevent-display-sleep');
+  });
+  handle('logRide', (rows: RideSamples, efforts: SegmentEffort[]) => store.logRide(rows, efforts));
+  handle('endRide', (ride: Ride) => {
+    if (awake !== null) powerSaveBlocker.stop(awake);
+    awake = null;
+    return store.endRide(ride);
+  });
+  handle('showFit', (id: string) => {
+    const p = store.fitPath(id);
+    if (p) shell.showItemInFolder(p);
+    return !!p;
+  });
+  handle('antScan', () => antMode('scan'));
+  handle('antConnect', () => antMode('connect'));
+  handle('antStop', () => antMode('off'));
+  ipcMain.on('setGrade', (_e, percent: number) => { if (Number.isFinite(percent)) stick?.setGrade(percent); });
+}
+
+app.on('second-instance', () => { win?.restore(); win?.focus(); });
+
+void app.whenReady().then(() => {
+  Menu.setApplicationMenu(null);
+  const fitDir = TEST_DIR ? path.join(TEST_DIR, 'fit') : path.join(app.getPath('documents'), 'Cycling Trainer');
+  store = new Store(app.getPath('userData'), path.join(app.getAppPath(), 'courses'), fitDir);
+  try { store.recover(); } catch (e) { console.error('Could not recover the last ride:', e); }
+  registerIpc();
+  createWindow();
+});
+
+app.on('window-all-closed', () => {
+  void antMode('off').finally(() => app.quit());
+});
