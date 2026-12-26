@@ -1,8 +1,9 @@
 import type { BikeId } from './bikes';
 import type { CourseFile } from './course';
-import type { TrainerData } from './fec';
+import type { TrainerData, TrainerLoad } from './fec';
 import type { Ride, RideHeader, RideSamples, RideSummary } from './rides';
 import type { SegmentEffort } from './segments';
+import type { Workout } from './workout';
 
 export interface SavedDevice { kind: 'trainer' | 'heartRate'; via: 'ant' | 'ble'; id: string; name: string }
 
@@ -41,6 +42,10 @@ export interface Api {
   courses(): Promise<CourseFile[]>;
   importGpx(): Promise<{ course?: CourseFile; error?: string }>;
   deleteCourse(id: string): Promise<void>;
+  /** The rider's own workouts; the built-in ones are part of the app. */
+  workouts(): Promise<Workout[]>;
+  saveWorkout(w: Workout): Promise<Workout>;
+  deleteWorkout(id: string): Promise<void>;
   rides(): Promise<RideWithEfforts[]>;
   ride(id: string): Promise<Ride | null>;
   deleteRide(id: string): Promise<void>;
@@ -53,7 +58,7 @@ export interface Api {
   antScan(): Promise<void>;
   antConnect(): Promise<void>;
   antStop(): Promise<void>;
-  setGrade(percent: number): void;
+  setLoad(load: TrainerLoad): void;
   onAnt(fn: (e: AntEvent) => void): void;
   /** Bluetooth devices seen while a search is open. */
   onBleFound(fn: (devices: { id: string; name: string }[]) => void): void;

@@ -4,13 +4,13 @@ import type { Api } from '../shared/api';
 const call = (name: string) => (...args: unknown[]) => ipcRenderer.invoke(name, ...args);
 
 const api = {
-  setGrade: (percent: number) => ipcRenderer.send('setGrade', percent),
+  setLoad: (load: unknown) => ipcRenderer.send('setLoad', load),
   onAnt: (fn: Parameters<Api['onAnt']>[0]) => { ipcRenderer.on('ant', (_e, v) => fn(v)); },
   onBleFound: (fn: Parameters<Api['onBleFound']>[0]) => { ipcRenderer.on('ble-found', (_e, v) => fn(v)); },
   pickBle: (id: string) => ipcRenderer.send('ble-pick', id),
   version: __APP_VERSION__,
   ...Object.fromEntries([
-    'settings', 'saveSettings', 'courses', 'importGpx', 'deleteCourse', 'rides', 'ride', 'deleteRide',
+    'settings', 'saveSettings', 'courses', 'importGpx', 'deleteCourse', 'workouts', 'saveWorkout', 'deleteWorkout', 'rides', 'ride', 'deleteRide',
     'beginRide', 'logRide', 'endRide', 'showFit', 'antScan', 'antConnect', 'antStop',
   ].map((name) => [name, call(name)])),
 };

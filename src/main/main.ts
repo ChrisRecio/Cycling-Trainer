@@ -3,10 +3,11 @@ import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import type { AntEvent, SavedDevice, Settings } from '../shared/api';
-import type { TrainerData } from '../shared/fec';
+import type { TrainerData, TrainerLoad } from '../shared/fec';
 import { parseGpx } from '../shared/gpx';
 import type { Ride, RideHeader, RideSamples } from '../shared/rides';
 import type { SegmentEffort } from '../shared/segments';
+import type { Workout } from '../shared/workout';
 import { AntStick, type AntDevice } from './ant/stick';
 import { openStick } from './ant/usb';
 import { Store } from './store';
@@ -136,6 +137,9 @@ function registerIpc(): void {
     }
   });
   handle('deleteCourse', (id: string) => store.deleteCourse(id));
+  handle('workouts', () => store.workouts());
+  handle('saveWorkout', (w: Workout) => store.saveWorkout(w));
+  handle('deleteWorkout', (id: string) => store.deleteWorkout(id));
   handle('rides', () => store.rides());
   handle('ride', (id: string) => store.ride(id));
   handle('deleteRide', (id: string) => store.deleteRide(id));
@@ -159,7 +163,9 @@ function registerIpc(): void {
   handle('antScan', () => antMode('scan'));
   handle('antConnect', () => antMode('connect'));
   handle('antStop', () => antMode('off'));
-  ipcMain.on('setGrade', (_e, percent: number) => { if (Number.isFinite(percent)) stick?.setGrade(percent); });
+  ipcMain.on('setLoad', (_e, load: TrainerLoad) => {
+    if (Number.isFinite('watts' in load ? load.watts : load.grade)) stick?.setLoad(load);
+  });
 }
 
 app.on('second-instance', () => { win?.restore(); win?.focus(); });
