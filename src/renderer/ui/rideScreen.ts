@@ -3,7 +3,7 @@ import type { Course } from '../../shared/course';
 import { SAMPLE_KEYS, type Ride, type RideSamples } from '../../shared/rides';
 import type { RiderInput, RideSession } from '../../shared/session';
 import type { Devices } from '../devices';
-import { World } from '../world/world';
+import { World, type WorldAssets } from '../world/world';
 import { dot, drawMap, drawProfile, gradeColor } from './charts';
 import { fmt, h } from './dom';
 
@@ -14,6 +14,7 @@ const MAX_STEP = 0.1;
 export interface RideScreenOptions {
   session: RideSession;
   course: Course;
+  assets: WorldAssets;
   settings: Settings;
   devices: Devices;
   demo: boolean;
@@ -73,7 +74,7 @@ export class RideScreen {
       h('div', { class: 'hints' }, o.demo ? '↑ ↓ power   C camera   Esc pause' : 'C camera   Esc pause'),
       this.pauseMenu);
     document.body.append(this.el);
-    this.world = new World(course, session, host);
+    this.world = new World(course, session, host, o.assets, o.settings.graphics);
     this.world.preload(session.distance);
     window.addEventListener('keydown', this.key);
     void window.api.beginRide(session.toRide());

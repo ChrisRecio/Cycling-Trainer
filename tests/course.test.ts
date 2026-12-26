@@ -34,6 +34,20 @@ describe.each([
     }
   });
 
+  it('draws bends as curves without kinks', () => {
+    // The start is a switchback.
+    let before: number | null = null;
+    for (let d = 0; d < 3000; d += 1) {
+      const a = course.lane(d, 0);
+      const b = course.lane(d + 1, 0);
+      const heading = Math.atan2(b.y - a.y, b.x - a.x);
+      if (before !== null && Math.hypot(b.x - a.x, b.y - a.y) > 0.5) {
+        expect(Math.abs(Math.sin(heading - before)), `at ${d} m`).toBeLessThan(0.3);
+      }
+      before = heading;
+    }
+  });
+
   it('moves the rider smoothly, including through U-turns and the lap line', () => {
     let prev = course.lane(0, 1.6);
     for (let d = 1; d < course.lapLength + 200; d += 1) {
@@ -49,6 +63,15 @@ describe.each([
     expect(segments.filter((s) => s.kind === 'sprint').length).toBeGreaterThanOrEqual(3);
     segments.slice(1).forEach((s, i) => expect(s.start).toBeGreaterThanOrEqual(segments[i].end));
     for (const s of segments.filter((x) => x.kind === 'climb')) expect(s.avgGrade).toBeGreaterThanOrEqual(0.03);
+  });
+});
+
+describe('road past the ends', () => {
+  it('stays put on a course that is not a loop', () => {
+    const road = straight(1000, () => 100);
+    expect(road.lane(-50, 0).y).toBeCloseTo(0, 3);
+    expect(road.lane(5000, 0).y).toBeCloseTo(road.centre(5000).y, 3);
+    expect(road.lane(500, 2).x).toBeCloseTo(2, 3);
   });
 });
 

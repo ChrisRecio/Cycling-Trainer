@@ -11,6 +11,8 @@ export interface CourseFile {
   attribution?: string;
   markers?: CourseMarker[];
   roads?: CourseMarker[];
+  /** Shorelines as rings of [longitude, latitude]; the first ring is the outer one. */
+  lakes?: { name?: string; rings: [number, number][][] }[];
   /** [longitude, latitude, elevation in metres] */
   points: [number, number, number][];
 }
@@ -35,6 +37,17 @@ export function haversine(lon1: number, lat1: number, lon2: number, lat2: number
 export function wrapAngle(a: number): number {
   return Math.atan2(Math.sin(a), Math.cos(a));
 }
+
+/**
+ * Corners are rounded with a bell-shaped average over this many metres. The average is worked out
+ * exactly, not from a few samples, so a bend is drawn as a curve without kinks.
+ */
+const ROUNDED_OVER = 26;
+const TURN = (2 * Math.PI) / ROUNDED_OVER;
+/** Share of the bell left of `u` metres from its middle. */
+const bellArea = (u: number) => 0.5 + u / ROUNDED_OVER + Math.sin(TURN * u) / (2 * Math.PI);
+/** Integral of `u` times the bell. */
+const bellMoment = (u: number) => (u * u / 2 + (u * Math.sin(TURN * u)) / TURN + Math.cos(TURN * u) / TURN ** 2) / ROUNDED_OVER;
 
 export class Course {
   readonly n: number;
@@ -143,17 +156,36 @@ export class Course {
    * rounds sharp corners and turns a U-turn into a smooth swing across the road.
    */
   lane(d: number, offset: number): RoadPoint {
-    let x = 0, y = 0, z = 0;
-    const N = 8;
-    for (let k = 0; k <= N; k++) {
-      const s = d + (k / N - 0.5) * 14;
-      const p = this.centre(s);
-      const h = this.segmentHeading(s);
-      x += p.x + Math.sin(h) * offset;
-      y += p.y - Math.cos(h) * offset;
-      z += p.z;
+    const c = this.crossing(d);
+    return { x: c.x + c.nx * offset, y: c.y + c.ny * offset, z: c.z };
+  }
+
+  /** The smoothed centre at `d`, and which way right of it lies. Use it for many points across one spot. */
+  crossing(d: number): RoadPoint & { nx: number; ny: number } {
+    let x = 0, y = 0, z = 0, nx = 0, ny = 0;
+    for (let u = -ROUNDED_OVER / 2; u < ROUNDED_OVER / 2 - 1e-6;) {
+      // One straight piece at a time, from u to v.
+      const lap = this.isLoop ? this.lapDistance(d + u) : this.lapDistance(d) + u;
+      const i = Math.max(0, Math.min(this.n - 2, Math.floor(lap / this.step + 1e-9)));
+      const last = !this.isLoop && i === this.n - 2; // the road runs on straight past its ends
+      const v = last ? ROUNDED_OVER / 2 : Math.min(ROUNDED_OVER / 2, u + Math.max(1e-3, (i + 1) * this.step - lap));
+      const area = bellArea(v) - bellArea(u);
+      const along = (bellMoment(v) - bellMoment(u) + (lap - u) * area) / this.step - i * area;
+      const dx = this.x[i + 1] - this.x[i];
+      const dy = this.y[i + 1] - this.y[i];
+      const length = Math.hypot(dx, dy) || 1;
+      x += this.x[i] * area + dx * along;
+      y += this.y[i] * area + dy * along;
+      z += this.z[i] * area + (this.z[i + 1] - this.z[i]) * along;
+      nx += (dy / length) * area;
+      ny -= (dx / length) * area;
+      u = v;
     }
-    return { x: x / (N + 1), y: y / (N + 1), z: z / (N + 1) };
+    return { x, y, z, nx, ny };
+  }
+
+  fromLonLat(lon: number, lat: number): [number, number] {
+    return [(lon - this.lon0) * this.mPerLon, (lat - this.lat0) * this.mPerLat];
   }
 
   toLonLat(x: number, y: number): [number, number] {

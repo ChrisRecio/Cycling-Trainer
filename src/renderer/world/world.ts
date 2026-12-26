@@ -1,92 +1,169 @@
 import * as THREE from 'three';
 import type { Course } from '../../shared/course';
 import type { RideSession } from '../../shared/session';
-import { Cyclist } from './cyclist';
-import { Ground } from './ground';
+import { loadPack, loadTexture } from './assets';
+import { Cyclist, loadRiders, type CyclistLook, type RiderAssets } from './cyclist';
+import { Forest, loadForest, type ForestAssets, type Tree } from './forest';
+import { Grass } from './grass';
+import { Ground, type HeightModel } from './ground';
+import { FAR_TILE, type HeightGrid, landGeometry, landMaterial, THEMES, TILE } from './land';
 import { hash } from './noise';
-import { buildArches, Road, ROAD_CHUNK, Scenery, TILE, type Sign } from './scenery';
+import { Post } from './post';
+import { Road, ROAD_CHUNK } from './road';
+import { haze, installHaze, Sky, SUN, SUN_COLOR, SUN_POWER } from './sky';
+import { buildArches, type Sign, Village } from './village';
+import { Water } from './water';
 
-const VIEW_TILES = 5;
-const FOG_FAR = 1650;
+const VIEW_TILES = 6;
+const VIEW = 1650;
+const FAR_VIEW = 9000;
 const ROAD_AHEAD = 1500;
 const LANE = 1.6;
-const SKY_TOP = 0x3f8fd6;
-const HORIZON = 0xcfe4ee;
+const SHADOW_REACH = 85; // metres each side of a point ahead of the rider
 
 export type View = 'chase' | 'rider' | 'side' | 'high';
 const VIEWS: View[] = ['chase', 'rider', 'side', 'high'];
 
+export type Detail = 'full' | 'light';
+const DETAIL = {
+  full: { samples: 4, contact: true, shadow: 4096, grass: 9, ratio: 2 },
+  light: { samples: 2, contact: false, shadow: 2048, grass: 3, ratio: 1 },
+};
+
 interface Placed { x: number; y: number; z: number; heading: number; pitch: number }
+
+const SURFACES = ['grass', 'grass-normal', 'litter', 'litter-normal', 'rock', 'rock-normal', 'asphalt', 'asphalt-normal', 'gravel', 'gravel-normal', 'roadwear', 'noise', 'ripples', 'clouds'] as const;
+const PICTURES = new Set<string>(['grass', 'litter', 'rock', 'asphalt', 'gravel']); // colours; the rest are data
+
+export interface WorldAssets { riders: RiderAssets; forest: ForestAssets; surface: Record<(typeof SURFACES)[number], THREE.Texture>; land: HeightModel | null }
+
+let shared: Promise<Omit<WorldAssets, 'land'>> | null = null;
+const MEASURED = new Set(['ironman-lake-placid', 'ironman-mont-tremblant']);
+
+/** Reads everything the ride draws. The big parts are kept for the next ride. */
+export async function loadWorld(course: Course): Promise<WorldAssets> {
+  shared ??= Promise.all([
+    loadRiders(), loadForest((n, color) => loadTexture(n, { color })),
+    Promise.all(SURFACES.map((n) => loadTexture(n, { color: PICTURES.has(n), repeat: n !== 'clouds', anisotropy: 12 }))),
+  ]).then(([riders, forest, list]) => ({
+    riders, forest, surface: Object.fromEntries(SURFACES.map((n, i) => [n, list[i]])) as WorldAssets['surface'],
+  }));
+  shared.catch(() => { shared = null; });
+  const { id } = course.file;
+  const land = MEASURED.has(id) ? await loadPack<Omit<HeightModel, 'decimetres'>>(`land-${id}`) : null;
+  return { ...await shared, land: land && { ...land.meta, decimetres: land.arrays.decimetres as Int16Array } };
+}
+
+interface Tile { group: THREE.Group; cells: number; planted: boolean; grid: HeightGrid; trees: Tree[] }
+
+const WOMEN = new Set(['Maya', 'Priya', 'Lucia', 'Ingrid', 'Aiko', 'Zoe', 'Clara', 'Nadia', 'Elise', 'Greta', 'Tara', 'Rosa', 'Anika', 'Marie', 'Leila', 'Camille', 'Freya', 'Sofia']);
+const SKINS = [0xffffff, 0xf2dccb, 0xc99a78, 0x9a6a4c, 0x6d4733, 0xe3bd9d];
+const ACCENTS = [0x16191d, 0xf1f1ee, 0x12343b, 0xd8dde0, 0x30363d];
+const FRAMES = [0x17191c, 0xd9dcde, 0x7d1a1f, 0x1c3f66, 0x24282d, 0x2f5a46];
+const HAIR = [0x2a1c14, 0x4a3220, 0x6f4a2a, 0x15110f, 0x9a7446];
 
 /** Draws a ride. World positions are kept relative to the rider so a 90 km course stays precise. */
 export class World {
   view: View = 'chase';
   readonly renderer: THREE.WebGLRenderer;
+  /** What the last frame drew, for the automated checks. */
+  drawn = { triangles: 0, calls: 0 };
   private readonly scene = new THREE.Scene();
-  private readonly camera = new THREE.PerspectiveCamera(58, 1, 0.1, 6000);
+  private readonly camera = new THREE.PerspectiveCamera(55, 1, 0.15, 14000);
   private readonly moving = new THREE.Group(); // everything placed by world coordinates
   private readonly ground: Ground;
-  private readonly scenery: Scenery;
   private readonly road: Road;
+  private readonly forest: Forest;
+  private readonly village: Village;
+  private readonly grass: Grass;
+  private readonly water: Water;
+  private readonly sky: Sky;
+  private readonly post: Post;
+  private readonly landNear: THREE.Material;
+  private readonly landFar: THREE.Material;
+  private readonly environment: THREE.WebGLRenderTarget;
   private readonly signs: Sign[];
-  private readonly tiles = new Map<string, { group: THREE.Group; cells: number; planted: boolean }>();
+  private readonly tiles = new Map<string, Tile>();
+  private readonly farTiles = new Map<string, THREE.Mesh>();
   private readonly roads = new Map<number, THREE.Group>();
-  private readonly player = new Cyclist({ jersey: 0xffc22e, shadows: true });
+  private readonly player: Cyclist;
   private readonly bots: Cyclist[] = [];
   private readonly ghost: Cyclist | null = null;
-  private readonly sun = new THREE.DirectionalLight(0xfff1d6, 2.6);
-  private readonly sky: THREE.Mesh;
-  private readonly clouds = new THREE.Group();
+  private readonly sun = new THREE.DirectionalLight(SUN_COLOR, SUN_POWER);
+  private readonly detail: (typeof DETAIL)[Detail];
+  private ratio: number;
+  private pace = 1 / 60;
+  private paceAge = 0;
+  private seconds = 0;
   private camHeading: number | null = null;
   private camPitch = 0;
   private frame = 0;
   private readonly resize: ResizeObserver;
 
-  constructor(private readonly course: Course, session: RideSession, private readonly host: HTMLElement) {
-    this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
-    this.renderer.setPixelRatio(Math.min(2, window.devicePixelRatio));
+  constructor(private readonly course: Course, session: RideSession, private readonly host: HTMLElement, assets: WorldAssets, detail: Detail = 'full') {
+    installHaze();
+    this.detail = DETAIL[detail];
+    this.renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'high-performance' });
+    this.ratio = Math.min(this.detail.ratio, window.devicePixelRatio);
+    this.renderer.setPixelRatio(this.ratio);
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
-    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.05;
+    this.renderer.toneMapping = THREE.NoToneMapping; // post.ts does it
+    this.renderer.info.autoReset = true;
     host.append(this.renderer.domElement);
 
-    this.scene.fog = new THREE.Fog(HORIZON, 350, FOG_FAR);
-    this.scene.add(new THREE.HemisphereLight(0xd6ecff, 0x7c8a5a, 1.7));
+    this.scene.fog = haze();
     this.sun.castShadow = true;
-    this.sun.shadow.mapSize.set(2048, 2048);
+    this.sun.shadow.mapSize.set(this.detail.shadow, this.detail.shadow);
     const s = this.sun.shadow.camera;
-    s.left = s.bottom = -45;
-    s.right = s.top = 45;
+    s.left = s.bottom = -SHADOW_REACH;
+    s.right = s.top = SHADOW_REACH;
     s.near = 10;
-    s.far = 260;
-    this.sun.shadow.bias = -0.0006;
-    this.sun.shadow.normalBias = 0.05;
+    s.far = 520;
+    this.sun.shadow.bias = -0.0004;
+    this.sun.shadow.normalBias = 0.04;
+    this.sun.shadow.radius = 1.6;
     this.scene.add(this.sun, this.sun.target, this.moving);
 
-    this.sky = makeSky();
-    this.scene.add(this.sky);
-    this.makeClouds();
-    this.scene.add(this.clouds);
+    const { surface: t } = assets;
+    this.sky = new Sky(t.clouds);
+    this.scene.add(this.sky.mesh);
+    this.environment = this.sky.environment(this.renderer);
+    this.scene.environment = this.environment.texture;
+    this.scene.environmentIntensity = 1.2;
 
-    this.ground = new Ground(course);
-    this.scenery = new Scenery(this.ground, course.file.theme);
-    this.scenery.baseHeight = (course.minZ + course.maxZ) / 2;
-    this.road = new Road(course);
+    const theme = THEMES[course.file.theme] ?? THEMES.adirondack;
+    this.ground = new Ground(course, assets.land);
+    const textures = { grass: t.grass, grassN: t['grass-normal'], litter: t.litter, litterN: t['litter-normal'], rock: t.rock, rockN: t['rock-normal'], gravel: t.gravel, noise: t.noise };
+    this.landNear = landMaterial(textures, theme, false);
+    this.landFar = landMaterial(textures, theme, true);
+    this.road = new Road(course, this.ground, { asphalt: t.asphalt, asphaltN: t['asphalt-normal'], wear: t.roadwear, gravel: t.gravel, gravelN: t['gravel-normal'], grass: t.grass, noise: t.noise }, theme.grass);
+    this.forest = new Forest(assets.forest, this.ground, theme.conifers, this.renderer);
+    this.village = new Village(course, this.ground);
+    this.grass = new Grass(this.detail.grass, theme.grass, theme.dry, (x, y) => {
+      const tx = Math.floor(x / TILE);
+      const ty = Math.floor(y / TILE);
+      const have = this.tiles.get(`${tx},${ty}`);
+      return have ? { grid: have.grid, ox: tx * TILE, oy: ty * TILE } : null;
+    });
+    this.water = new Water(this.ground.lakes, t.ripples);
+    this.moving.add(this.forest.near, this.grass.mesh, ...this.water.meshes.map((m) => m.mesh));
     this.signs = buildArches(course, session.timer.segments);
     for (const sign of this.signs) this.moving.add(sign.object);
 
-    this.scene.add(this.player.group);
-    for (const b of session.bots.bots) {
-      const c = new Cyclist({ jersey: b.color, shadows: true });
-      this.bots.push(c);
+    const rider = (look: CyclistLook) => {
+      const c = new Cyclist(assets.riders, look);
       this.scene.add(c.group);
-    }
-    if (session.ghost) {
-      this.ghost = new Cyclist({ jersey: 0xffffff, ghost: true });
-      this.scene.add(this.ghost.group);
-    }
+      return c;
+    };
+    this.player = rider({ jersey: 0xe0a008, accent: 0x12343b, frame: 0x17191c, shadows: true });
+    session.bots.bots.forEach((b, i) => {
+      const pick = <T>(list: T[], k: number) => list[Math.floor(hash(i, k) * list.length)];
+      this.bots.push(rider({ jersey: b.color, accent: pick(ACCENTS, 21), frame: pick(FRAMES, 22), skin: pick(SKINS, 23), hair: pick(HAIR, 24), female: WOMEN.has(b.name), shadows: true }));
+    });
+    if (session.ghost) this.ghost = rider({ jersey: 0xffffff, ghost: true });
 
+    this.post = new Post(this.renderer, this.detail.samples, this.detail.contact);
     this.resize = new ResizeObserver(() => this.fit());
     this.resize.observe(host);
     this.fit();
@@ -100,15 +177,33 @@ export class World {
   private fit(): void {
     const w = Math.max(1, this.host.clientWidth);
     const h = Math.max(1, this.host.clientHeight);
+    this.renderer.setPixelRatio(this.ratio);
     this.renderer.setSize(w, h);
+    this.post.resize();
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
+  }
+
+  /** Draws fewer pixels when the graphics card falls behind, and more again when it catches up. */
+  private keepPace(dt: number): void {
+    if (dt <= 0 || dt > 0.25) return;
+    this.pace += (dt - this.pace) * 0.04;
+    this.paceAge += dt;
+    if (this.paceAge < 4) return;
+    const best = Math.min(this.detail.ratio, window.devicePixelRatio);
+    const next = this.pace > 1 / 42 ? Math.max(0.55, this.ratio * 0.85) : this.pace < 1 / 57 ? Math.min(best, this.ratio * 1.1) : this.ratio;
+    this.paceAge = 0;
+    if (Math.abs(next - this.ratio) < 0.01) return;
+    if (next > this.ratio) this.paceAge = -25; // do not hunt up and down
+    this.ratio = next;
+    this.fit();
   }
 
   /** Build everything in view at once, for the start of a ride. */
   preload(distance: number): void {
     const p = this.course.centre(distance);
     while (this.streamTiles(p.x, p.y, 1000)) { /* until nothing is missing */ }
+    this.streamFar(p.x, p.y, Infinity);
     this.streamRoad(distance, Infinity);
   }
 
@@ -117,7 +212,7 @@ export class World {
     const b = this.course.lane(d + 0.6, lane);
     const run = Math.hypot(b.x - a.x, b.y - a.y);
     return {
-      x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, z: (a.z + b.z) / 2,
+      x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, z: (a.z + b.z) / 2 - 0.02,
       heading: run > 0.02 ? Math.atan2(b.y - a.y, b.x - a.x) : this.course.segmentHeading(d),
       pitch: Math.atan2(b.z - a.z, Math.max(run, 0.8)),
     };
@@ -127,9 +222,19 @@ export class World {
     const { distance } = session;
     const me = this.place(distance, LANE);
     const running = session.running;
+    this.keepPace(dt);
+    this.seconds += dt;
+    for (const x of [this.forest, this.grass, this.water]) x.tick(this.seconds);
+    this.sky.update(this.seconds);
 
-    if (this.frame++ % 3 === 0) this.streamTiles(me.x, me.y, 1); // spread the work out
-    this.streamRoad(distance, 2);
+    // Spread the building work out.
+    if (this.frame % 4 === 0) this.streamTiles(me.x, me.y, 1);
+    if (this.frame % 4 === 2) this.streamFar(me.x, me.y, 1);
+    if (this.frame % 4 === 3) this.streamRoad(distance, 1);
+    this.frame++;
+    this.forest.gather(me.x, me.y, this.nearTrees(me.x, me.y), this.view === 'high');
+    this.grass.gather(me.x, me.y);
+    this.water.show(me.x, me.y);
     for (const o of this.moving.children) {
       o.position.set(o.userData.wx - me.x, -me.z, -(o.userData.wy - me.y));
     }
@@ -142,7 +247,7 @@ export class World {
     this.player.group.visible = this.view !== 'rider';
     this.player.animate(running ? dt : 0, session.speed, session.input.cadence || (session.input.power > 0 ? 80 : 0));
     session.bots.bots.forEach((b, i) => {
-      const near = Math.abs(b.d - distance) < 900;
+      const near = Math.abs(b.d - distance) < 700;
       this.bots[i].group.visible = near;
       if (!near) return;
       // Move aside when level with you.
@@ -153,7 +258,7 @@ export class World {
     });
     if (this.ghost && session.ghost) {
       const d = session.ghost.distanceAt(session.time);
-      const near = Math.abs(d - distance) < 900;
+      const near = Math.abs(d - distance) < 700;
       this.ghost.group.visible = near;
       if (near) {
         this.pose(this.ghost, this.place(d, 0.5), me);
@@ -161,14 +266,29 @@ export class World {
       }
     }
     this.moveCamera(me, dt);
-    this.sun.position.set(-70, 95, 60);
-    this.sun.target.position.set(0, 0, 0);
-    this.sky.position.copy(this.camera.position);
-    this.renderer.render(this.scene, this.camera);
+    this.aimSun(me);
+    this.drawn = this.post.render(this.scene, this.camera);
+  }
+
+  /** Centres the shadows ahead of the camera, in whole texels so their edges hold still. */
+  private aimSun(me: Placed): void {
+    const h = this.camHeading ?? me.heading;
+    const ahead = this.view === 'side' ? 10 : SHADOW_REACH * 0.62;
+    const at = new THREE.Vector3(Math.cos(h) * ahead, 0, -Math.sin(h) * ahead);
+    const right = new THREE.Vector3(0, 1, 0).cross(SUN).normalize();
+    const up = SUN.clone().cross(right);
+    const world = new THREE.Vector3(me.x % 4096, me.z % 4096, -(me.y % 4096)).add(at);
+    const texel = (2 * SHADOW_REACH) / this.detail.shadow;
+    for (const axis of [right, up]) {
+      const along = world.dot(axis);
+      at.addScaledVector(axis, Math.round(along / texel) * texel - along);
+    }
+    this.sun.target.position.copy(at);
+    this.sun.position.copy(at).addScaledVector(SUN, 260);
   }
 
   private pose(c: Cyclist, p: Placed, me: Placed): void {
-    c.group.position.set(p.x - me.x, p.z - me.z + 0.01, -(p.y - me.y));
+    c.group.position.set(p.x - me.x, p.z - me.z, -(p.y - me.y));
     c.group.rotation.set(0, p.heading, p.pitch, 'YXZ');
   }
 
@@ -189,22 +309,33 @@ export class World {
         look.copy(f).multiplyScalar(20).setY(1.0 + rise * 20);
         break;
       case 'side':
-        eye.copy(right).multiplyScalar(-5.5).addScaledVector(f, 1.5).setY(1.5);
-        look.copy(f).multiplyScalar(0.4).setY(0.95);
+        eye.copy(right).multiplyScalar(-4.6).addScaledVector(f, 1.6).setY(1.35);
+        look.copy(f).multiplyScalar(0.3).setY(0.92);
         break;
       case 'high':
         eye.copy(f).multiplyScalar(-22).setY(13 - rise * 22);
         look.copy(f).multiplyScalar(25).setY(rise * 25);
         break;
       default:
-        eye.copy(f).multiplyScalar(-5.6).addScaledVector(right, -0.5).setY(2.55 - rise * 5.6);
-        look.copy(f).multiplyScalar(12).setY(1.0 + rise * 12);
+        eye.copy(f).multiplyScalar(-4.7).addScaledVector(right, -0.55).setY(2.05 - rise * 4.7);
+        look.copy(f).multiplyScalar(12).setY(1.05 + rise * 12);
     }
     this.camera.position.copy(eye);
     this.camera.lookAt(look);
   }
 
   /* ---------- streaming ---------- */
+
+  private *nearTrees(x: number, y: number): Iterable<Tree[]> {
+    const cx = Math.floor(x / TILE);
+    const cy = Math.floor(y / TILE);
+    for (let i = -1; i <= 1; i++) {
+      for (let j = -1; j <= 1; j++) {
+        const t = this.tiles.get(`${cx + i},${cy + j}`);
+        if (t) yield t.trees;
+      }
+    }
+  }
 
   /** Builds up to `budget` tiles, nearest first. Returns how many it built. */
   private streamTiles(x: number, y: number, budget: number): number {
@@ -216,33 +347,99 @@ export class World {
         const tx = cx + i;
         const ty = cy + j;
         const dist = Math.hypot((tx + 0.5) * TILE - x, (ty + 0.5) * TILE - y);
-        if (dist > FOG_FAR + TILE * 0.7) continue;
-        const cells = dist < 560 ? 32 : dist < 1050 ? 16 : 8;
-        wanted.push({ id: `${tx},${ty}`, tx, ty, cells, planted: dist < 1100, dist });
+        if (dist > VIEW + TILE * 0.3) continue;
+        const cells = dist < 480 ? 64 : dist < 900 ? 24 : 12;
+        wanted.push({ id: `${tx},${ty}`, tx, ty, cells, planted: dist < 1250, dist });
       }
     }
     wanted.sort((a, b) => a.dist - b.dist);
     const keep = new Set(wanted.map((w) => w.id));
-    for (const [id, t] of this.tiles) if (!keep.has(id)) this.dropTile(id, t.group);
+    for (const id of this.tiles.keys()) if (!keep.has(id)) this.dropTile(id);
     let built = 0;
     for (const w of wanted) {
       if (built >= budget) break;
       const have = this.tiles.get(w.id);
       // Never rebuild just to lose detail; tiles go when they leave the view.
       if (have && have.cells >= w.cells && (have.planted || !w.planted)) continue;
-      const group = this.scenery.tile(w.tx, w.ty, w.cells, w.planted);
-      if (have) this.dropTile(w.id, have.group);
-      this.tiles.set(w.id, { group, cells: w.cells, planted: w.planted });
-      this.moving.add(group);
+      const ox = w.tx * TILE;
+      const oy = w.ty * TILE;
+      const { geometry, grid } = landGeometry(this.ground, ox, oy, TILE, w.cells);
+      const land = new THREE.Mesh(geometry, this.landNear);
+      land.receiveShadow = true;
+      land.userData.own = true;
+      if (have) {
+        // Only the land changes when a tile gains detail; its trees stay as they are.
+        const old = have.group.children[0] as THREE.Mesh;
+        old.geometry.dispose();
+        have.group.remove(old);
+        have.group.children.unshift(land);
+        land.parent = have.group;
+        have.cells = w.cells;
+        have.grid = grid;
+        if (w.cells === 64) this.grass.clear();
+      }
+      const tile = have ?? { group: new THREE.Group(), cells: w.cells, planted: false, grid, trees: [] };
+      if (!have) {
+        tile.group.add(land);
+        tile.group.userData = { wx: ox, wy: oy };
+        this.tiles.set(w.id, tile);
+        this.moving.add(tile.group);
+      }
+      if (w.planted && !tile.planted) {
+        const homes = this.village.settle(ox, oy, TILE);
+        tile.trees = this.forest.plant(ox, oy, TILE).filter((t) => homes.every((h) => Math.hypot(h.x - t.x, h.y - t.y) > 15));
+        const pictures = this.forest.pictures(tile.trees, ox, oy, TILE);
+        if (pictures) {
+          pictures.userData.own = true;
+          tile.group.add(pictures);
+        }
+        for (const o of this.village.build(homes, ox, oy)) tile.group.add(o);
+        tile.planted = true;
+      }
       built++;
     }
     return built;
   }
 
-  private dropTile(id: string, group: THREE.Group): void {
+  private dropTile(id: string): void {
+    const { group } = this.tiles.get(id)!;
     this.moving.remove(group);
-    Scenery.disposeTile(group);
+    release(group);
     this.tiles.delete(id);
+  }
+
+  /** The hills beyond the near tiles, out to the skyline. */
+  private streamFar(x: number, y: number, budget: number): void {
+    const cx = Math.floor(x / FAR_TILE);
+    const cy = Math.floor(y / FAR_TILE);
+    const span = Math.ceil(FAR_VIEW / FAR_TILE);
+    const wanted: { id: string; tx: number; ty: number; dist: number }[] = [];
+    for (let i = -span; i <= span; i++) {
+      for (let j = -span; j <= span; j++) {
+        const tx = cx + i;
+        const ty = cy + j;
+        const dist = Math.hypot((tx + 0.5) * FAR_TILE - x, (ty + 0.5) * FAR_TILE - y);
+        if (dist < FAR_VIEW) wanted.push({ id: `${tx},${ty}`, tx, ty, dist });
+      }
+    }
+    const keep = new Set(wanted.map((w) => w.id));
+    for (const [id, m] of this.farTiles) {
+      if (keep.has(id)) continue;
+      this.moving.remove(m);
+      m.geometry.dispose();
+      this.farTiles.delete(id);
+    }
+    wanted.sort((a, b) => a.dist - b.dist);
+    for (const w of wanted) {
+      if (this.farTiles.has(w.id)) continue;
+      if (budget-- <= 0) break;
+      const ox = w.tx * FAR_TILE;
+      const oy = w.ty * FAR_TILE;
+      const m = new THREE.Mesh(landGeometry(this.ground, ox, oy, FAR_TILE, w.dist < 5200 ? 24 : 12, 3).geometry, this.landFar);
+      m.userData = { wx: ox, wy: oy };
+      this.farTiles.set(w.id, m);
+      this.moving.add(m);
+    }
   }
 
   private streamRoad(distance: number, budget: number): void {
@@ -262,63 +459,41 @@ export class World {
     for (const [c, g] of this.roads) {
       if (keep.has(c)) continue;
       this.moving.remove(g);
-      Road.disposeChunk(g);
+      release(g);
       this.roads.delete(c);
     }
-    for (const c of keep) {
+    const near = (c: number) => Math.abs(c * span - lap);
+    for (const c of [...keep].sort((a, b) => near(a) - near(b))) {
       if (this.roads.has(c)) continue;
       if (budget-- <= 0) break;
       const g = this.road.chunk(c);
+      const from = c * ROAD_CHUNK;
+      for (const o of this.village.power(from, Math.min(course.n - 1, from + ROAD_CHUNK), g.userData.wx, g.userData.wy, (i) => this.road.isRepeated(i))) g.add(o);
       this.roads.set(c, g);
       this.moving.add(g);
     }
   }
 
-  private makeClouds(): void {
-    const mat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.8, fog: false });
-    const puff = new THREE.IcosahedronGeometry(1, 1);
-    for (let i = 0; i < 16; i++) {
-      const a = hash(i, 1) * Math.PI * 2;
-      const r = 1900 + hash(i, 2) * 1300;
-      const cloud = new THREE.Group();
-      for (let k = 0; k < 5; k++) {
-        const m = new THREE.Mesh(puff, mat);
-        const s = 60 + hash(i, k + 5) * 70;
-        m.scale.set(s * 1.7, s * 0.4, s);
-        m.position.set((k - 2) * 75, hash(k, i) * 18, hash(i + 9, k) * 60);
-        cloud.add(m);
-      }
-      cloud.position.set(Math.cos(a) * r, 520 + hash(i, 3) * 420, Math.sin(a) * r);
-      cloud.rotation.y = -a + Math.PI / 2;
-      this.clouds.add(cloud);
-    }
-  }
-
   dispose(): void {
     this.resize.disconnect();
-    for (const [id, t] of this.tiles) this.dropTile(id, t.group);
-    this.scene.traverse((o) => { if (o instanceof THREE.Mesh) o.geometry.dispose(); });
+    for (const id of [...this.tiles.keys()]) this.dropTile(id);
+    for (const g of this.roads.values()) release(g);
+    for (const m of this.farTiles.values()) m.geometry.dispose();
+    for (const c of [this.player, ...this.bots, ...(this.ghost ? [this.ghost] : [])]) c.dispose();
+    this.forest.dispose();
+    this.grass.dispose();
+    this.post.dispose();
+    this.environment.dispose();
     this.renderer.dispose();
     this.renderer.forceContextLoss();
     this.renderer.domElement.remove();
   }
 }
 
-function makeSky(): THREE.Mesh {
-  const material = new THREE.ShaderMaterial({
-    side: THREE.BackSide, depthWrite: false, fog: false,
-    uniforms: { top: { value: new THREE.Color(SKY_TOP) }, horizon: { value: new THREE.Color(HORIZON) } },
-    vertexShader: 'varying vec3 v; void main() { v = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
-    fragmentShader: `uniform vec3 top; uniform vec3 horizon; varying vec3 v;
-      void main() {
-        float h = max(0.0, normalize(v).y);
-        gl_FragColor = vec4(mix(horizon, top, pow(smoothstep(0.02, 0.75, h), 0.7)), 1.0);
-        #include <tonemapping_fragment>
-        #include <colorspace_fragment>
-      }`,
+/** Frees what a tile or piece of road made for itself, not the shapes it shares. */
+function release(group: THREE.Object3D): void {
+  group.traverse((o) => {
+    if (o instanceof THREE.InstancedMesh) o.dispose();
+    else if (o instanceof THREE.Mesh) o.geometry.dispose();
   });
-  const m = new THREE.Mesh(new THREE.SphereGeometry(4500, 24, 16), material);
-  m.renderOrder = -1;
-  m.frustumCulled = false;
-  return m;
 }

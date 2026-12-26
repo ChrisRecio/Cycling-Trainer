@@ -1,0 +1,262 @@
+import * as THREE from 'three';
+import type { Course } from '../../shared/course';
+import type { Ground } from './ground';
+import { hash, smoothstep } from './noise';
+
+export const HALF = 3.9;
+export const ROAD_CHUNK = 20; // samples per piece of road
+const SUB = 10; // drawn slices per sample
+const PATTERN = 36; // metres after which markings, asphalt and wear all line up again
+
+export interface RoadTextures {
+  asphalt: THREE.Texture; asphaltN: THREE.Texture; wear: THREE.Texture;
+  gravel: THREE.Texture; gravelN: THREE.Texture; grass: THREE.Texture; noise: THREE.Texture;
+}
+
+function surfaceMaterial(t: RoadTextures): THREE.MeshStandardMaterial {
+  const m = new THREE.MeshStandardMaterial({ map: t.asphalt, normalMap: t.asphaltN, normalScale: new THREE.Vector2(0.9, 0.9), roughness: 0.9 });
+  m.onBeforeCompile = (s) => {
+    s.uniforms.tWear = { value: t.wear };
+    s.uniforms.tNoise = { value: t.noise };
+    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec3 lane; varying vec3 vLane;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvLane = lane;');
+    s.fragmentShader = s.fragmentShader
+      .replace('#include <common>', `#include <common>
+        uniform sampler2D tWear, tNoise; varying vec3 vLane; float roadGloss;
+        float stripe(float x, float at, float halfWidth) { float w = fwidth(x) + 0.004; return 1.0 - smoothstep(halfWidth - w, halfWidth + w, abs(x - at)); }`)
+      // vLane: metres right of centre, metres along, and how much overtaking is forbidden.
+      .replace('#include <map_fragment>', `#include <map_fragment>
+        vec3 wear = texture2D(tWear, vec2(vLane.x / 7.8 + 0.5, vLane.y / 36.0)).rgb;
+        vec3 slow = texture2D(tNoise, vec2(vLane.x / 24.0, vLane.y / 72.0)).rgb;
+        vec3 chip = texture2D(tNoise, vLane.xy / 1.5).rgb;
+        diffuseColor.rgb *= vec3(1.0, 0.985, 0.965) * (0.66 + 0.7 * wear.b) * (0.85 + 0.3 * slow.r);
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.012), wear.r * 0.5);
+        diffuseColor.rgb *= 1.0 - 0.6 * wear.g;
+        float x = vLane.x;
+        float edge = max(stripe(x, -3.42, 0.055), stripe(x, 3.42, 0.055));
+        float dash = step(fract(vLane.y / 12.0), 0.27);
+        float solid = step(0.5, vLane.z);
+        float centre = mix(stripe(x, 0.0, 0.055) * dash, max(stripe(x, -0.11, 0.05), stripe(x, 0.11, 0.05)), solid);
+        float worn = smoothstep(0.24, 0.5, chip.b * 0.55 + chip.g * 0.3 + slow.g * 0.35 - wear.g * 0.5 - wear.r * 0.35);
+        vec3 paint = mix(vec3(0.72, 0.72, 0.69), vec3(0.78, 0.47, 0.055), step(edge, centre));
+        float painted = max(edge, centre) * worn * 0.93;
+        diffuseColor.rgb = mix(diffuseColor.rgb, paint * (0.75 + 0.35 * wear.b), painted);
+        // Dust and grit gather outside the edge line.
+        float dust = smoothstep(3.45, 3.95, abs(x) + (chip.g - 0.5) * 0.35);
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.2, 0.18, 0.145), dust * 0.55);
+        roadGloss = mix(0.88, 0.62, max(wear.r * 0.5, painted));`)
+      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = roadGloss;');
+  };
+  m.customProgramCacheKey = () => 'road';
+  return m;
+}
+
+function vergeMaterial(t: RoadTextures, tint: THREE.Color): THREE.MeshStandardMaterial {
+  const m = new THREE.MeshStandardMaterial({ map: t.gravel, normalMap: t.gravelN, roughness: 0.95 });
+  m.onBeforeCompile = (s) => {
+    s.uniforms.tGrass = { value: t.grass };
+    s.uniforms.tNoise = { value: t.noise };
+    s.uniforms.cGrass = { value: tint };
+    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec3 lane; varying vec3 vLane;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvLane = lane;');
+    s.fragmentShader = s.fragmentShader
+      .replace('#include <common>', '#include <common>\nuniform sampler2D tGrass, tNoise; uniform vec3 cGrass; varying vec3 vLane;')
+      .replace('#include <map_fragment>', `#include <map_fragment>
+        vec3 n1 = texture2D(tNoise, vLane.xy / 9.0).rgb;
+        vec3 n2 = texture2D(tNoise, vLane.xy / 2.0).rgb;
+        float out_ = abs(vLane.x) - 3.9;
+        vec3 turf = texture2D(tGrass, vLane.xy / 3.0).rgb * cGrass * (0.45 + 0.6 * n1.r);
+        diffuseColor.rgb = mix(vec3(0.17, 0.155, 0.13), diffuseColor.rgb, 0.5) * vec3(0.8, 0.76, 0.68);
+        float green = smoothstep(0.2, 0.95, out_ + (n1.g - 0.5) * 1.5 + (n2.b - 0.5) * 0.7);
+        diffuseColor.rgb = mix(diffuseColor.rgb, turf, green);
+        // The broken edge of the tarmac.
+        float tar = 1.0 - smoothstep(0.02, 0.07, out_ + (n2.b - 0.5) * 0.35 + (n1.g - 0.5) * 0.2);
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.05, 0.05, 0.052), tar * 0.85);`);
+  };
+  m.customProgramCacheKey = () => 'verge';
+  return m;
+}
+
+export class Road {
+  private readonly surface: THREE.Material;
+  private readonly verge: THREE.Material;
+  private readonly steel = new THREE.MeshStandardMaterial({ color: 0x9aa0a3, metalness: 0.75, roughness: 0.48, side: THREE.DoubleSide });
+  private readonly timber = new THREE.MeshStandardMaterial({ color: 0x5d4a38, roughness: 0.95 });
+  private readonly post = new THREE.BoxGeometry(0.15, 1.5, 0.2);
+  private readonly delineator: THREE.BufferGeometry;
+  private readonly plastic = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.6 });
+  /** Samples where the course retraces road already drawn, as on an out-and-back. */
+  private readonly repeated: Uint8Array;
+  readonly count: number;
+
+  constructor(private readonly course: Course, private readonly ground: Ground, t: RoadTextures, grass: THREE.Color) {
+    this.surface = surfaceMaterial(t);
+    this.verge = vergeMaterial(t, grass);
+    this.delineator = new THREE.BoxGeometry(0.03, 1.05, 0.1, 1, 8, 1);
+    const p = this.delineator.attributes.position;
+    const col = new Float32Array(p.count * 3).fill(0.85);
+    for (let i = 0; i < p.count; i++) if (p.getY(i) > 0.25 && p.getY(i) < 0.42) col.set([1, 0.55, 0.05], i * 3);
+    this.delineator.setAttribute('color', new THREE.BufferAttribute(col, 3));
+    this.count = Math.ceil((course.n - 1) / ROAD_CHUNK);
+    this.repeated = findRepeats(course);
+  }
+
+  isRepeated(i: number): boolean { return this.repeated[i] === 1; }
+
+  /** Height the land falls away beside the road; positive means a drop. */
+  private dropAt(d: number, side: number): number {
+    const e = this.course.lane(d, side * (HALF + 9));
+    return e.z - this.ground.sample(e.x, e.y).height;
+  }
+
+  chunk(c: number): THREE.Group {
+    const { course } = this;
+    const from = c * ROAD_CHUNK;
+    const to = Math.min(course.n - 1, from + ROAD_CHUNK);
+    const wx = course.x[from];
+    const wy = course.y[from];
+    const group = new THREE.Group();
+    group.userData = { wx, wy };
+    // A slight crown sheds the rain.
+    const profile = [
+      { o: -HALF - 5, dz: -1.7 }, { o: -HALF - 1.6, dz: -0.24 }, { o: -HALF, dz: -0.035 }, { o: -HALF / 2, dz: -0.008 }, { o: 0, dz: 0 },
+      { o: HALF / 2, dz: -0.008 }, { o: HALF, dz: -0.035 }, { o: HALF + 1.6, dz: -0.24 }, { o: HALF + 5, dz: -1.7 },
+    ];
+    const W = profile.length;
+    const pos: number[] = [];
+    const uv: number[] = [];
+    const lane: number[] = [];
+    const top: number[] = [];
+    const side: number[] = [];
+    const rows = (to - from) * SUB;
+    const start = (from * course.step) % PATTERN;
+    for (let r = 0; r <= rows; r++) {
+      const i = from + Math.min(to - from - 1, Math.floor(r / SUB));
+      const local = (r / SUB) * course.step;
+      const d = Math.min(from * course.step + local, course.lapLength - 0.001);
+      const turn = Math.abs(Math.atan2(
+        Math.sin(course.segmentHeading(d + 45) - course.segmentHeading(d - 45)), Math.cos(course.segmentHeading(d + 45) - course.segmentHeading(d - 45))));
+      const noPassing = Math.max(smoothstep(0.12, 0.2, turn), smoothstep(0.045, 0.055, Math.abs(course.gradeAt(d))));
+      // The same rounded line the riders follow, so bends are curves and they stay on the road.
+      const e = course.crossing(d);
+      for (const p of profile) {
+        pos.push(e.x + e.nx * p.o - wx, e.z + p.dz, -(e.y + e.ny * p.o - wy));
+        uv.push(p.o / 2.4, (start + local) / 2.4);
+        lane.push(p.o, start + local, noPassing);
+      }
+      if (r === rows || (this.repeated[i] && this.repeated[i + 1])) continue;
+      const a = r * W;
+      for (let k = 0; k < W - 1; k++) (k >= 2 && k < W - 3 ? top : side).push(a + k, a + k + 1, a + k + W, a + k + 1, a + k + W + 1, a + k + W);
+    }
+    if (top.length) {
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+      g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+      g.setAttribute('lane', new THREE.Float32BufferAttribute(lane, 3));
+      g.setIndex([...top, ...side]);
+      g.computeVertexNormals();
+      g.addGroup(0, top.length, 0);
+      g.addGroup(top.length, side.length, 1);
+      const m = new THREE.Mesh(g, [this.surface, this.verge]);
+      m.receiveShadow = true;
+      group.add(m);
+    }
+    this.furniture(group, from, to, wx, wy);
+    return group;
+  }
+
+  /** Guard rails above drops, and marker posts elsewhere. */
+  private furniture(group: THREE.Group, from: number, to: number, wx: number, wy: number): void {
+    const { course } = this;
+    const posts: THREE.Matrix4[] = [];
+    const markers: THREE.Matrix4[] = [];
+    const rail: number[] = [];
+    const index: number[] = [];
+    const shape = [[0.44, 0], [0.5, 0.05], [0.56, 0.05], [0.6, 0], [0.64, 0.05], [0.7, 0.05], [0.76, 0]];
+    const q = new THREE.Quaternion();
+    const up = new THREE.Vector3(0, 1, 0);
+    for (const s of [-1, 1]) {
+      let last = -1;
+      for (let i = from; i < to; i++) {
+        if (this.repeated[i]) { last = -1; continue; }
+        const d0 = i * course.step;
+        const exposed = this.dropAt(d0, s) > 2.6 && this.dropAt(d0 + course.step, s) > 2.6;
+        if (!exposed) {
+          last = -1;
+          if (i % 5 === 0 && hash(i, 77) < 0.6) {
+            const c = course.crossing(d0);
+            if (Math.hypot(c.nx, c.ny) < 0.95) continue; // inside a tight bend it would stand on the road
+            const e = course.lane(d0, s * (HALF + 1.25));
+            markers.push(new THREE.Matrix4().compose(new THREE.Vector3(e.x - wx, e.z + 0.35, -(e.y - wy)), q.setFromAxisAngle(up, course.segmentHeading(d0)), new THREE.Vector3(1, 1, 1)));
+          }
+          continue;
+        }
+        const pieces = 8;
+        for (let k = last < 0 ? 0 : 1; k <= pieces; k++) {
+          const d = Math.min(course.lapLength - 0.001, d0 + (k / pieces) * course.step);
+          const base = rail.length / 3;
+          for (const [y, out] of shape) {
+            const e = course.lane(d, s * (HALF + 1.0 - out));
+            rail.push(e.x - wx, e.z + y - 0.12, -(e.y - wy));
+          }
+          if (last >= 0) {
+            for (let j = 0; j < shape.length - 1; j++) index.push(last + j, base + j, last + j + 1, base + j, base + j + 1, last + j + 1);
+          }
+          last = base;
+          if (k % 2 === 1) {
+            const e = course.lane(d, s * (HALF + 1.13));
+            posts.push(new THREE.Matrix4().compose(new THREE.Vector3(e.x - wx, e.z - 0.12, -(e.y - wy)), q.setFromAxisAngle(up, course.segmentHeading(d)), new THREE.Vector3(1, 1, 1)));
+          }
+        }
+      }
+    }
+    if (index.length) {
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.Float32BufferAttribute(rail, 3));
+      g.setIndex(index);
+      g.computeVertexNormals();
+      const m = new THREE.Mesh(g, this.steel);
+      m.castShadow = m.receiveShadow = true;
+      group.add(m);
+    }
+    for (const [list, geo, mat] of [[posts, this.post, this.timber], [markers, this.delineator, this.plastic]] as const) {
+      if (!list.length) continue;
+      const im = new THREE.InstancedMesh(geo, mat, list.length);
+      list.forEach((m, i) => im.setMatrixAt(i, m));
+      im.castShadow = im.receiveShadow = true;
+      im.userData.shared = true;
+      group.add(im);
+    }
+  }
+
+}
+
+function findRepeats(course: Course): Uint8Array {
+  const repeated = new Uint8Array(course.n);
+  const seen = new Map<number, number[]>();
+  const cell = 20;
+  const k = (a: number, b: number) => a * 100003 + b;
+  for (let i = 0; i < course.n; i++) {
+    const cx = Math.floor(course.x[i] / cell);
+    const cy = Math.floor(course.y[i] / cell);
+    for (let a = cx - 1; a <= cx + 1 && !repeated[i]; a++) {
+      for (let b = cy - 1; b <= cy + 1 && !repeated[i]; b++) {
+        for (const j of seen.get(k(a, b)) ?? []) {
+          if (i - j < 8 || repeated[j]) continue;
+          if (distanceToSegment(course, i, j) < 1.5) { repeated[i] = 1; break; }
+        }
+      }
+    }
+    const list = seen.get(k(cx, cy));
+    if (list) list.push(i); else seen.set(k(cx, cy), [i]);
+  }
+  return repeated;
+}
+
+function distanceToSegment(c: Course, i: number, j: number): number {
+  const e = Math.min(c.n - 1, j + 1);
+  const dx = c.x[e] - c.x[j];
+  const dy = c.y[e] - c.y[j];
+  const f = Math.min(1, Math.max(0, ((c.x[i] - c.x[j]) * dx + (c.y[i] - c.y[j]) * dy) / (dx * dx + dy * dy || 1)));
+  return Math.hypot(c.x[i] - c.x[j] - f * dx, c.y[i] - c.y[j] - f * dy);
+}

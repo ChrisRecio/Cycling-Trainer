@@ -11,15 +11,25 @@ import { _electron } from 'playwright-core';
 const packaged = process.argv[2];
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ct-app-'));
 const shots = process.env.SHOTS;
+// Drawing in software is slow enough for Chromium to think the graphics have hung and restart them.
+const SOFTWARE_DRAWING = ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--disable-gpu-watchdog'];
 const env = { ...process.env, CYCLING_TRAINER_TEST_DIR: dir };
 delete env.NODE_OPTIONS;
 const app = await _electron.launch({
   ...(packaged ? { executablePath: packaged } : {}),
-  args: [...(packaged ? [] : ['.']), '--no-sandbox', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'],
+  args: [...(packaged ? [] : ['.']), '--no-sandbox', ...SOFTWARE_DRAWING],
   env,
 });
 const errors = [];
 const shot = async (page, name) => { if (shots) await page.screenshot({ path: path.join(shots, `${name}.png`) }); };
+/**
+ * Machines without a graphics card take many seconds per frame, and the window ignores clicks until
+ * the frames already asked for are done. Reading a pixel back waits for exactly that.
+ */
+const drawn = (page) => page.evaluate(() => {
+  const gl = window.__ride.world.renderer.getContext();
+  gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4));
+});
 let failed = false;
 try {
   const page = await app.firstWindow();
@@ -50,10 +60,11 @@ try {
     ride.step(120, { power: 220, cadence: 88, hr: 145 });
     ride.drawOnce();
     const { session } = ride.o;
-    return { distance: session.distance, time: session.time, triangles: ride.world.renderer.info.render.triangles };
+    return { distance: session.distance, time: session.time, triangles: ride.world.drawn.triangles };
   });
+  await drawn(page);
   assert.ok(state.distance > 700, `rode ${state.distance} m`);
-  assert.ok(state.triangles > 50000, `drew ${state.triangles} triangles`);
+  assert.ok(state.triangles > 500000, `drew ${state.triangles} triangles`);
   await shot(page, 'ride');
 
   if (shots) {
@@ -74,6 +85,7 @@ try {
   const ridden = await page.evaluate(() => window.__ride.o.session.kilojoules);
   await page.keyboard.press('Escape');
   await page.evaluate(() => { window.__ride.drawOnce(); });
+  await drawn(page);
   await page.getByRole('button', { name: 'End and save ride' }).click();
   await page.getByText('Saved. To add it to Garmin Connect').waitFor();
   const kj = page.locator('.stats .cell', { has: page.getByText('kJ', { exact: true }) }).locator('b');

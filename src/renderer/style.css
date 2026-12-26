@@ -71,6 +71,7 @@ main.ride { padding: 0; }
 .settings-form { max-width: 520px; justify-items: stretch; }
 .check { display: flex; align-items: center; }
 .empty { color: var(--soft); }
+main.loading { min-height: 60vh; display: grid; place-items: center; font-size: 1.25rem; color: var(--soft); }
 table { border-collapse: collapse; width: 100%; }
 th { text-align: left; color: var(--soft); font-weight: 500; font-size: .88rem; }
 th, td { padding: .55rem .8rem .55rem 0; border-bottom: 1px solid var(--line); }
