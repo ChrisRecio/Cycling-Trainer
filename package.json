@@ -16,9 +16,11 @@
     "typecheck": "tsc -p .",
     "test": "vitest run",
     "test:app": "node tests/app/smoke.mjs",
+    "test:recovery": "node tests/app/recovery.mjs",
     "dist": "npm run build && electron-builder --win --x64 --publish never"
   },
   "dependencies": {
+    "electron-updater": "^6.8.11",
     "koffi": "^3.5.1",
     "usb": "^3.3.1"
   },
@@ -63,6 +65,11 @@
       "allowToChangeInstallationDirectory": true,
       "artifactName": "Cycling-Trainer-Setup-${version}.${ext}",
       "createDesktopShortcut": true
+    },
+    "publish": {
+      "provider": "github",
+      "owner": "ChrisRecio",
+      "repo": "Cycling-Trainer"
     }
   }
 }

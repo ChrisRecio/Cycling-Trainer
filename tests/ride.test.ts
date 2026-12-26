@@ -186,10 +186,10 @@ describe('saved files', () => {
   it('saves a ride with its FIT file', () => {
     const s = session(lakePlacid()); ride(s, 60, 200);
     const saved = store.endRide(s.toRide())!;
-    expect(fs.existsSync(saved.fitPath)).toBe(true);
+    expect(fs.existsSync(saved.fitPath!)).toBe(true);
     expect(store.rides()).toHaveLength(1);
     expect(store.ride('ride-1')!.samples.t.length).toBeGreaterThan(55);
-    fs.rmSync(saved.fitPath);
+    fs.rmSync(saved.fitPath!);
     expect(fs.existsSync(store.fitPath('ride-1')!)).toBe(true);
   });
 
@@ -202,6 +202,68 @@ describe('saved files', () => {
     expect(Math.abs(r.distance - s.distance)).toBeLessThan(15); // at most the last second
     expect(store.rides()).toHaveLength(1);
     expect(store.recover()).toBeNull();
+  });
+
+  const cutOff = (s: RideSession, courseId = 'ironman-lake-placid') => {
+    store.beginRide(header({ courseId, laps: 2 }));
+    store.logRide(s.samples, s.timer.efforts);
+  };
+
+  it('keeps logging after a write that was cut short', () => {
+    const s = session(lakePlacid()); ride(s, 90, 200);
+    store.beginRide(header({ courseId: 'ironman-lake-placid' }));
+    fs.appendFileSync(path.join(dir, 'data', 'ride-in-progress.jsonl'), '{"rows":{"t":[1');
+    store.logRide(s.samples, []);
+    expect(store.recover()!.samples.t).toEqual(s.samples.t);
+  });
+
+  it('keeps a ride whose course or FIT folder is gone', () => {
+    const s = session(lakePlacid()); ride(s, 90, 200);
+    cutOff(s, 'gpx-deleted');
+    expect(store.recover()!.samples.t.length).toBeGreaterThan(80);
+    expect(store.rides()).toHaveLength(1);
+    fs.writeFileSync(path.join(dir, 'blocked'), '');
+    const blocked = new Store(path.join(dir, 'data'), path.resolve('courses'), path.join(dir, 'blocked', 'fit'));
+    const saved = blocked.endRide({ ...s.toRide(), id: 'ride-2', courseId: 'ironman-lake-placid' })!;
+    expect(saved.fitPath).toBeNull();
+    expect(saved.fitError).toBeTruthy();
+    expect(store.rides()).toHaveLength(2);
+  });
+
+  it('does not overwrite the log of a ride that could not be saved', () => {
+    const s = session(lakePlacid()); ride(s, 90, 200);
+    cutOff(s);
+    store.beginRide(header({ id: 'ride-2', courseId: 'ironman-lake-placid' }));
+    expect(store.recover()!.id).toBe('ride-1');
+    expect(fs.readdirSync(path.join(dir, 'data')).filter((f) => f.endsWith('.jsonl'))).toEqual([]);
+  });
+
+  it('carries on a ride that was cut off, in one file', () => {
+    const s = session(lakePlacid(), { laps: 2 }); ride(s, 600, 220);
+    cutOff(s);
+    const before = store.recover()!;
+    const course = lakePlacid();
+    const again = new RideSession({
+      course, header: header({ courseId: 'ironman-lake-placid', laps: 2 }), body, laps: before.laps!, botCount: 3, ftp: 200, ghost: null,
+      resume: { ride: before, away: 300 },
+    });
+    expect(again.distance).toBe(before.samples.d.at(-1));
+    expect(again.finish).toBe(course.lapLength * 2);
+    expect(again.kilojoules).toBeCloseTo(s.kilojoules, 0);
+    expect(again.timer.active?.segment.id).toBe(s.timer.active?.segment.id);
+    expect(again.timer.efforts).toEqual(s.timer.efforts);
+    ride(again, 60, 220);
+    const whole = again.toRide();
+    expect(whole.seconds).toBeGreaterThan(before.seconds + 55);
+    const gap = whole.samples.wall[before.samples.wall.length] - before.samples.wall.at(-1)!;
+    expect(gap).toBeGreaterThan(299);
+    store.endRide(whole);
+    expect(store.rides()).toHaveLength(1);
+    // A second crash before the new log has caught up must not shrink the saved ride.
+    store.beginRide(header({ courseId: 'ironman-lake-placid' }));
+    store.logRide(s.samples, []);
+    expect(store.recover()).toBeNull();
+    expect(store.ride('ride-1')!.samples.t).toHaveLength(whole.samples.t.length);
   });
 
   it('drops rides under 30 seconds and rejects unsafe names', () => {

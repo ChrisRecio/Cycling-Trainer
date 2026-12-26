@@ -25,10 +25,11 @@ jobs:
       - run: npm test
       - run: npm run build
       - run: xvfb-run -a -s "-screen 0 1600x900x24" npm run test:app
+      - run: xvfb-run -a -s "-screen 0 1600x900x24" npm run test:recovery
 
   windows:
     runs-on: windows-latest
-    timeout-minutes: 25
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -43,12 +44,26 @@ jobs:
           Start-Process $setup.FullName -ArgumentList '/S' -Wait
           $app = Get-ChildItem "$env:LOCALAPPDATA/Programs" -Recurse -Filter 'Cycling Trainer.exe' | Select-Object -First 1
           if (-not $app) { throw 'The app was not installed.' }
+          "APP=$($app.FullName)" >> $env:GITHUB_ENV
           node tests/app/smoke.mjs $app.FullName
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          node tests/app/recovery.mjs $app.FullName
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+      - name: Let the installed app update itself to a newer version
+        shell: pwsh
+        env: { BUILD_VERSION: 99.0.0 }
+        run: |
+          npm run build
+          npx electron-builder --win --x64 --publish never -c.extraMetadata.version=99.0.0 -c.directories.output=release-next
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          node tests/app/update.mjs $env:APP release-next 99.0.0
           if ($LASTEXITCODE -ne 0) { exit 1 }
       - uses: actions/upload-artifact@v4
         with:
           name: windows-installer
-          path: release/Cycling-Trainer-Setup-*.exe
+          path: |
+            release/Cycling-Trainer-Setup-*.exe
+            release/latest.yml
           if-no-files-found: error
 
   release:
@@ -69,5 +84,5 @@ jobs:
           if gh release view "$version" >/dev/null 2>&1; then
             echo "$version is already published."
           else
-            gh release create "$version" Cycling-Trainer-Setup-*.exe --target "$GITHUB_SHA" --title "Cycling Trainer $version" --generate-notes
+            gh release create "$version" Cycling-Trainer-Setup-*.exe latest.yml --target "$GITHUB_SHA" --title "Cycling Trainer $version" --generate-notes
           fi

@@ -21,10 +21,12 @@ export interface Settings {
   bike: BikeId;
   bikeColor: string;
   devices: SavedDevice[];
+  /** The rider has checked weight and FTP, which start out as guesses. */
+  profileSet: boolean;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
-  riderKg: 75, bikeKg: 9, ftp: 200, units: 'metric', trainerFeel: 1, bots: 14, sound: true, graphics: 'full', bike: 'triathlon', bikeColor: '#1d5f7a', devices: [],
+  riderKg: 75, bikeKg: 9, ftp: 200, units: 'metric', trainerFeel: 1, bots: 14, sound: true, graphics: 'full', bike: 'triathlon', bikeColor: '#1d5f7a', devices: [], profileSet: false,
 };
 
 export type AntEvent =
@@ -32,6 +34,14 @@ export type AntEvent =
   | { type: 'data'; data: TrainerData }
   | { type: 'signal'; kind: SavedDevice['kind']; live: boolean }
   | { type: 'status'; state: 'off' | 'scanning' | 'connected' | 'error'; message?: string };
+
+export type UpdateStatus =
+  | { state: 'off' | 'checking' | 'latest' | 'needsKey' }
+  | { state: 'downloading' | 'ready'; version: string }
+  | { state: 'error'; message: string };
+
+/** What became of a finished ride. The ride itself is safe even when its FIT file could not be written. */
+export interface SavedRide { fitPath: string | null; fitError?: string }
 
 export type RideWithEfforts = RideSummary & { efforts: SegmentEffort[]; kilojoules: number };
 
@@ -53,7 +63,17 @@ export interface Api {
   beginRide(header: RideHeader): Promise<void>;
   logRide(rows: RideSamples, efforts: SegmentEffort[]): Promise<void>;
   /** Saves the finished ride and its FIT file; null when it was too short to keep. */
-  endRide(ride: Ride): Promise<{ fitPath: string } | null>;
+  endRide(ride: Ride): Promise<SavedRide | null>;
+  /** The ride that was cut off last time and has since been saved. Answers once. */
+  recovered(): Promise<Ride | null>;
+  /** The window is closing and the rider chose to end the ride. */
+  onEndRide(fn: () => void): void;
+  updateStatus(): Promise<UpdateStatus>;
+  onUpdate(fn: (s: UpdateStatus) => void): void;
+  checkForUpdate(): Promise<void>;
+  /** Stores a GitHub key that can read the private repository, then checks again. Empty removes it. */
+  setUpdateKey(key: string): Promise<void>;
+  installUpdate(): Promise<void>;
   showFit(rideId: string): Promise<boolean>;
   antScan(): Promise<void>;
   antConnect(): Promise<void>;

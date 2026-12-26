@@ -8,10 +8,12 @@ const api = {
   onAnt: (fn: Parameters<Api['onAnt']>[0]) => { ipcRenderer.on('ant', (_e, v) => fn(v)); },
   onBleFound: (fn: Parameters<Api['onBleFound']>[0]) => { ipcRenderer.on('ble-found', (_e, v) => fn(v)); },
   pickBle: (id: string) => ipcRenderer.send('ble-pick', id),
+  onEndRide: (fn: () => void) => { ipcRenderer.on('end-ride', () => fn()); },
+  onUpdate: (fn: Parameters<Api['onUpdate']>[0]) => { ipcRenderer.on('update', (_e, v) => fn(v)); },
   version: __APP_VERSION__,
   ...Object.fromEntries([
     'settings', 'saveSettings', 'courses', 'importGpx', 'deleteCourse', 'workouts', 'saveWorkout', 'deleteWorkout', 'rides', 'ride', 'deleteRide',
-    'beginRide', 'logRide', 'endRide', 'showFit', 'antScan', 'antConnect', 'antStop',
+    'beginRide', 'logRide', 'endRide', 'recovered', 'showFit', 'updateStatus', 'checkForUpdate', 'setUpdateKey', 'installUpdate', 'antScan', 'antConnect', 'antStop',
   ].map((name) => [name, call(name)])),
 };
 

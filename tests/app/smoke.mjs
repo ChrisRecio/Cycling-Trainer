@@ -6,20 +6,12 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { _electron } from 'playwright-core';
+import { launch } from './launch.mjs';
 
 const packaged = process.argv[2];
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ct-app-'));
 const shots = process.env.SHOTS;
-// Drawing in software is slow enough for Chromium to think the graphics have hung and restart them.
-const SOFTWARE_DRAWING = ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--disable-gpu-watchdog'];
-const env = { ...process.env, CYCLING_TRAINER_TEST_DIR: dir };
-delete env.NODE_OPTIONS;
-const app = await _electron.launch({
-  ...(packaged ? { executablePath: packaged } : {}),
-  args: [...(packaged ? [] : ['.']), '--no-sandbox', ...SOFTWARE_DRAWING],
-  env,
-});
+const app = await launch(dir, packaged);
 const errors = [];
 const shot = async (page, name) => { if (shots) await page.screenshot({ path: path.join(shots, `${name}.png`) }); };
 /**
@@ -37,6 +29,9 @@ try {
   page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
   await page.getByRole('heading', { name: 'Ironman Lake Placid' }).waitFor();
   await shot(page, 'home');
+  assert.equal(await page.locator('h1 .version').textContent(), await page.evaluate(() => window.api.version));
+  await page.getByRole('button', { name: 'These are right' }).click();
+  await page.getByText('Before you ride').waitFor({ state: 'detached' });
   assert.equal(await page.locator('.go .primary').isDisabled(), true, 'needs a trainer');
 
   await page.getByRole('button', { name: 'Trainer and sensors' }).click();

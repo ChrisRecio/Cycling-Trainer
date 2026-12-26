@@ -6,3 +6,4 @@ tools/courses/work/
 __pycache__/
 test-results/
 *.log
+release-next/

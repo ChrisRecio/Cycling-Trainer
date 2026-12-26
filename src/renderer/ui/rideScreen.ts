@@ -8,7 +8,7 @@ import { World, type WorldAssets } from '../world/world';
 import { dot, drawMap, drawProfile, drawWorkout, gradeColor } from './charts';
 import { fmt, h } from './dom';
 
-const LOG_EVERY = 10; // seconds of riding between crash-safe saves
+const LOG_EVERY = 5; // seconds of riding between crash-safe saves
 const AHEAD = 4000;
 const MAX_STEP = 0.1;
 /** Shortest time between drawn frames, ms. A 60 Hz screen draws every frame; a 144 Hz one every second frame, so the graphics card can rest. */
@@ -41,6 +41,7 @@ export class RideScreen {
   private hudAt = 0;
   private gradeAt = 0;
   private logged = 0;
+  private logging = false;
   private demoPower: number;
   private ended = false;
   private readonly text = new Map<string, HTMLElement>();
@@ -70,7 +71,7 @@ export class RideScreen {
         h('h2', {}, 'Paused'),
         h('button', { class: 'primary', onClick: () => this.togglePause() }, 'Keep riding'),
         this.endTest,
-        h('button', { onClick: () => void this.end() }, 'End and save ride')));
+        h('button', { onClick: () => this.end() }, 'End and save ride')));
     const host = h('div', { class: 'world' });
     this.el = h('section', { class: 'ride' }, host,
       h('div', { class: 'left-column' },
@@ -86,14 +87,15 @@ export class RideScreen {
       h('div', { class: 'hud-right' }, this.map, this.nearby),
       h('div', { class: 'hud-bottom' }, this.aheadProfile, this.lapProfile),
       this.toasts, this.banner,
-      h('div', { class: 'hints' }, o.demo ? `↑ ↓ ${session.workout ? 'free power' : 'power'}   C camera   F frame rate   Esc pause` : 'C camera   F frame rate   Esc pause', this.rate),
+      h('div', { class: 'hints' }, o.demo ? `↑ ↓ ${session.workout ? 'free power' : 'power'}   C camera   F frame rate   F11 full screen   Esc pause` : 'C camera   F frame rate   F11 full screen   Esc pause', this.rate),
       this.pauseMenu);
     document.body.append(this.el);
     this.world = new World(course, session, host, o.assets, o.settings.graphics,
       { bike: o.settings.bike, frame: Number.parseInt(o.settings.bikeColor.slice(1), 16) });
     this.world.preload(session.distance);
     window.addEventListener('keydown', this.key);
-    void window.api.beginRide(session.toRide());
+    const { samples: _samples, efforts: _efforts, ...header } = session.toRide();
+    window.api.beginRide(header).catch(this.notBackedUp);
     this.background = setInterval(() => {
       // Keeps the ride moving when the window is minimised and drawing stops.
       if (performance.now() - this.last > 300) this.advance();
@@ -157,17 +159,29 @@ export class RideScreen {
       this.o.devices.setLoad(session.paused ? { grade: 0 }
         : session.workout?.command ?? { grade: session.grade * 100 * this.o.settings.trainerFeel });
     }
-    if (session.samples.t.length - this.logged >= LOG_EVERY) this.log();
-    if (session.finished) void this.end();
+    if (session.samples.t.length - this.logged >= LOG_EVERY && !this.logging) void this.log();
+    if (session.finished) this.end();
   }
 
-  private log(): void {
+  /** Seconds that could not be written are sent again with the next ones. */
+  private async log(): Promise<void> {
     const { samples, timer } = this.o.session;
-    const rows = Object.fromEntries(SAMPLE_KEYS.map((k) => [k, samples[k].slice(this.logged)])) as unknown as RideSamples;
-    this.logged = samples.t.length;
-    window.api.logRide(rows, [...timer.efforts])
-      .catch(() => this.toast('This ride is not being backed up. Check that your disk has free space.'));
+    const upTo = samples.t.length;
+    const rows = Object.fromEntries(SAMPLE_KEYS.map((k) => [k, samples[k].slice(this.logged, upTo)])) as unknown as RideSamples;
+    this.logging = true;
+    try {
+      await window.api.logRide(rows, [...timer.efforts]);
+      this.logged = upTo;
+    } catch { this.notBackedUp(); }
+    this.logging = false;
   }
+
+  private warnedAt = -Infinity;
+  private notBackedUp = (): void => {
+    if (performance.now() - this.warnedAt < 60_000) return;
+    this.warnedAt = performance.now();
+    this.toast('This ride is not being backed up. Check that your disk has free space.');
+  };
 
   private celebrate(id: string, seconds: number): void {
     const segment = this.o.session.timer.segments.find((s) => s.id === id)!;
@@ -359,10 +373,10 @@ export class RideScreen {
       h('span', { class: 'gap' }, r.cls === 'me' ? '' : `${r.gap >= 0 ? '+' : '−'}${fmt.near(Math.abs(r.gap))}`))));
   }
 
-  private async end(): Promise<void> {
+  /** Stop riding and hand the ride over to be saved. */
+  end(): void {
     if (this.ended) return;
     this.ended = true;
-    this.log();
     this.o.devices.setLoad({ grade: 0 });
     const ride = this.o.session.toRide();
     cancelAnimationFrame(this.raf);

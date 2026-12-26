@@ -1,4 +1,4 @@
-import type { Api, RideWithEfforts, SavedDevice, Settings } from '../shared/api';
+import type { Api, RideWithEfforts, SavedDevice, Settings, UpdateStatus } from '../shared/api';
 import { BIKES, type BikeId } from '../shared/bikes';
 import { Course, type CourseFile } from '../shared/course';
 import { stepSpeed } from '../shared/physics';
@@ -29,6 +29,7 @@ let riding: RideScreen | null = null;
 let loading = false;
 /** The summary stays up until it is closed, even when a sensor goes quiet behind it. */
 let summaryOpen = false;
+let update: UpdateStatus = { state: 'off' };
 const workouts = new WorkoutsTab({
   settings: () => settings,
   saveFtp: (ftp) => save({ ftp }),
@@ -63,7 +64,7 @@ function render(): void {
   const body = { ride: rideTab, workouts: () => workouts.view(), devices: devicesTab, history: historyTab, settings: settingsTab }[tab]();
   root.replaceChildren(
     h('header', {},
-      h('h1', {}, 'Cycling Trainer'),
+      h('h1', {}, 'Cycling Trainer', h('span', { class: 'version' }, window.api.version)),
       h('nav', {}, ...TABS.map(([id, name]) => h('button', {
         class: id === tab ? 'tab on' : 'tab', 'aria-current': id === tab ? 'page' : undefined, onClick: () => go(id),
       }, name))),
@@ -72,7 +73,9 @@ function render(): void {
   root.dispatchEvent(new Event('shown'));
 }
 
-const links = () => h('div', { class: 'links' }, linkChip('trainer', 'Trainer'), linkChip('heartRate', 'Heart rate'));
+const links = () => h('div', { class: 'links' },
+  update.state === 'ready' ? h('button', { class: 'chip ready', onClick: () => void window.api.installUpdate() }, `Restart to update to ${update.version}`) : null,
+  linkChip('trainer', 'Trainer'), linkChip('heartRate', 'Heart rate'));
 
 function go(next: Tab): void {
   const leaving = tab;
@@ -170,6 +173,7 @@ function rideTab(): HTMLElement {
       h('span', {}, `${fmt.distU(x.lapLength)} ${x.isLoop ? 'per lap' : 'one way'}, ${fmt.height(x.gainPerLap)} up`))),
       h('button', { onClick: () => void importGpx() }, 'Import a GPX route…')),
     h('section', { class: 'course-view' },
+      settings.profileSet ? null : profileCard(),
       h('div', { class: 'course-head' },
         h('div', {}, h('h2', {}, c.file.name),
           h('p', {}, `${fmt.distU(finish)}, ${fmt.height(c.gainPerLap * choice.laps)} of climbing. About ${fmt.time(estimateLap(c) * choice.laps).replace(/:\d\d$/, '')} h at ${Math.round(settings.ftp * 0.7)} W.`)),
@@ -206,6 +210,35 @@ function rideTab(): HTMLElement {
       c.file.attribution ? h('p', { class: 'small' }, c.file.attribution) : null));
 }
 
+/** Shown until the rider has looked at the numbers that speed, calories and workouts depend on. */
+function profileCard(): HTMLElement {
+  return h('div', { class: 'panel profile' },
+    h('h3', {}, 'Before you ride: are these right?'),
+    h('p', { class: 'small' }, 'Your speed, calories and workouts are worked out from them. You can change them later under Settings. If you do not know your FTP, take a test under Workouts.'),
+    h('div', { class: 'options' }, ...bodyFields()),
+    h('button', { class: 'primary', onClick: () => void save({ profileSet: true }).then(render) }, 'These are right'));
+}
+
+/** Offer to carry on a ride that a crash or power cut ended. It is already saved as it stands. */
+function offerToContinue(ride: Ride): void {
+  const c = courses.find((x) => x.file.id === ride.courseId);
+  // A workout's clock cannot be picked up partway.
+  const possible = !!c && !ride.workout;
+  const d = h('dialog', {},
+    h('h3', {}, 'Your last ride was cut off'),
+    h('p', {}, `${ride.courseName}, ${fmt.distU(ride.distance)} in ${fmt.time(ride.seconds)}, has been saved.${possible ? ' You can carry on from where it stopped.' : ''}`),
+    h('div', { class: 'row' },
+      possible ? h('button', { class: 'primary', onClick: () => {
+        d.close();
+        selectCourse(c);
+        void startRide(ride.demo, undefined, ride);
+      } }, 'Carry on riding') : null,
+      h('button', { onClick: () => d.close() }, possible ? 'Leave it there' : 'OK')));
+  d.addEventListener('close', () => d.remove());
+  document.body.append(d);
+  d.showModal();
+}
+
 async function importGpx(): Promise<void> {
   const r = await window.api.importGpx();
   if (r.error) notice(r.error);
@@ -216,7 +249,7 @@ async function importGpx(): Promise<void> {
   render();
 }
 
-async function startRide(demo: boolean, workout?: Workout): Promise<void> {
+async function startRide(demo: boolean, workout?: Workout, resume?: Ride): Promise<void> {
   if (loading) return;
   const c = course();
   loading = true;
@@ -225,7 +258,7 @@ async function startRide(demo: boolean, workout?: Workout): Promise<void> {
     const assets = await loadWorld(c);
     // Building the first stretch of the course blocks drawing, so let the message appear first.
     await new Promise((done) => { setTimeout(done, 50); });
-    await openRide(c, assets, demo, workout);
+    await openRide(c, assets, demo, workout, resume);
   } catch (e) {
     riding = null;
     document.querySelector('section.ride')?.remove();
@@ -235,20 +268,22 @@ async function startRide(demo: boolean, workout?: Workout): Promise<void> {
   render();
 }
 
-async function openRide(c: Course, assets: WorldAssets, demo: boolean, workout?: Workout): Promise<void> {
+async function openRide(c: Course, assets: WorldAssets, demo: boolean, workout?: Workout, resume?: Ride): Promise<void> {
   let ghost: Ghost | null = null;
   // A workout is set by time, so it always gets the whole course.
-  const start = workout ? 0 : choice.start;
-  if (choice.ghostId && !workout) {
+  const start = workout ? 0 : resume?.startDistance ?? choice.start;
+  const laps = workout ? c.maxLaps : resume?.laps ?? choice.laps;
+  const away = resume ? (Date.now() - Date.parse(resume.startedAt)) / 1000 - resume.samples.wall.at(-1)! : 0;
+  if (choice.ghostId && !workout && !resume) {
     const past = await window.api.ride(choice.ghostId);
     if (past && Ghost.covers(past, choice.start)) ghost = new Ghost(past, choice.start);
   }
   const session = new RideSession({
-    course: c, laps: workout ? c.maxLaps : choice.laps, workout: workout ? new WorkoutRun(workout, settings.ftp) : null, botCount: settings.bots, ftp: settings.ftp, ghost,
+    course: c, laps, resume: resume ? { ride: resume, away } : null, workout: workout ? new WorkoutRun(workout, settings.ftp) : null, botCount: settings.bots, ftp: settings.ftp, ghost,
     body: { riderKg: settings.riderKg, bikeKg: settings.bikeKg },
     header: {
-      id: `ride-${Date.now()}`, courseId: c.file.id, courseName: c.file.name,
-      startedAt: new Date().toISOString(), startDistance: start, demo,
+      id: resume?.id ?? `ride-${Date.now()}`, courseId: c.file.id, courseName: c.file.name,
+      startedAt: resume?.startedAt ?? new Date().toISOString(), startDistance: start, demo, laps,
     },
   });
   riding = new RideScreen({
@@ -262,14 +297,20 @@ async function openRide(c: Course, assets: WorldAssets, demo: boolean, workout?:
 
 async function finishRide(ride: Ride): Promise<void> {
   let saved = false;
-  let note = '';
+  let note = 'Saved.';
+  let failed = false;
   try {
-    saved = !!(await window.api.endRide(ride));
-    if (!saved) note = 'This ride was under 30 seconds, so it was not saved.';
-  } catch (e) { note = `The ride could not be saved: ${(e as Error).message}`; }
+    const result = await window.api.endRide(ride);
+    saved = !!result;
+    if (!result) note = 'This ride was under 30 seconds, so it was not saved.';
+    else if (result.fitError) note = `The ride is saved, but not its FIT file: ${result.fitError}`;
+  } catch (e) {
+    failed = true;
+    note = `The ride could not be saved: ${(e as Error).message} Free some disk space and try again. Closing the app is safe too: it keeps a backup and tries again at the next start.`;
+  }
   rides = await window.api.rides();
   riding = null;
-  showSummary(ride, saved, note || 'Saved.', 'ride');
+  showSummary(ride, saved, note, 'ride', failed ? () => void finishRide(ride) : undefined);
 }
 
 async function openPastRide(id: string): Promise<void> {
@@ -278,16 +319,16 @@ async function openPastRide(id: string): Promise<void> {
   else notice('This ride could not be found.');
 }
 
-function showSummary(ride: Ride, saved: boolean, note: string, back: Tab): void {
+function showSummary(ride: Ride, saved: boolean, note: string, back: Tab, retry?: () => void): void {
   summaryOpen = true;
   root.replaceChildren(h('main', { class: 'summary' }, summary(ride, saved, note, () => {
     summaryOpen = false;
     tab = back;
     render();
-  })));
+  }, retry)));
 }
 
-function summary(ride: Ride, saved: boolean, note: string, close: () => void): HTMLElement {
+function summary(ride: Ride, saved: boolean, note: string, close: () => void, retry?: () => void): HTMLElement {
   const c = courses.find((x) => x.file.id === ride.courseId); // an imported course may since have been deleted
   const segments = c ? findSegments(c) : [];
   const before = bestEfforts(rides.filter((r) => r.startedAt < ride.startedAt), ride.courseId);
@@ -335,7 +376,14 @@ function summary(ride: Ride, saved: boolean, note: string, close: () => void): H
     ride.demo ? h('p', {}, 'This was a try-out without a trainer, so it does not count towards your best times.') : null,
     note || saved ? h('p', {}, [note, saved ? 'To add it to Garmin Connect, open connect.garmin.com, choose Import Data and drop in the FIT file.' : ''].filter(Boolean).join(' ')) : null,
     h('div', { class: 'row' },
-      h('button', { class: 'primary', onClick: close }, 'Done'),
+      retry ? h('button', { class: 'primary', onClick: retry }, 'Try saving again') : null,
+      h('button', { class: retry ? '' : 'primary', onClick: close }, 'Done'),
+      c && saved && !ride.finished && !ride.workout && to < c.lapLength * c.maxLaps - 500 ? h('button', { onClick: () => {
+        selectCourse(c);
+        choice.start = Math.floor(to / 100) * 100;
+        close();
+        go('ride');
+      } }, `Start a ride from ${fmt.distU(to)}`) : null,
       saved ? h('button', { onClick: () => showFit(ride.id) }, 'Show FIT file') : null));
   new ResizeObserver(() => { for (const [canvas, draw] of charts) draw(canvas); }).observe(el);
   return el;
@@ -452,19 +500,48 @@ function historyTab(): HTMLElement {
         }) }, 'Delete'))))));
 }
 
-function settingsTab(): HTMLElement {
+/** Weight, bike weight, FTP and units. */
+function bodyFields(): HTMLElement[] {
   const lb = settings.units === 'imperial';
   const weight = (label: string, key: 'riderKg' | 'bikeKg', lo: number, hi: number) => {
     const k = lb ? 2.20462 : 1;
     return numberField(`${label} (${lb ? 'lb' : 'kg'})`, Math.round(settings[key] * k * 10) / 10, Math.round(lo * k), Math.round(hi * k),
       (v) => void save({ [key]: v / k }), 0.1);
   };
-  const feel = h('output', {}, `${Math.round(settings.trainerFeel * 100)}%`);
-  return h('div', { class: 'panel settings-form' },
+  return [
     weight('Your weight', 'riderKg', 30, 200), weight('Bike weight', 'bikeKg', 4, 30),
     numberField('FTP, the watts you can hold for an hour', settings.ftp, FTP_RANGE.min, FTP_RANGE.max, (v) => void save({ ftp: v })),
     h('label', {}, 'Units', h('select', { onChange: (e: Event) => void save({ units: (e.target as HTMLSelectElement).value as Settings['units'] }).then(render) },
       h('option', { value: 'metric', selected: !lb }, 'Kilometres and kilograms'), h('option', { value: 'imperial', selected: lb }, 'Miles and pounds'))),
+  ];
+}
+
+function updatePanel(): HTMLElement {
+  const text = {
+    off: 'Updates work in the installed app.', checking: 'Looking for a newer version…', latest: 'This is the newest version.',
+    needsKey: 'The downloads are private, so the app needs a GitHub key to see them.',
+    downloading: `Downloading version ${'version' in update ? update.version : ''}…`, ready: `Version ${'version' in update ? update.version : ''} is ready.`,
+    error: 'message' in update ? update.message : '',
+  }[update.state];
+  const key = h('input', { type: 'password', autocomplete: 'off', placeholder: 'github_pat_…' });
+  const askForKey = update.state === 'needsKey' || update.state === 'error';
+  return h('div', { class: 'panel settings-form' },
+    h('h2', {}, `Version ${window.api.version}`),
+    h('p', { class: update.state === 'error' ? 'status lost' : 'status' }, text),
+    askForKey ? h('label', {}, 'GitHub key', key,
+      h('span', { class: 'small' }, 'Use a fine-grained key that can only read the Cycling-Trainer repository. It is stored encrypted on this PC.')) : null,
+    h('div', { class: 'row' },
+      askForKey ? h('button', { class: 'primary', onClick: () => {
+        window.api.setUpdateKey(key.value).catch((e: Error) => notice(e.message.replace(/^.*?Error: /, '')));
+      } }, 'Save key') : null,
+      update.state === 'ready' ? h('button', { class: 'primary', onClick: () => void window.api.installUpdate() }, 'Restart and update')
+        : h('button', { disabled: ['off', 'checking', 'downloading'].includes(update.state), onClick: () => void window.api.checkForUpdate() }, 'Check for updates')));
+}
+
+function settingsTab(): HTMLElement {
+  const feel = h('output', {}, `${Math.round(settings.trainerFeel * 100)}%`);
+  return h('div', { class: 'settings-layout' }, h('div', { class: 'panel settings-form' },
+    ...bodyFields(),
     h('label', {}, h('span', {}, 'Hill strength on the trainer ', feel),
       h('input', { type: 'range', min: 0, max: 100, step: 5, value: Math.round(settings.trainerFeel * 100),
         onInput: (e: Event) => { feel.textContent = `${(e.target as HTMLInputElement).value}%`; },
@@ -480,8 +557,8 @@ function settingsTab(): HTMLElement {
       h('option', { value: 'light', selected: settings.graphics === 'light' }, 'Lighter, for slower PCs')),
       h('span', { class: 'small' }, 'If the picture still stutters, the ride lowers its sharpness by itself.')),
     h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: settings.sound,
-      onChange: (e: Event) => void save({ sound: (e.target as HTMLInputElement).checked }) }), 'Play sounds for segments and workout steps'),
-    h('p', { class: 'small' }, `Version ${window.api.version}`));
+      onChange: (e: Event) => void save({ sound: (e.target as HTMLInputElement).checked }) }), 'Play sounds for segments and workout steps')),
+    updatePanel());
 }
 
 /* ---------- start-up ---------- */
@@ -506,6 +583,13 @@ async function main(): Promise<void> {
     if (tab === 'workouts' && workouts.editing) root.querySelector('.links')?.replaceWith(links());
     else render();
   };
+  window.api.onEndRide(() => riding?.end());
+  window.api.onUpdate((s) => {
+    update = s;
+    if (tab === 'settings') render();
+    else root.querySelector('.links')?.replaceWith(links());
+  });
+  update = await window.api.updateStatus();
   window.api.onBleFound((list) => { bleFound = list; if (blePicking) render(); });
   await loadCourses();
   await workouts.load();
@@ -513,6 +597,8 @@ async function main(): Promise<void> {
   selectCourse(courses[0]);
   window.addEventListener('resize', () => { if (tab === 'ride' || tab === 'workouts') render(); });
   render();
+  const cutOff = await window.api.recovered();
+  if (cutOff) offerToContinue(cutOff);
   await devices.connectAnt();
 }
 
