@@ -20,6 +20,14 @@ const app = await _electron.launch({
 });
 const errors = [];
 const shot = async (page, name) => { if (shots) await page.screenshot({ path: path.join(shots, `${name}.png`) }); };
+/**
+ * Machines without a graphics card take many seconds per frame, and the window ignores clicks until
+ * the frames already asked for are done. Reading a pixel back waits for exactly that.
+ */
+const drawn = (page) => page.evaluate(() => {
+  const gl = window.__ride.world.renderer.getContext();
+  gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4));
+});
 let failed = false;
 try {
   const page = await app.firstWindow();
@@ -52,6 +60,7 @@ try {
     const { session } = ride.o;
     return { distance: session.distance, time: session.time, triangles: ride.world.drawn.triangles };
   });
+  await drawn(page);
   assert.ok(state.distance > 700, `rode ${state.distance} m`);
   assert.ok(state.triangles > 500000, `drew ${state.triangles} triangles`);
   await shot(page, 'ride');
@@ -74,6 +83,7 @@ try {
   const ridden = await page.evaluate(() => window.__ride.o.session.kilojoules);
   await page.keyboard.press('Escape');
   await page.evaluate(() => { window.__ride.drawOnce(); });
+  await drawn(page);
   await page.getByRole('button', { name: 'End and save ride' }).click();
   await page.getByText('Saved. To add it to Garmin Connect').waitFor();
   const kj = page.locator('.stats .cell', { has: page.getByText('kJ', { exact: true }) }).locator('b');
