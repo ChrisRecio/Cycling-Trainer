@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { botBike } from '../../shared/bikes';
 import type { Course } from '../../shared/course';
 import type { RideSession } from '../../shared/session';
 import { loadPack, loadTexture } from './assets';
@@ -59,7 +60,6 @@ interface Tile { group: THREE.Group; cells: number; planted: boolean; grid: Heig
 const WOMEN = new Set(['Maya', 'Priya', 'Lucia', 'Ingrid', 'Aiko', 'Zoe', 'Clara', 'Nadia', 'Elise', 'Greta', 'Tara', 'Rosa', 'Anika', 'Marie', 'Leila', 'Camille', 'Freya', 'Sofia']);
 const SKINS = [0xffffff, 0xf2dccb, 0xc99a78, 0x9a6a4c, 0x6d4733, 0xe3bd9d];
 const ACCENTS = [0x16191d, 0xf1f1ee, 0x12343b, 0xd8dde0, 0x30363d];
-const FRAMES = [0x17191c, 0xd9dcde, 0x7d1a1f, 0x1c3f66, 0x24282d, 0x2f5a46];
 const HAIR = [0x2a1c14, 0x4a3220, 0x6f4a2a, 0x15110f, 0x9a7446];
 
 /** Draws a ride. World positions are kept relative to the rider so a 90 km course stays precise. */
@@ -100,7 +100,7 @@ export class World {
   private frame = 0;
   private readonly resize: ResizeObserver;
 
-  constructor(private readonly course: Course, session: RideSession, private readonly host: HTMLElement, assets: WorldAssets, detail: Detail = 'full') {
+  constructor(private readonly course: Course, session: RideSession, private readonly host: HTMLElement, assets: WorldAssets, detail: Detail = 'full', mine: Pick<CyclistLook, 'bike' | 'frame'> = {}) {
     installHaze();
     this.detail = DETAIL[detail];
     this.renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'high-performance' });
@@ -156,12 +156,12 @@ export class World {
       this.scene.add(c.group);
       return c;
     };
-    this.player = rider({ jersey: 0xe0a008, accent: 0x12343b, frame: 0x17191c, shadows: true });
+    this.player = rider({ jersey: 0xe0a008, accent: 0x12343b, ...mine, shadows: true });
     session.bots.bots.forEach((b, i) => {
       const pick = <T>(list: T[], k: number) => list[Math.floor(hash(i, k) * list.length)];
-      this.bots.push(rider({ jersey: b.color, accent: pick(ACCENTS, 21), frame: pick(FRAMES, 22), skin: pick(SKINS, 23), hair: pick(HAIR, 24), female: WOMEN.has(b.name), shadows: true }));
+      this.bots.push(rider({ jersey: b.color, accent: pick(ACCENTS, 21), ...botBike(i), skin: pick(SKINS, 23), hair: pick(HAIR, 24), female: WOMEN.has(b.name), shadows: true }));
     });
-    if (session.ghost) this.ghost = rider({ jersey: 0xffffff, ghost: true });
+    if (session.ghost) this.ghost = rider({ jersey: 0xffffff, ghost: true, ...mine });
 
     this.post = new Post(this.renderer, this.detail.samples, this.detail.contact);
     this.resize = new ResizeObserver(() => this.fit());

@@ -80,7 +80,8 @@ export class RideScreen {
       h('div', { class: 'hints' }, o.demo ? '↑ ↓ power   C camera   F frame rate   Esc pause' : 'C camera   F frame rate   Esc pause', this.rate),
       this.pauseMenu);
     document.body.append(this.el);
-    this.world = new World(course, session, host, o.assets, o.settings.graphics);
+    this.world = new World(course, session, host, o.assets, o.settings.graphics,
+      { bike: o.settings.bike, frame: Number.parseInt(o.settings.bikeColor.slice(1), 16) });
     this.world.preload(session.distance);
     window.addEventListener('keydown', this.key);
     void window.api.beginRide(session.toRide());

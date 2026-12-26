@@ -1,3 +1,4 @@
+import type { BikeId } from './bikes';
 import type { CourseFile } from './course';
 import type { TrainerData } from './fec';
 import type { Ride, RideHeader, RideSamples, RideSummary } from './rides';
@@ -15,11 +16,14 @@ export interface Settings {
   bots: number;
   sound: boolean;
   graphics: 'full' | 'light';
+  /** The look of your own bike in the ride. */
+  bike: BikeId;
+  bikeColor: string;
   devices: SavedDevice[];
 }
 
 export const DEFAULT_SETTINGS: Settings = {
-  riderKg: 75, bikeKg: 9, ftp: 200, units: 'metric', trainerFeel: 1, bots: 14, sound: true, graphics: 'full', devices: [],
+  riderKg: 75, bikeKg: 9, ftp: 200, units: 'metric', trainerFeel: 1, bots: 14, sound: true, graphics: 'full', bike: 'triathlon', bikeColor: '#1d5f7a', devices: [],
 };
 
 export type AntEvent =
