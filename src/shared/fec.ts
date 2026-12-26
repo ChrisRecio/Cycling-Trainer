@@ -1,16 +1,21 @@
 /** ANT+ FE-C (fitness equipment) and heart rate pages. Tacx also sends these over Bluetooth. */
 
-/** What the trainer is told to do: feel like a slope in percent, or hold a power in watts. */
-export type TrainerLoad = { grade: number } | { watts: number };
+/** A road for the trainer to imitate: slope in percent, air drag in kg/m and rolling resistance. */
+export interface Road { grade: number; air?: number; crr?: number }
+/** What the trainer is told to do: feel like a road, or hold a power in watts. */
+export type TrainerLoad = Road | { watts: number };
+const AIR = 0.39;
+const CRR = 0.005;
 
 /** Small wobbles are not worth a radio message. */
 export const sameLoad = (a: TrainerLoad, b: TrainerLoad): boolean => ('watts' in a
   ? 'watts' in b && Math.abs(a.watts - b.watts) < 1
-  : 'grade' in b && Math.abs(a.grade - b.grade) < 0.05);
+  : 'grade' in b && Math.abs(a.grade - b.grade) < 0.05
+    && Math.abs((a.air ?? AIR) - (b.air ?? AIR)) < 0.01 && a.crr === b.crr);
 
 export const MAX_TARGET_WATTS = 2000;
 
-export const loadPage = (l: TrainerLoad): Uint8Array => ('watts' in l ? targetPowerPage(l.watts) : trackResistancePage(l.grade));
+export const loadPage = (l: TrainerLoad): Uint8Array => ('watts' in l ? targetPowerPage(l.watts) : trackResistancePage(l.grade, l.crr));
 
 export interface TrainerData { power?: number; cadence?: number; speed?: number; hr?: number }
 
@@ -37,7 +42,7 @@ export function decodeTrainerPage(p: Uint8Array): TrainerData | null {
 }
 
 /** Page 51: simulate a road gradient. Resistance changes with speed inside the trainer. */
-export function trackResistancePage(gradePercent: number, crr = 0.004): Uint8Array {
+export function trackResistancePage(gradePercent: number, crr = CRR): Uint8Array {
   const g = Math.round((Math.min(200, Math.max(-200, gradePercent)) + 200) * 100);
   return Uint8Array.of(0x33, 0xff, 0xff, 0xff, 0xff, g & 0xff, g >> 8, Math.round(crr / 5e-5));
 }
@@ -49,9 +54,9 @@ export function targetPowerPage(watts: number): Uint8Array {
 }
 
 /** Page 50: air resistance used by the trainer's own simulation. */
-export function windResistancePage(cwa = 0.39): Uint8Array {
+export function windResistancePage(air = AIR): Uint8Array {
   // Coefficient 0.01 kg/m, wind speed offset 127 km/h (still air), drafting factor 1.00.
-  return Uint8Array.of(0x32, 0xff, 0xff, 0xff, 0xff, Math.round(cwa * 100), 127, 100);
+  return Uint8Array.of(0x32, 0xff, 0xff, 0xff, 0xff, Math.min(186, Math.round(air * 100)), 127, 100);
 }
 
 /** Page 55: rider and bike weight, so the hills feel right for this rider. */

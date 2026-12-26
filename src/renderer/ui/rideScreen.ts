@@ -1,6 +1,7 @@
 import type { Settings } from '../../shared/api';
 import type { Course } from '../../shared/course';
 import { placeOf, SAMPLE_KEYS, type Ride, type RideSamples } from '../../shared/rides';
+import type { PaceState } from '../../shared/pace';
 import type { RiderInput, RideSession } from '../../shared/session';
 import { lengthOf, previewBlocks, type RunEvent } from '../../shared/workout';
 import type { Devices } from '../devices';
@@ -50,6 +51,8 @@ export class RideScreen {
   private readonly aheadProfile = h('canvas', { class: 'ahead-profile' });
   private readonly map = h('canvas', { class: 'mini-map' });
   private readonly segmentCard = h('div', { class: 'segment-card', hidden: true });
+  private readonly paceCard = h('div', { class: 'pace-card' });
+  private paceState: PaceState = 'with';
   private readonly nearby = h('ol', { class: 'nearby' });
   private readonly toasts = h('div', { class: 'toasts', role: 'status' });
   private readonly banner = h('div', { class: 'banner', role: 'status', hidden: true });
@@ -85,10 +88,10 @@ export class RideScreen {
         cell('speed', fmt.speedUnit()), cell('avgSpeed', `avg ${fmt.speedUnit()}`), cell('grade', 'gradient', 'grade'), cell('dist', `${fmt.distUnit()} ridden`),
         cell('left', `${fmt.distUnit()} to go`), cell('time', 'time'), cell('ascent', 'climbed')),
       this.segmentCard,
-      h('div', { class: 'hud-right' }, this.map, this.nearby),
+      h('div', { class: 'hud-right' }, this.map, session.pace ? this.paceCard : null, this.nearby),
       h('div', { class: 'hud-bottom' }, this.aheadProfile, this.lapProfile),
       this.toasts, this.banner,
-      h('div', { class: 'hints' }, o.demo ? `↑ ↓ ${session.workout ? 'free power' : 'power'}   C camera   F frame rate   F11 full screen   Esc pause` : 'C camera   F frame rate   F11 full screen   Esc pause', this.rate),
+      h('div', { class: 'hints' }, o.demo ? `↑ ↓ ${session.workout ? 'free power' : 'power'}   C camera   F frame rate   F11 full screen   Esc pause` : 'C camera   F frame rate   F11 full screen   Esc pause', session.pace ? '   G bring group back' : '', this.rate),
       this.pauseMenu);
     document.body.append(this.el);
     this.world = new World(course, session, host, o.assets, o.settings.graphics,
@@ -157,8 +160,7 @@ export class RideScreen {
     }
     if (performance.now() - this.gradeAt > 400) {
       this.gradeAt = performance.now();
-      this.o.devices.setLoad(session.paused ? { grade: 0 }
-        : session.workout?.command ?? { grade: session.grade * 100 * this.o.settings.trainerFeel });
+      this.o.devices.setLoad((session.paused ? null : session.workout?.command) ?? session.road(this.o.settings.trainerFeel));
     }
     if (session.samples.t.length - this.logged >= LOG_EVERY && !this.logging) void this.log();
     if (session.finished) this.end();
@@ -244,6 +246,7 @@ export class RideScreen {
     if (e.key === 'Escape') this.togglePause();
     else if (e.key.toLowerCase() === 'c') this.world.nextView();
     else if (e.key.toLowerCase() === 'e' && this.o.session.workout?.inRamp && !this.o.session.paused) this.finishRamp();
+    else if (e.key.toLowerCase() === 'g' && this.o.session.pace) this.o.session.pace.rejoin(this.o.session.distance, this.o.session.speed);
     else if (e.key.toLowerCase() === 'f') this.rate.hidden = !this.rate.hidden;
     else if (this.o.demo && e.key === 'ArrowUp') this.demoPower = Math.min(800, this.demoPower + 10);
     else if (this.o.demo && e.key === 'ArrowDown') this.demoPower = Math.max(0, this.demoPower - 10);
@@ -298,6 +301,7 @@ export class RideScreen {
     mark(distance, 5, '#ffc22e');
 
     this.drawSegment(distance);
+    this.drawPace(distance);
     this.drawNearby(distance, ghostD);
     this.drawWorkoutCard();
 
@@ -355,6 +359,19 @@ export class RideScreen {
       h('span', {}, active ? `${fmt.near(togo)} to go` : ''),
       top.length ? h('ol', { class: 'top-times', 'aria-label': 'Your fastest times' },
         ...top.map((t, i) => h('li', {}, `${fmt.place(i + 1)} `, h('b', {}, fmt.time(t))))) : '');
+  }
+
+  private drawPace(distance: number): void {
+    const { pace } = this.o.session;
+    if (!pace) return;
+    const state = pace.state(distance);
+    if (state === 'slipping' && this.paceState === 'with') this.toast('You are dropping off the group');
+    this.paceState = state;
+    const gap = fmt.near(Math.abs(pace.gap(distance)));
+    this.paceCard.className = `pace-card ${state}`;
+    this.paceCard.replaceChildren(
+      h('strong', {}, `Pace group: ${pace.wkg.toFixed(1)} W/kg, ${Math.round(pace.watts)} W`),
+      h('span', {}, { with: 'You are with them', ahead: 'You are ahead of them', slipping: `${gap} behind, push to get back`, dropped: `${gap} behind. G brings them back` }[state]));
   }
 
   private drawNearby(distance: number, ghostD?: number): void {

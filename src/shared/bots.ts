@@ -1,5 +1,6 @@
 import type { Course } from './course';
-import { stepSpeed, type RiderBody } from './physics';
+import type { PaceGroup } from './pace';
+import { CDA, CRR, stepSpeed, type RiderBody } from './physics';
 
 export interface Bot {
   name: string;
@@ -42,20 +43,23 @@ export function random(seed: number): () => number {
  * to just beyond view, so the road never empties.
  */
 export class BotField {
-  readonly bots: Bot[] = [];
+  /** Everyone simulated on the road, the pace group first. */
+  readonly bots: Bot[];
+  private readonly others: Bot[] = [];
   private readonly rnd: () => number;
   private time = 0;
 
-  constructor(private readonly course: Course, count: number, playerD: number, private pace: number, seed = Date.now()) {
+  constructor(private readonly course: Course, count: number, playerD: number, private pace: number, seed = Date.now(),
+    private readonly group: PaceGroup | null = null) {
     this.rnd = random(seed);
     const { rnd } = this;
     for (let i = 0; i < count; i++) {
       let d = playerD + (i + 0.5) * (900 / count) - 300 + (rnd() - 0.5) * 40;
       // Before the start line, a loop has road from the previous lap; other courses have none.
       if (!course.isLoop && d < 0) d = 5 + rnd() * 295;
-      this.bots.push({
+      this.others.push({
         name: NAMES[i % NAMES.length],
-        body: { riderKg: 55 + rnd() * 32, bikeKg: 8 },
+        body: { riderKg: 55 + rnd() * 32, bikeKg: 8, cda: CDA, crr: CRR },
         strength: 0.82 + rnd() * 0.36,
         d: this.clamp(d), speed: 0, power: 0, cadence: 0,
         offset: 1.1 + rnd() * 1.9,
@@ -63,6 +67,7 @@ export class BotField {
         phase: rnd() * 100,
       });
     }
+    this.bots = [...(group?.riders ?? []), ...this.others];
   }
 
   private clamp(d: number): number {
@@ -72,10 +77,11 @@ export class BotField {
   /** `playerWkg` is your recent average effort in W/kg. */
   update(dt: number, playerD: number, playerWkg: number): void {
     this.time += dt;
+    this.group?.update(dt);
     // Follow the player's effort slowly, within what a club ride would do.
     const target = Math.min(4.2, Math.max(1.4, playerWkg));
     this.pace += (target - this.pace) * Math.min(1, dt / 120);
-    for (const b of this.bots) {
+    for (const b of this.others) {
       const grade = this.course.gradeAt(b.d);
       const effort = grade > 0.02 ? 1.15 : grade < -0.03 ? 0.35 : 1;
       const surge = 1 + 0.12 * Math.sin(this.time / 23 + b.phase) + 0.06 * Math.sin(this.time / 7 + b.phase * 2);

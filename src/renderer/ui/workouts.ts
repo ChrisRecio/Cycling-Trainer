@@ -113,12 +113,12 @@ export class WorkoutsTab {
 
   /** Whether the course is long enough for the whole workout, ridden from its start. */
   private fits(c: Course, w: Workout): boolean {
-    const { ftp, riderKg, bikeKg } = this.host.settings();
+    const { ftp, riderKg, bikeKg, cda, crr } = this.host.settings();
     const blocks: Block[] = previewBlocks(w, ftp);
     const total = lengthOf(blocks);
     const finish = c.lapLength * c.maxLaps;
     if (finish > total * 20) return true; // no one averages 72 km/h
-    const key = JSON.stringify([c.file.id, w, ftp, riderKg, bikeKg]);
+    const key = JSON.stringify([c.file.id, w, ftp, riderKg, bikeKg, cda, crr]);
     let d = this.reach.get(key);
     if (d === undefined) {
       d = 0;
@@ -127,7 +127,7 @@ export class WorkoutsTab {
       for (let t = 0; t < total && d < finish; t++) {
         while (blocks[i].end <= t) i++;
         const power = Math.max(blocks[i].from ?? ftp * 1.2, blocks[i].to ?? ftp * 1.2);
-        v = stepSpeed({ riderKg, bikeKg }, { speed: v, power, grade: c.gradeAt(d), elevation: c.elevation(d), maxSpeed: c.safeSpeedAt(d), draft: 0.75 }, 1);
+        v = stepSpeed({ riderKg, bikeKg, cda, crr }, { speed: v, power, grade: c.gradeAt(d), elevation: c.elevation(d), maxSpeed: c.safeSpeedAt(d), draft: 0.75 }, 1);
         d += v;
       }
       this.reach.set(key, d);
