@@ -10,6 +10,7 @@ USGS = ("https://prd-tnm.s3.amazonaws.com/StagedProducts/Elevation/13/TIFF/curre
         "{t}/USGS_13_{t}.tif")
 HRDEM = ("https://canelevation-dem.s3.ca-central-1.amazonaws.com/hrdem-mosaic-1m/"
          "{t}-mosaic-1m-dtm.tif")
+MRDEM = "https://canelevation-dem.s3.ca-central-1.amazonaws.com/mrdem-30/mrdem-30-dtm.tif"
 
 os.environ.setdefault("GDAL_DISABLE_READDIR_ON_OPEN", "EMPTY_DIR")
 if os.environ.get("SSL_CERT_FILE"):
@@ -19,6 +20,8 @@ if os.environ.get("SSL_CERT_FILE"):
 def tile_name(source, lon, lat, x, y):
     if source == "usgs":
         return f"n{int(np.ceil(lat)):02d}w{int(np.ceil(-lon)):03d}"
+    if source == "mrdem":
+        return "canada"
     # HRDEM mosaic tiles are 500 km squares in EPSG:3979, named column_row.
     return f"{int((x + 3000000) // 500000)}_{int((y + 1500000) // 500000)}"
 
@@ -27,7 +30,7 @@ def sample(source, lonlat):
     """Bilinear samples in metres; NaN where the model has no data."""
     lonlat = np.asarray(lonlat, dtype=float)
     out = np.full(len(lonlat), np.nan)
-    crs, template = ("EPSG:4269", USGS) if source == "usgs" else ("EPSG:3979", HRDEM)
+    crs, template = ("EPSG:4269", USGS) if source == "usgs" else ("EPSG:3979", MRDEM if source == "mrdem" else HRDEM)
     x, y = Transformer.from_crs("EPSG:4326", crs, always_xy=True).transform(*lonlat.T)
     tiles = np.array([tile_name(source, lon, lat, a, b)
                       for (lon, lat), a, b in zip(lonlat, x, y)])

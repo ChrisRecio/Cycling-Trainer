@@ -7,8 +7,8 @@ import { bundled } from './helpers';
 
 function measured(id: string): HeightModel {
   const file = fs.readFileSync(new URL(`../src/renderer/public/world/land-${id}.pack`, import.meta.url));
-  const { meta, arrays } = readPack<Omit<HeightModel, 'decimetres'>>(new Uint8Array(file).buffer, id);
-  return { ...meta, decimetres: arrays.decimetres as Int16Array };
+  const { meta, arrays } = readPack<Omit<HeightModel, 'decimetres' | 'trees' | 'bare'>>(new Uint8Array(file).buffer, id);
+  return { ...meta, ...arrays } as HeightModel;
 }
 
 const ids = fs.readdirSync(new URL('../courses/', import.meta.url)).map((f) => f.replace('.json', ''));
@@ -44,8 +44,8 @@ describe.each([
   });
 
   it('has no cliffs', () => {
-    // The top of Whiteface really is this steep.
-    const steepest = id === 'whiteface-mountain' ? 7.5 : 6;
+    // The top of Whiteface, the front of Lookout Mountain and the sea cliffs of Stanley Park really are this steep.
+    const steepest = ({ 'whiteface-mountain': 7.5, 'lookout-mountain': 8, 'stanley-park': 9.5 } as Record<string, number>)[id] ?? 6;
     for (let d = 0; d < course.lapLength; d += 2111) {
       let prev: number | null = null;
       for (let o = 30; o < 1500; o += 5) {
@@ -55,5 +55,36 @@ describe.each([
         prev = height;
       }
     }
+  });
+});
+
+describe('real woods and open ground', () => {
+  /** Average along the road, a little way to each side. */
+  const beside = (id: string, from: number, to: number) => {
+    const course = new Course(bundled(id));
+    const ground = new Ground(course, measured(id));
+    const sum = { woods: 0, bare: 0, n: 0 };
+    for (let d = from; d < to; d += 50) {
+      for (const o of [-60, 60]) {
+        const p = course.centre(d);
+        const h = course.segmentHeading(d);
+        const [x, y] = [p.x + Math.sin(h) * o, p.y - Math.cos(h) * o];
+        sum.woods += ground.forest(x, y, 60);
+        sum.bare += ground.bare(x, y);
+        sum.n++;
+      }
+    }
+    return { woods: sum.woods / sum.n, bare: sum.bare / sum.n };
+  };
+
+  it('crosses open lava on the highway out of Kona', () => {
+    const { woods, bare } = beside('ironman-kona', 18000, 40000);
+    expect(woods).toBeLessThan(0.15);
+    expect(bare).toBeGreaterThan(0.5);
+  });
+
+  it('leaves the trees behind on Mount Washington', () => {
+    expect(beside('mount-washington', 1500, 5000).woods).toBeGreaterThan(0.85);
+    expect(beside('mount-washington', 9500, 12000).woods).toBeLessThan(0.1);
   });
 });

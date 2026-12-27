@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { emptySamples } from '../src/shared/rides';
 import { suggestRide, type SuggestRide } from '../src/shared/suggest';
-import { ftpShown, goalProgress, rideStats, trainingHistory, trainingLoad, zoneOf, type HistoryRide } from '../src/shared/training';
+import { bestCurve, CURVE_SECONDS, curveBefore, ftpShown, goalProgress, rideStats, trainingHistory, trainingLoad, zoneOf, type HistoryRide } from '../src/shared/training';
 
 const samples = (watts: number[], every = 1) => {
   const s = emptySamples();
@@ -54,6 +54,28 @@ describe('training history', () => {
   });
 });
 
+describe('power curve', () => {
+  const at = (s: number) => CURVE_SECONDS.indexOf(s as (typeof CURVE_SECONDS)[number]);
+
+  it('has the best average for every length the ride is long enough for', () => {
+    const { curve } = rideStats(samples([...steady(300, 100), ...steady(60, 400), ...steady(300, 100)]));
+    expect(curve).toHaveLength(at(600) + 1);
+    expect([1, 60, 120, 600].map((s) => curve[at(s)])).toEqual([400, 400, 250, 130]);
+  });
+
+  it('compares with the six weeks before the ride only', () => {
+    const now = '2026-12-26T12:00:00.000Z';
+    const rides = [
+      made('2026-12-20T12:00:00.000Z', steady(60, 200)), made('2026-12-01T12:00:00.000Z', [...steady(10, 300), ...steady(290, 150)]),
+      made('2026-10-01T12:00:00.000Z', steady(600, 500)), made(now, steady(600, 500)), made('2026-12-21T12:00:00.000Z', steady(600, 500), { demo: true }),
+    ];
+    const before = curveBefore(rides, now);
+    expect(before).toHaveLength(at(300) + 1);
+    expect([10, 60, 300].map((s) => before[at(s)])).toEqual([300, 200, 155]);
+    expect(bestCurve([])).toEqual([]);
+  });
+});
+
 describe('FTP shown by a ride', () => {
   it('is 95% of the best 20 minutes, or the best hour if that is more', () => {
     expect(ftpShown(rideStats(samples(steady(1100, 300))))).toBeNull();
@@ -100,9 +122,19 @@ describe('ride suggested for today', () => {
   it('follows the plan, but leaves a day between hard rides', () => {
     expect(pick(base, 'vo2-5x3')).toBe('vo2-5x3');
     const hard = on(1, 45, 180);
-    expect(pick([...base, hard], 'vo2-5x3')).toBe('recovery-30');
+    expect(pick([...base, hard], 'vo2-5x3')).toBe('endurance-45');
+    expect(pick([...base, hard, on(2, 45, 180)], 'vo2-5x3')).toBe('recovery-30');
     expect(pick([...base, hard], 'endurance-60')).toBe('endurance-60');
-    expect(pick([...base, hard])).toBe('recovery-30');
+    expect(pick([...base, hard])).toBe('endurance-45');
+  });
+
+  it('keeps to the days of the plan', () => {
+    const plan = (day: string, rides = base) => suggestRide(rides, 200, { workoutId: 'vo2-5x3', plan: 'P', day }, now);
+    expect(plan('2026-12-26')).toEqual({ workoutId: 'vo2-5x3', reason: 'Next in your plan, P.' });
+    expect(plan('2026-12-24').reason).toBe('Next in your plan, P. It was planned for Thursday.');
+    expect(plan('2026-12-27')).toEqual({ workoutId: null, reason: 'No ride is planned for today. Next in your plan is VO2 max 5 × 3 tomorrow.' });
+    expect(plan('2026-12-29').reason).toMatch(/on Tuesday\.$/);
+    expect(plan('2026-12-26', [...base, on(1, 45, 180)])).toMatchObject({ workoutId: 'endurance-45', putOff: true });
   });
 
   it('picks a test when it is due, easy time after two hard rides, and otherwise the hard ride done longest ago', () => {

@@ -2,6 +2,10 @@ import type { RideSamples } from './rides';
 
 /** Lengths of the best-power table, seconds. */
 export const BEST_SECONDS = [5, 60, 300, 1200, 3600] as const;
+/** Lengths of the power curve, seconds: close together where power falls fast. */
+export const CURVE_SECONDS = [
+  1, 2, 3, 5, 7, 10, 15, 20, 30, 45, 60, 90, 120, 180, 240, 300, 420, 600, 900, 1200, 1800, 2700, 3600, 5400, 7200, 10800, 14400, 18000, 21600,
+] as const;
 const BIN = 10; // watts
 
 /** What training history needs from a ride, so the samples need not be loaded again. */
@@ -10,6 +14,8 @@ export interface RideStats {
   weightedPower: number;
   /** Highest average power for each of BEST_SECONDS; null when the ride was shorter. */
   best: (number | null)[];
+  /** Highest average power for each of CURVE_SECONDS, as far as the ride is long. */
+  curve: number[];
   /** Seconds spent in each 10-watt step from zero. */
   powerSeconds: number[];
 }
@@ -32,8 +38,30 @@ function rolling(v: number[], n: number): number[] {
   return out;
 }
 
+/** The best average over `n` seconds, from running totals; null when the ride was shorter. */
+function bestOver(totals: Float64Array, n: number): number | null {
+  if (totals.length <= n) return null;
+  let best = 0;
+  for (let i = n; i < totals.length; i++) best = Math.max(best, totals[i] - totals[i - n]);
+  return Math.round(best / n);
+}
+
+/** The best of several rides at each length. */
+export function bestCurve(curves: number[][]): number[] {
+  const longest = Math.max(0, ...curves.map((c) => c.length));
+  return Array.from({ length: longest }, (_, i) => Math.max(...curves.map((c) => c[i] ?? 0)));
+}
+
+/** The best of the six weeks before a moment, not counting try-outs. */
+export function curveBefore(rides: HistoryRide[], before: string): number[] {
+  const end = Date.parse(before);
+  return bestCurve(rides.filter((r) => !r.demo && Date.parse(r.startedAt) < end && Date.parse(r.startedAt) >= end - RECENT_DAYS * 86400_000).map((r) => r.stats.curve));
+}
+
 export function rideStats(samples: RideSamples): RideStats {
   const watts = perSecond(samples);
+  const totals = new Float64Array(watts.length + 1);
+  watts.forEach((w, i) => { totals[i + 1] = totals[i] + w; });
   const smooth = rolling(watts, 30);
   const fourth = smooth.reduce((a, w) => a + w ** 4, 0) / Math.max(1, smooth.length);
   const powerSeconds: number[] = [];
@@ -44,7 +72,8 @@ export function rideStats(samples: RideSamples): RideStats {
   }
   return {
     weightedPower: Math.round(fourth ** 0.25),
-    best: BEST_SECONDS.map((n) => (watts.length < n ? null : Math.round(rolling(watts, n).reduce((a, b) => Math.max(a, b), 0)))),
+    best: BEST_SECONDS.map((n) => bestOver(totals, n)),
+    curve: CURVE_SECONDS.map((n) => bestOver(totals, n)).filter((w) => w !== null),
     powerSeconds,
   };
 }

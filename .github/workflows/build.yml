@@ -1,16 +1,16 @@
 name: Build and test
 
+# Only when started by hand, because the free minutes run out quickly. Every change is checked with
+# `npm run check` on Linux and on a Windows PC instead (see the README).
 on:
-  pull_request:
-  push:
-    branches: [main]
+  workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
   group: build-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  cancel-in-progress: true
 
 jobs:
   test:
@@ -92,8 +92,8 @@ jobs:
         run: node tests/app/update.mjs $env:APP release-next 99.0.0
 
   release:
-    # A merge that raises the version in package.json publishes a download.
-    if: github.event_name == 'push'
+    # Started on main with a raised version in package.json, this publishes a download.
+    if: github.ref == 'refs/heads/main'
     needs: [test, installed]
     runs-on: ubuntu-latest
     permissions:

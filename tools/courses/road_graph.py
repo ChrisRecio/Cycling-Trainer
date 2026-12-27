@@ -29,7 +29,7 @@ class RoadGraph:
 
     def __init__(self, parquet_path):
         self.edges = defaultdict(list)
-        self.names = {}
+        self.bridges = set()
         for row in pq.read_table(parquet_path).to_pylist():
             if row["subtype"] != "road" or row["class"] not in RIDEABLE:
                 continue
@@ -39,8 +39,13 @@ class RoadGraph:
             label = name + (f" [{','.join(refs)}]" if refs else "")
             penalty = SERVICE_PENALTY if row["class"] == "service" else 1.0
             nodes = [(round(x, 7), round(y, 7)) for x, y, *_ in coords]
+            spans = [f["between"] or [0, 1] for f in row.get("road_flags") or [] if "is_bridge" in f["values"]]
+            whole, along = path_length(nodes) or 1, 0.0
             for a, b in zip(nodes, nodes[1:]):
                 d = haversine(a, b)
+                middle, along = (along + d / 2) / whole, along + d
+                if any(lo <= middle <= hi for lo, hi in spans):
+                    self.bridges |= {(a, b), (b, a)}
                 self.edges[a].append((b, d * penalty, label))
                 self.edges[b].append((a, d * penalty, label))
 

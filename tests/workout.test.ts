@@ -130,6 +130,7 @@ describe('riding a workout', () => {
     go(run, 40, follow);
     run.extend(60);
     expect(run.remaining).toBeCloseTo(120, 5);
+    expect(run.left).toBeCloseTo(run.blocks.at(-1)!.end - run.time, 5);
     run.setScale(1.1);
     expect(run.skip()).toEqual([{ type: 'block' }]);
     expect(run.target).toBe(275);
@@ -141,6 +142,7 @@ describe('riding a workout', () => {
     run.blocks.slice(1).forEach((b, i) => expect(b.start).toBeCloseTo(run.blocks[i].end, 5));
     go(run, 400, follow);
     expect(run.done).toBe(true);
+    expect(run.left).toBeNull();
     // 120 of 340 seconds were left out, too many for the plan.
     expect(run.record()).toMatchObject({ completed: false, mainDone: false });
   });
@@ -162,6 +164,7 @@ describe('riding a workout', () => {
 
   it('keeps tests as they were written', () => {
     const run = new WorkoutRun(find('ftp-ramp'), 200);
+    expect(run.left).toBeNull(); // nobody knows when a ramp ends
     run.setScale(1.2); run.extend(60);
     expect(run.skip()).toEqual([]);
     expect(run.blocks).toEqual(blocksOf(find('ftp-ramp'), 200));

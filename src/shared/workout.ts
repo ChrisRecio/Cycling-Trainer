@@ -221,6 +221,8 @@ export class WorkoutRun {
   get block(): Block { return this.blocks[this.index]; }
   get next(): Block | null { return this.blocks[this.index + 1] ?? null; }
   get remaining(): number { return Math.max(0, this.block.end - this.time); }
+  /** Seconds to the end of the workout, or null when it is over or lasts until the rider gives in. */
+  get left(): number | null { return this.done || this.blocks.slice(this.index).some((b) => b.ramp) ? null : Math.max(0, this.blocks.at(-1)!.end - this.time); }
   get inRamp(): boolean { return !this.done && this.block.ramp; }
   /** The clock is waiting for the rider to pedal. */
   get holding(): boolean { return !this.done && !this.block.scored && this.idle > COAST_SECONDS; }

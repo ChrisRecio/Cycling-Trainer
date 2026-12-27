@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { loadPack } from './assets';
+import type { Eyeline } from './eyeline';
 import type { Ground } from './ground';
 import { hash, noise, smoothstep } from './noise';
 import { glsl, light } from './sky';
@@ -56,10 +57,11 @@ export async function loadForest(texture: (name: string, color: boolean) => Prom
 }
 
 /** Light shining through leaves, seen when looking towards the sun. */
-const glow = (share: number) => `
+export const glow = (share: number) => `
   vec3 sunView = normalize((viewMatrix * vec4(${glsl(light.sun)}, 0.0)).xyz);
   float through = pow(max(0.0, dot(-normalize(vViewPosition), sunView)), 3.0) * 0.9 + 0.12;
-  outgoingLight += diffuseColor.rgb * ${glsl(light.sunColor)} * ${(light.sunPower / 4.6).toFixed(3)} * vec3(1.25, 1.35, 0.45) * through * leafLight * leafLight * ${share.toFixed(2)};`;
+  float reached = 0.25 + 0.75 * clamp(dot(directLight.color, vec3(1.0)) / ${(light.sunPower * (light.sunColor.r + light.sunColor.g + light.sunColor.b)).toFixed(3)}, 0.0, 1.0); // less in the shade
+  outgoingLight += diffuseColor.rgb * ${glsl(light.sunColor)} * ${(light.sunPower / 4.6).toFixed(3)} * reached * vec3(1.25, 1.35, 0.45) * through * leafLight * leafLight * ${share.toFixed(2)};`;
 
 const FADE_VERTEX = `
   vec3 stand = (modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
@@ -89,7 +91,7 @@ export class Forest {
   private readonly quad = new THREE.PlaneGeometry(1, 1).translate(0, 0.5, 0);
   private readonly targets: THREE.WebGLRenderTarget[] = [];
   private readonly time = { value: 0 };
-  private at = { x: Infinity, y: Infinity };
+  private slice = -1;
 
   constructor(private readonly a: ForestAssets, private readonly ground: Ground, private readonly conifers: number, renderer: THREE.WebGLRenderer) {
     const bark: Record<string, Record<string, THREE.Material>> = { near: {}, far: {} };
@@ -107,6 +109,11 @@ export class Forest {
           im.frustumCulled = false;
           // The light models throw every shadow, including those of the full ones.
           im.castShadow = level === 'far';
+          if (level === 'far') {
+            // Trees out of view come last in the list and are drawn only for the shadows they throw into it.
+            im.onBeforeShadow = () => { im.count = im.userData.all as number; };
+            im.onBeforeRender = () => { im.count = im.userData.seen as number; };
+          }
           im.receiveShadow = true;
           im.setColorAt(0, new THREE.Color(1, 1, 1));
           this.near.add(im);
@@ -323,8 +330,8 @@ export class Forest {
         const forest = this.ground.forest(x, y, g.roadDistance);
         const edge = forest * (1 - forest) * 4;
         if (brush && (forest < 0.35 || r > 0.64 + 0.13 * smoothstep(BRUSH, 20, g.roadDistance))) continue;
-        const isBush = brush || r > 1 - 0.02 - edge * 0.16;
-        if (!isBush && r > 0.008 + forest * 0.62) continue;
+        const isBush = brush || r > 1 - 0.02 * (1 - this.ground.bare(x, y) * 0.8) - edge * 0.16;
+        if (!isBush && r > 0.008 * this.ground.lone(x, y) + forest * 0.62) continue;
         if (g.roadDistance < (isBush ? 7.5 : 10.5 + 3 * hash(gx, gy + 3)) || g.lake) continue;
         const pines = smoothstep(0.25, 0.75, noise(x / 260, y / 260 + 8) * 0.75 + noise(x / 60 + 4, y / 60) * 0.25);
         const isConifer = hash(gx + 11, gy + 5) < pines * 2 * this.conifers * (forest > 0.3 ? 1 : 0.4);
@@ -340,13 +347,14 @@ export class Forest {
     return out;
   }
 
-  /** Refills the models around the rider. Call often; it only works after some movement. */
-  gather(x: number, y: number, tiles: Iterable<Tree[]>, far = false): void {
-    if (Math.hypot(x - this.at.x, y - this.at.y) < 4) return;
-    this.at = { x, y };
+  /** Refills the models around the rider with the trees that are in view. */
+  gather(x: number, y: number, tiles: Iterable<Tree[]>, eye: Eyeline, far = false): void {
+    if (this.slice === eye.version) return;
+    this.slice = eye.version;
     this.near.userData.wx = x;
     this.near.userData.wy = y;
     const counts = this.pools.map(() => ({ near: 0, far: 0 }));
+    const hidden: Tree[] = [];
     const m = new THREE.Matrix4();
     const q = new THREE.Quaternion();
     const up = new THREE.Vector3(0, 1, 0);
@@ -355,30 +363,41 @@ export class Forest {
     const c = new THREE.Color();
     // A little slack, because the camera sits away from the rider and moves between refills.
     const slack = far ? 26 : 9;
+    // How far a shadow lies on the ground for each metre of height.
+    const lean = { x: -light.sun.x / light.sun.y, y: light.sun.z / light.sun.y };
+    const put = (t: Tree, level: 'near' | 'far') => {
+      const pool = this.pools[t.kind][level];
+      const n = counts[t.kind][level];
+      if (n >= pool.count) return;
+      m.compose(p.set(t.x - x, t.z, -(t.y - y)), q.setFromAxisAngle(up, t.turn), s.set(t.scale, t.scale * t.tall, t.scale));
+      c.setRGB(0.8 + 0.34 * t.tint, 0.86 + 0.2 * t.tint, 0.84 + 0.04 * t.tint);
+      if (this.a.models[t.kind].group === 'bush') c.multiply(BRUSH_TINT);
+      pool.wood.setMatrixAt(n, m);
+      pool.leaves.setMatrixAt(n, m);
+      pool.leaves.setColorAt(n, c);
+      counts[t.kind][level] = n + 1;
+    };
     for (const trees of tiles) {
       for (const t of trees) {
         const d2 = (t.x - x) ** 2 + (t.y - y) ** 2;
         if (d2 > (MIDDLE + slack) ** 2) continue;
         const d = Math.sqrt(d2);
-        m.compose(p.set(t.x - x, t.z, -(t.y - y)), q.setFromAxisAngle(up, t.turn), s.set(t.scale, t.scale * t.tall, t.scale));
-        c.setRGB(0.8 + 0.34 * t.tint, 0.86 + 0.2 * t.tint, 0.84 + 0.04 * t.tint);
-        if (this.a.models[t.kind].group === 'bush') c.multiply(BRUSH_TINT);
-        for (const level of ['near', 'far'] as const) {
-          if (level === 'near' && d > NEAR + slack) continue;
-          const pool = this.pools[t.kind][level];
-          const n = counts[t.kind][level];
-          if (n >= pool.count) continue;
-          pool.wood.setMatrixAt(n, m);
-          pool.leaves.setMatrixAt(n, m);
-          pool.leaves.setColorAt(n, c);
-          counts[t.kind][level] = n + 1;
-        }
+        const { height, radius } = this.a.models[t.kind];
+        const wide = radius * t.scale;
+        const tall = height * t.scale * t.tall;
+        const seen = eye.sees(t.x, t.y, wide);
+        if (seen && d < NEAR + slack) put(t, 'near');
+        if (seen && d > NEAR - BLEND - slack) put(t, 'far');
+        else if (seen || eye.seesShadow(t.x, t.y, lean.x * tall, lean.y * tall, wide)) hidden.push(t);
       }
     }
+    const seen = counts.map((n) => n.far);
+    for (const t of hidden) put(t, 'far');
     this.pools.forEach((pool, i) => {
       for (const level of ['near', 'far'] as const) {
         for (const im of [pool[level].wood, pool[level].leaves]) {
           im.count = counts[i][level];
+          im.userData = { all: im.count, seen: level === 'far' ? seen[i] : im.count };
           im.instanceMatrix.needsUpdate = true;
           if (im.instanceColor) im.instanceColor.needsUpdate = true;
         }

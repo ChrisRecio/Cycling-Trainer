@@ -1,3 +1,4 @@
+import type { PacingPlan } from '../../shared/pacing';
 import type { RideNumber, Settings } from '../../shared/api';
 import type { Course } from '../../shared/course';
 import { LOCK_STEP, PowerLock } from '../../shared/powerHold';
@@ -17,12 +18,14 @@ import { RideSound } from './sound';
 const LOG_EVERY = 5; // seconds of riding between crash-safe saves
 const AHEAD = 4000;
 const MAX_STEP = 0.1;
+const ATTACK_SEEN = 150; // metres
 const HINTS_FOR = 40; // seconds of riding before the list of keys goes away
 /** Shortest time between drawn frames, ms. A 60 Hz screen draws every frame; a 144 Hz one every second frame, so the graphics card can rest. */
 const FRAME_GAP = 13;
 
 export interface RideScreenOptions {
   session: RideSession;
+  plan: PacingPlan | null;
   course: Course;
   assets: WorldAssets;
   settings: Settings;
@@ -64,6 +67,7 @@ export class RideScreen {
   private readonly aheadProfile = h('canvas', { class: 'ahead-profile' });
   private readonly map = h('canvas', { class: 'mini-map' });
   private readonly segmentCard = h('div', { class: 'segment-card', hidden: true });
+  private readonly raceCard = h('div', { class: 'pace-card with' });
   private readonly paceCard = h('div', { class: 'pace-card' });
   private paceState: PaceState = 'with';
   private readonly nearby = h('ol', { class: 'nearby' });
@@ -71,6 +75,8 @@ export class RideScreen {
   private readonly banner = h('div', { class: 'banner', role: 'status', hidden: true });
   private readonly lock = new PowerLock();
   private readonly lockCard = h('div', { class: 'workout-card', hidden: true });
+  private readonly planCard = h('div', { class: 'workout-card', hidden: true });
+  private readonly finishCard = h('div', { class: 'workout-card', hidden: true });
   private readonly workoutChart = h('canvas', { class: 'workout-progress' });
   private readonly effort = h('canvas', { class: 'effort', title: 'Your power over the last five minutes. The dashed line is your FTP.' });
   private readonly heartGraph = h('canvas', { class: 'effort heart', title: 'Your heart rate over the last five minutes.' });
@@ -121,10 +127,10 @@ export class RideScreen {
           cell('wkg', 'W/kg'), cell('zone', 'power zone', 'zone'),
           shown('powerGraph') ? this.effort : null, shown('heartGraph') ? this.heartGraph : null),
         session.workout ? h('div', { class: 'workout-card' }, this.workoutText, this.workoutChart, this.workoutKeys) : null,
-        this.lockCard),
+        this.lockCard, this.planCard, this.finishCard),
       top.some(Boolean) ? h('div', { class: 'hud-top' }, ...top) : null,
       this.segmentCard,
-      h('div', { class: 'hud-right' }, this.map, session.pace ? this.paceCard : null, this.nearby),
+      h('div', { class: 'hud-right' }, this.map, session.race ? this.raceCard : null, session.pace ? this.paceCard : null, this.nearby),
       h('div', { class: 'hud-bottom' }, this.aheadProfile, this.lapProfile),
       this.toasts, this.banner, this.tuckButton,
       this.hintBar,
@@ -171,6 +177,7 @@ export class RideScreen {
     // The pretend rider follows the workout and gives in a third above FTP, as a real one would.
     if (run && run.target !== null) this.demoPower = run.inRamp && run.target > ftp * 1.35 ? 0 : run.target;
     else if (run && this.demoPower < ftp * 0.7) this.demoPower = Math.round(ftp * 0.7);
+    if (this.planned) this.demoPower = this.o.plan!.target(this.o.session.distance);
     if (this.lock.watts !== null) this.demoPower = this.lock.watts;
     const wobble = 1 + 0.03 * Math.sin(performance.now() / 900);
     return {
@@ -216,7 +223,20 @@ export class RideScreen {
       this.o.devices.setLoad((session.paused ? null : session.workout?.command ?? this.lock.command) ?? session.road(this.o.settings.trainerFeel));
     }
     if (session.samples.t.length - this.logged >= LOG_EVERY && !this.logging) void this.log();
+    if (session.crossed && this.finishCard.hidden) this.atFinish(session.crossed.time);
     if (session.finished) this.end();
+  }
+
+  /** The ride goes on, so nobody has to stop dead at the line. */
+  private atFinish(time: number): void {
+    this.finishCard.hidden = false;
+    this.finishCard.replaceChildren(h('div', { class: 'workout-text' },
+      h('strong', {}, 'Finished'), h('div', { class: 'now' }, h('b', {}, fmt.time(time))),
+      h('span', {}, 'Ride on to cool down. The ride ends and saves itself once you rest for a minute.')),
+    h('button', { onClick: () => this.end() }, 'End and save ride'));
+    const { place } = this.o.session;
+    this.toast(`You finished ${place ? `${fmt.place(place)} ` : ''}in ${fmt.time(time)}`, true);
+    this.chime(true);
   }
 
   /** Seconds that could not be written are sent again with the next ones. */
@@ -283,7 +303,7 @@ export class RideScreen {
       [!!session.workout?.adjustable && 'N', 'next step'], [!!session.workout?.adjustable && 'T', 'trainer hold on or off'],
       [!this.inWorkout && 'L', 'hold power'],
       [this.world.canTuck && 'A', 'aero bars'], [!!session.pace && 'G', 'bring group back'],
-      ['U', 'turn around'], ['C', 'camera'], ['P', 'photo'], ['H', 'hide numbers'], ['F', 'frame rate'], ['F11', 'full screen'], ['Esc', 'pause'],
+      [!session.racing && 'U', 'turn around'], ['C', 'camera'], ['P', 'photo'], ['H', 'hide numbers'], ['F', 'frame rate'], ['F11', 'full screen'], ['Esc', 'pause'],
     ];
     return list.filter((k): k is [string, string] => !!k[0]);
   }
@@ -383,18 +403,18 @@ export class RideScreen {
       ['easier', change || (!session.paused && !this.inWorkout && (watts !== null || this.o.demo))],
       ['harder', change || (!session.paused && !this.inWorkout && (watts !== null || this.o.demo))],
       ['skip', change], ['minute', change], ['hold', change], ['lock', !session.paused && !this.inWorkout],
-      ['camera', true], ['photo', !session.paused], ['tuck', !session.paused && this.world.canTuck], ['rejoin', !session.paused && !!session.pace], ['turn', !session.paused], ['end', true],
+      ['camera', true], ['photo', !session.paused], ['tuck', !session.paused && this.world.canTuck], ['rejoin', !session.paused && !!session.pace], ['turn', !session.paused && !session.racing], ['end', true],
     ];
     return {
       paused: session.paused, can: can.filter(([, now]) => now).map(([c]) => c),
       watts: String(Math.round(session.running ? session.power3s : session.input.power)),
       heart: session.input.hr ? String(Math.round(session.input.hr)) : '--', cadence: String(Math.round(session.input.cadence)),
       speed: `${fmt.speed(session.speed)} ${fmt.speedUnit()}`, grade: fmt.pct(session.grade),
-      left: fmt.distU(session.left), time: fmt.time(session.time),
+      left: session.workout?.left != null ? fmt.time(Math.ceil(session.workout.left)) : session.crossed ? 'finished' : fmt.distU(session.left), time: fmt.time(session.time),
       goal: run && !run.done ? {
         title: run.block.label, value: run.target === null ? 'Free' : `${run.target} W`,
         detail: `${fmt.time(Math.ceil(run.remaining))} left${run.adjustable ? `, at ${Math.round(run.scale * 100)}%` : ''}${run.next ? `. Next: ${run.next.label}` : '. Last step'}`,
-      } : watts !== null ? { title: 'Holding your power', value: `${watts} W`, detail: 'The hills are left out' } : null,
+      } : this.planned && watts === null ? { title: 'Pacing plan', value: `${this.o.plan!.target(session.distance)} W`, detail: 'Aim for this' } : watts !== null ? { title: 'Holding your power', value: `${watts} W`, detail: 'The hills are left out' } : null,
       holding: this.inWorkout ? !!run?.hold : watts !== null, tucked: this.world.tuck,
     };
   }
@@ -416,7 +436,7 @@ export class RideScreen {
     const { session } = this.o;
     const raced = !!session.ghost;
     if (session.turnAround()) this.toast(`${session.dir > 0 ? 'Riding the route again' : 'Riding back towards the start'}${raced ? '. Your past ride went on without you' : ''}`);
-    else if (!session.paused) this.toast('You cannot turn around just here');
+    else if (!session.paused) this.toast(session.racing ? 'You cannot turn around in a race' : 'You cannot turn around just here');
   }
 
   private toggleTuck(): void {
@@ -464,7 +484,11 @@ export class RideScreen {
     this.set('grade', fmt.pct(session.grade));
     this.text.get('grade')!.style.color = gradeColor(session.grade);
     this.set('dist', fmt.dist(session.ridden, 2));
-    this.set('left', fmt.dist(session.left));
+    // In a workout the time left says more than the distance to a finish the rider will not reach.
+    const workoutLeft = session.workout?.left ?? null;
+    this.set('left', workoutLeft === null ? fmt.dist(session.crossed ? session.ridden - session.crossed.ridden : session.left) : fmt.time(Math.ceil(workoutLeft)));
+    const leftLabel = this.text.get('left')!.nextElementSibling;
+    if (leftLabel) leftLabel.textContent = workoutLeft !== null ? 'workout left' : `${fmt.distUnit()} ${session.crossed ? 'extra' : 'to go'}`;
     this.set('time', fmt.time(session.time));
     this.set('ascent', fmt.height(session.ascent));
 
@@ -493,6 +517,8 @@ export class RideScreen {
 
     this.drawSegment(distance);
     this.drawPace(distance);
+    this.drawPlan(distance);
+    this.drawRace(distance);
     this.drawNearby(distance, ghostD);
     this.drawWorkoutCard();
     this.drawLock();
@@ -567,6 +593,35 @@ export class RideScreen {
       h('span', {}, active ? `${fmt.near(togo)} to go` : ''),
       top.length ? h('ol', { class: 'top-times', 'aria-label': 'Your fastest times' },
         ...top.map((t, i) => h('li', {}, `${fmt.place(i + 1)} `, h('b', {}, fmt.time(t))))) : '');
+  }
+
+  /** The plan holds until the finish, or until you turn around. */
+  private get planned(): boolean { return !!this.o.plan && !this.o.session.crossed && this.o.session.dir > 0; }
+
+  private drawPlan(distance: number): void {
+    this.planCard.hidden = !this.planned;
+    if (!this.planned) return;
+    const { session } = this.o;
+    const plan = this.o.plan!;
+    const lead = plan.timeAt(distance) - session.time;
+    const next = plan.next(distance);
+    const target = plan.target(distance);
+    this.planCard.replaceChildren(h('div', { class: 'workout-text' },
+      h('strong', {}, 'Pacing plan'),
+      h('div', { class: 'now' }, h('b', {}, `${target} W`), h('b', { class: lead < -5 ? '' : 'good' }, `${lead >= 0 ? '+' : '−'}${fmt.time(Math.abs(lead))}`)),
+      h('span', {}, `${fmt.time(Math.abs(lead))} ${lead >= 0 ? 'ahead of' : 'behind'} the plan. Finish in about ${fmt.time(plan.seconds - lead)}`),
+      next && next.distance < 3000 ? h('span', {}, `${next.watts} W in ${fmt.near(next.distance)}`) : ''));
+  }
+
+  private drawRace(distance: number): void {
+    const { session } = this.o;
+    const { race } = session;
+    if (!race) return;
+    const of = race.bots.length + 1;
+    const ahead = race.bots.filter((b) => b.d > distance).reduce((least, b) => Math.min(least, b.d - distance), Infinity);
+    for (const b of race.attacks.splice(0)) if (session.racing && Math.abs(b.d - distance) < ATTACK_SEEN) this.toast(`${b.name} attacks`);
+    this.raceCard.replaceChildren(h('strong', {}, `Race: ${fmt.place(session.place!)} of ${of}`),
+      h('span', {}, session.crossed ? 'You have finished' : ahead < Infinity ? `Next rider ${fmt.near(ahead)} ahead` : 'You are in the lead'));
   }
 
   private drawPace(distance: number): void {

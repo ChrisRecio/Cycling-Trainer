@@ -19,7 +19,7 @@ COURSES = pathlib.Path(__file__).resolve().parents[2] / "courses"
 KM = 1 / 111.2
 REACH = 2.2 * KM
 VIEW = 10 * KM  # a great lake is cut off here, beyond what the ride draws
-KINDS = {"lake", "pond", "reservoir", "water", "lagoon", "basin"}
+KINDS = {"ocean", "lake", "pond", "reservoir", "water", "lagoon", "basin"}
 
 
 def simplify(poly, near):

@@ -18,12 +18,12 @@ export interface Bot {
   phase: number;
 }
 
-const NAMES = [
+export const NAMES = [
   'Maya', 'Jonas', 'Priya', 'Theo', 'Lucia', 'Sam', 'Ingrid', 'Mateo', 'Aiko', 'Ben', 'Zoe', 'Omar',
   'Clara', 'Felix', 'Nadia', 'Hugo', 'Elise', 'Ravi', 'Greta', 'Luc', 'Tara', 'Emil', 'Rosa', 'Kenji',
   'Anika', 'Pavel', 'Marie', 'Owen', 'Leila', 'Nils', 'Camille', 'Diego', 'Freya', 'Arjun', 'Sofia', 'Max',
 ];
-const COLORS = [0xe4572e, 0x2e86ab, 0x8ac926, 0x7b2d8b, 0x29a36a, 0xd81159, 0x3d5a80, 0xf0f0f0, 0x1b998b, 0xff7f50];
+export const COLORS = [0xe4572e, 0x2e86ab, 0x8ac926, 0x7b2d8b, 0x29a36a, 0xd81159, 0x3d5a80, 0xf0f0f0, 0x1b998b, 0xff7f50];
 const AHEAD = 700; // metres; riders beyond this are out of sight
 const RESPAWN = 1200;
 

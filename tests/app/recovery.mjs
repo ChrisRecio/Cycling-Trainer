@@ -4,11 +4,10 @@
  * Usage: node tests/app/recovery.mjs [path to installed app]
  */
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { launch } from './launch.mjs';
+import { cutOff, launch } from './launch.mjs';
 
 const packaged = process.argv[2];
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ct-recovery-'));
@@ -42,12 +41,7 @@ try {
   await page.getByRole('button', { name: 'Try without a trainer' }).click();
   await inRide(page);
   const first = await rideFor(page, 120);
-  // Like a power cut, this takes the app's helper processes with it.
-  const gone = new Promise((r) => { app.process().once('exit', r); });
-  if (process.platform === 'win32') execFileSync('taskkill', ['/PID', String(app.process().pid), '/T', '/F'], { stdio: 'ignore' });
-  else app.process().kill('SIGKILL');
-  await gone;
-  await new Promise((r) => { setTimeout(r, 2000); }); // Windows lets go of the dead app's files a moment later
+  await cutOff(app);
 
   app = await launch(dir, packaged);
   page = await app.firstWindow();

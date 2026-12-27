@@ -3,7 +3,10 @@ import { stepSpeed, type RiderBody } from '../../shared/physics';
 import {
   blocksOf, FTP_RANGE, lengthOf, MAX_STEPS, previewBlocks, STEP_SECONDS, TARGET_RANGE, wattsOf, type Block, type Step, type Target, type Workout,
 } from '../../shared/workout';
-import { afterWorkout, planOf, PLANS, rideKey, ridesThisWeek, type Plan, type PlanProgress } from '../../shared/plans';
+import {
+  addDays, afterWorkout, tick, dateOf, dayOf, layOut, mondayOf, moveRide, planOf, PLANS, putOff, rideKey, RIDES_A_WEEK, ridesLeft, ridesMissed, ridesThisWeek, USUAL_WEEKDAYS,
+  type Plan, type PlanProgress,
+} from '../../shared/plans';
 import { LIBRARY, LIBRARY_GROUPS } from '../../shared/workoutLibrary';
 import { drawWorkout } from './charts';
 import { fmt, h, numberField, numberInput } from './dom';
@@ -15,6 +18,8 @@ export interface WorkoutsHost {
   course(): Course;
   selectCourse(c: Course): void;
   trainerReady(): boolean;
+  /** What is missing before a ride with the trainer can start. */
+  trainerHint(): HTMLElement | null;
   start(workout: Workout, demo: boolean): void;
   redraw(): void;
   whenShown(fn: () => void): void;
@@ -40,6 +45,10 @@ const duration = (s: number) => {
   return [m ? `${m} min` : '', rest ? `${rest} s` : ''].filter(Boolean).join(' ') || '0 s';
 };
 
+const today = () => dayOf(new Date());
+const WEEKDAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
+const shortDay = (day: string) => dateOf(day).toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' });
+
 /** The Workouts tab: the library, one workout's details, and the builder. */
 export class WorkoutsTab {
   private own: Workout[] = [];
@@ -48,6 +57,10 @@ export class WorkoutsTab {
   private openPlan: string | null = null;
   private progress: PlanProgress | null = null;
   private draft: Workout | null = null;
+  /** Days ticked on the plan page but not used yet. */
+  private weekdays: number[] | null = null;
+  /** The week shown in the plan's calendar, counted from this one. */
+  private weekShown = 0;
   private readonly unfolded = new Set<string>();
   private reach = new Map<string, number>();
 
@@ -67,11 +80,20 @@ export class WorkoutsTab {
   }
 
   /** The next ride of the plan being followed, if there is one left. */
-  nextInPlan(): { plan: string; week: number; workout: Workout } | null {
-    const next = this.progress && ridesThisWeek(this.progress)[0];
+  nextInPlan(): { plan: string; week: number; workout: Workout; day?: string } | null {
+    const next = this.progress && ridesLeft(this.progress)[0];
     const workout = next && LIBRARY.find((w) => w.id === next.workoutId);
-    return workout ? { plan: planOf(this.progress)!.name, week: next!.week + 1, workout } : null;
+    return workout ? { plan: planOf(this.progress)!.name, week: next!.week + 1, workout, day: this.progress!.days?.[next!.key] } : null;
   }
+
+  /** Move the plan's next ride to tomorrow. */
+  async putOffNext(): Promise<void> {
+    const next = this.progress && ridesLeft(this.progress)[0];
+    if (next) await this.setProgress(putOff(this.progress!, next.key, addDays(today(), 1)));
+  }
+
+  /** Choose the page of the plan being followed. */
+  showPlan(): void { this.openPlan = this.progress?.planId ?? null; this.weekShown = 0; this.draft = null; }
 
   /** Choose what the tab shows, without drawing it yet. */
   open(workoutId: string): void { this.selected = workoutId; this.openPlan = null; this.draft = null; }
@@ -97,9 +119,9 @@ export class WorkoutsTab {
 
     const sidebar = h('aside', { class: 'course-list' },
       h('button', { onClick: () => this.edit({ id: `workout-${Date.now()}`, name: '', description: '', steps: [NEW_STEP.warmup!(), NEW_STEP.intervals!(), NEW_STEP.cooldown!()] }) }, 'Build a workout…'),
-      h('button', { onClick: () => void this.importFiles() }, 'Import Zwift workouts (.zwo)…'),
+      h('button', { onClick: () => void this.importFiles() }, 'Import workouts…'),
       h('h3', {}, 'Training plans'), ...PLANS.map((p) => h('button', {
-        class: p === plan ? 'course on' : 'course', onClick: () => { this.openPlan = p.id; host.redraw(); },
+        class: p === plan ? 'course on' : 'course', onClick: () => { this.openPlan = p.id; this.weekdays = null; this.weekShown = 0; host.redraw(); },
       }, h('strong', {}, p.name), h('span', {}, this.planStatus(p)))),
       ...(this.own.length ? group('My workouts', this.own) : []),
       h('h3', {}, 'Library'),
@@ -135,13 +157,13 @@ export class WorkoutsTab {
           h('button', { disabled: !fits, onClick: () => host.start(w, true) }, 'Try without a trainer'),
           w.test ? null : h('button', { onClick: () => this.edit(isOwn ? structuredClone(w)
             : { ...structuredClone(w), id: `workout-${Date.now()}`, name: `${w.name} (my version)` }) }, isOwn ? 'Edit' : 'Copy and edit'),
-          isOwn ? h('button', { class: 'danger', onClick: () => host.confirm(`Delete "${w.name}"?`, 'Delete workout', async () => {
+          isOwn ? h('button', { class: 'danger', onClick: () => host.confirm(`Delete “${w.name}”?`, 'Delete workout', async () => {
             await window.api.deleteWorkout(w.id);
             await this.load();
             host.redraw();
-          }) }, 'Delete') : null),
-        !fits ? h('p', { class: 'status lost' }, 'This route is too short for the workout. Choose a longer one.')
-          : !ready ? h('p', { class: 'small' }, 'Connect your trainer under Trainer and sensors to start.') : null,
+          }) }, 'Delete') : null,
+          host.trainerHint()),
+        !fits ? h('p', { class: 'status lost' }, 'This route is too short for the workout. Choose a longer one.') : null,
         h('p', { class: 'small' }, w.test
           ? 'The result is saved as your FTP, and every workout with percentage targets follows it. Stopping early leaves your FTP as it is.'
           : 'The trainer holds the target power whatever your gear or cadence. The road and scenery still go by at the speed your power earns.')));
@@ -178,10 +200,11 @@ export class WorkoutsTab {
     const { host } = this;
     const { ftp } = host.settings();
     const mine = this.progress?.planId === p.id ? this.progress : null;
-    const next = mine ? ridesThisWeek(mine) : [];
+    const next = mine ? ridesLeft(mine) : [];
+    const weekdays = this.weekdays ?? mine?.weekdays ?? USUAL_WEEKDAYS;
     const other = mine ? null : planOf(this.progress);
-    const begin = () => this.setProgress({ planId: p.id, done: [] });
-    const start = h('button', { class: 'primary large', onClick: () => (other && ridesThisWeek(this.progress!).length
+    const begin = () => this.setProgress(layOut({ planId: p.id, done: [] }, weekdays, today()));
+    const start = h('button', { class: 'primary large', disabled: weekdays.length !== RIDES_A_WEEK, onClick: () => (other && ridesThisWeek(this.progress!).length
       ? host.confirm(`Leave "${other.name}" and start "${p.name}"? Your place in it will be lost. Your rides stay.`, 'Start this plan', begin) : void begin()) }, 'Start plan');
     const stop = h('button', { class: 'danger', onClick: () => host.confirm(`Stop "${p.name}"? Your place in it will be lost. Your rides stay.`, 'Stop plan', () => this.setProgress(null)) }, 'Stop plan');
     const nextUp = next[0] && LIBRARY.find((w) => w.id === next[0].workoutId);
@@ -191,6 +214,8 @@ export class WorkoutsTab {
         !mine ? start : nextUp ? h('button', { class: 'primary large', onClick: () => this.show(nextUp.id) }, `Next: ${nextUp.name}`) : h('strong', {}, 'You have finished this plan.'),
         mine && !nextUp ? h('button', { onClick: () => void begin() }, 'Start it again') : null,
         mine && nextUp ? stop : null),
+      mine?.days && nextUp ? this.calendar(mine) : null,
+      !mine || nextUp ? this.dayPicker(mine, weekdays) : null,
       h('div', { class: 'plan-weeks' }, ...p.weeks.map((week, i) => h('div', { class: next[0]?.week === i ? 'plan-week now' : 'plan-week' },
         h('div', {}, h('strong', {}, `Week ${i + 1}`), h('span', {}, week.focus)),
         ...week.rides.map((id, j) => {
@@ -198,11 +223,72 @@ export class WorkoutsTab {
           const key = rideKey(i, j);
           const done = !!mine?.done.includes(key);
           return h('div', { class: done ? 'plan-ride done' : 'plan-ride' },
-            h('button', { class: 'plain', onClick: () => this.show(id) }, h('strong', {}, w.name), h('span', {}, duration(this.rounded(w, ftp)))),
+            h('button', { class: 'plain', onClick: () => this.show(id) }, h('strong', {}, w.name), h('span', {}, `${duration(this.rounded(w, ftp))}${mine?.days?.[key] ? `, ${shortDay(mine.days[key])}` : ''}`)),
             mine ? h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: done, 'aria-label': `Week ${i + 1}, ${w.name} done`,
-              onChange: () => void this.setProgress({ ...mine, done: done ? mine.done.filter((k) => k !== key) : [...mine.done, key] }) }), 'Done') : null);
+              onChange: () => void this.setProgress(tick(mine, key, today())) }), 'Done') : null);
         })))),
       h('p', { class: 'small' }, 'A ride is ticked off when you finish its workout on the trainer; you can also tick it yourself. Leave at least a day between hard rides, and take each week at your own pace. These are general plans, not advice made for you.'));
+  }
+
+  /** Seven boxes to say which days are for riding. */
+  private dayPicker(mine: PlanProgress | null, weekdays: number[]): HTMLElement {
+    const { host } = this;
+    const enough = weekdays.length === RIDES_A_WEEK;
+    const changed = !mine?.days || (this.weekdays && String([...weekdays].sort()) !== String(mine.weekdays));
+    return h('div', { class: 'day-picker' },
+      h('span', {}, 'Ride on'),
+      ...WEEKDAYS.map((name, d) => h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: weekdays.includes(d), 'aria-label': name, onChange: () => {
+        this.weekdays = weekdays.includes(d) ? weekdays.filter((x) => x !== d) : [...weekdays, d];
+        host.redraw();
+      } }), name.slice(0, 3))),
+      !enough ? h('span', { class: 'small' }, `Choose ${RIDES_A_WEEK} days.`)
+        : mine && changed ? h('button', { onClick: () => {
+          this.weekdays = null;
+          void this.setProgress(layOut(mine, weekdays, today()));
+        } }, mine.days ? 'Move the rides to these days' : 'Put the rides on these days') : null);
+  }
+
+  /** One week of the plan, day by day. Rides can be dragged, or moved with their arrows. */
+  private calendar(p: PlanProgress): HTMLElement {
+    const now = today();
+    const monday = addDays(mondayOf(now), this.weekShown * 7);
+    const all = planOf(p)!.weeks.flatMap((w, i) => w.rides.map((id, j) => ({ key: rideKey(i, j), workout: LIBRARY.find((x) => x.id === id)! })));
+    const missed = ridesMissed(p, now).length;
+    const turn = (by: number) => { this.weekShown += by; this.host.redraw(); };
+    const move = (key: string, day: string) => void this.setProgress(moveRide(p, key, day));
+    const card = ({ key, workout }: (typeof all)[number], day: string) => {
+      const done = p.done.includes(key);
+      return h('div', {
+        class: done ? 'day-ride done' : day < now ? 'day-ride missed' : 'day-ride', draggable: done ? 'false' : 'true',
+        onDragstart: (e: DragEvent) => e.dataTransfer!.setData('text/plain', key),
+      },
+      h('button', { class: 'plain', onClick: () => this.show(workout.id) }, workout.name),
+      done ? h('span', {}, 'Done') : h('span', { class: 'row' },
+        h('button', { disabled: day <= now, title: 'A day earlier', 'aria-label': `${workout.name}, a day earlier`, onClick: () => move(key, addDays(day, -1)) }, '←'),
+        h('button', { title: 'A day later', 'aria-label': `${workout.name}, a day later`, onClick: () => move(key, day < now ? now : addDays(day, 1)) }, '→')));
+    };
+    return h('div', { class: 'calendar' },
+      h('div', { class: 'calendar-head' },
+        h('button', { 'aria-label': 'The week before', onClick: () => turn(-1) }, '‹'),
+        h('strong', {}, this.weekShown === 0 ? 'This week' : this.weekShown === 1 ? 'Next week' : `Week of ${shortDay(monday)}`),
+        h('button', { 'aria-label': 'The week after', onClick: () => turn(1) }, '›'),
+        missed ? h('span', { class: 'missed-note' }, `${missed === 1 ? '1 ride was' : `${missed} rides were`} not ridden.`,
+          h('button', { onClick: () => void this.setProgress(layOut(p, p.weekdays ?? USUAL_WEEKDAYS, now)) }, 'Carry on from today')) : null),
+      h('div', { class: 'days' }, ...WEEKDAYS.map((name, d) => {
+        const day = addDays(monday, d);
+        const open = day >= now;
+        const box: HTMLElement = h('div', {
+          class: day === now ? 'day now' : 'day', 'aria-label': shortDay(day), role: 'group',
+          onDragover: (e: DragEvent) => { if (open) { e.preventDefault(); box.classList.add('over'); } },
+          onDragleave: () => box.classList.remove('over'),
+          onDrop: (e: DragEvent) => {
+            e.preventDefault();
+            const key = e.dataTransfer!.getData('text/plain');
+            if (open && all.some((r) => r.key === key) && !p.done.includes(key)) move(key, day);
+          },
+        }, h('span', {}, `${name.slice(0, 3)} ${dateOf(day).getDate()}`), ...all.filter((r) => p.days![r.key] === day).map((r) => card(r, day)));
+        return box;
+      })));
   }
 
   /** The ramp test has no fixed length, so its estimate is rounded to minutes like the others. */

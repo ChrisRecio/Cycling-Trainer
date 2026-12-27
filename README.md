@@ -2,10 +2,10 @@
 
 A single-player Windows game for riding real courses on a smart trainer. The road follows each course's real path and elevation, the trainer gets harder and easier with the hills, and everything stays on your PC.
 
-- **Courses:** Ironman Lake Placid and Ironman Mont-Tremblant (two laps each), nine shorter routes, plus any GPX route you import or route you draw on a map.
+- **Courses:** four Ironman courses (Kona, Lake Placid, Mont-Tremblant and Coeur d'Alene), sixteen shorter routes and famous climbs, plus any GPX route you import or route you draw on a map.
 - **Hardware:** ANT+ through a USB stick, or Bluetooth. Built for the Garmin Tacx Flux 2 and a standard heart rate monitor.
 - **On the road:** climb and sprint segments with a leaderboard of your own efforts, your own past rides as ghosts, simulated riders for company, and pace partners who hold the W/kg you choose.
-- **The view:** the real hills, mountains and lakes around every bundled course, with forests, grass, houses, road signs, riders and light drawn in detail. Choose your bike, jersey, helmet and rider in Settings. There is also a lighter option for slower PCs.
+- **The view:** the real hills, lakes, woods and open ground around every bundled course, with trees, grass, houses, road signs, riders and light drawn in detail. Choose your bike, jersey, helmet and rider in Settings. There is also a lighter option for slower PCs.
 - **Workouts:** a library with warm-ups, intervals and cool-downs, a builder for your own, and two FTP tests. The trainer holds the target power.
 - **Your data:** every ride is saved as a FIT file in `Documents\Cycling Trainer`, and can be sent to Garmin Connect by itself.
 
@@ -35,6 +35,12 @@ The ride screen shows average speed and kilojoules as you go. Afterwards you get
 
 During a ride, `A` moves you on and off the aero bars if your bike has them, `U` turns you around, `C` changes the camera, `P` saves a photo of the ride without the numbers to `Pictures\Cycling Trainer`, `H` hides the numbers, `F` shows the frame rate, `F11` fills the screen and `Esc` pauses. The pause menu lists these keys again, and changes the sound and how strongly the trainer imitates the hills. `L` makes the trainer hold the power you are riding at instead of following the hills: the up and down arrows change it by 5 W, and `L` again brings the hills back. **Try without a trainer** lets you look around, with the arrow keys setting your power. Choose which numbers the ride screen shows under **Settings**.
 
+**Pacing plan:** switch on **Show target watts** on the Ride page and choose an effort. The plan asks for more on climbs and less downhill, which is faster than even power for the same strain, and predicts your time with the same physics as the ride. The ride screen shows the target, the next change, and how far ahead of or behind the plan you are.
+
+**Races:** choose a field under **Race simulated riders** on the Ride page: weaker than you, about as strong, or stronger, measured by your FTP per kilogram. Everyone starts together and rides by the same physics as you. They pace themselves for the distance, push on climbs, attack now and then, and sprint for the line in races under about two and a half hours. They do not wait for you. With drafting switched on in Settings they shelter behind each other and form groups; with it off everyone rides alone, as in an Ironman. Your place shows as you ride, and the summary lists every result.
+
+**After the finish** the ride goes on, so you can cool down: another lap of a loop, or back the way you came. Your time for the route is taken at the line. The ride ends and saves itself once you rest for a minute.
+
 **Turning around** works anywhere on a route. The hills, the trainer and the riders with you follow, and the ride ends at the start line if you go all the way back. A ride you turned around on does not count for whole-route times, and segments are only timed in their usual direction.
 
 **Draw a route:** press **Draw a route…** under the list of routes, click where you want to start and then click along the way. The line follows roads and paths unless you switch that off. **Close the loop** and **Same way back** bring you back to the start. The map, the place search and the roads come from OpenStreetMap services and the heights from the public Terrain Tiles, so those services see which places you look at. The heights are coarser than on the built-in routes: compared with the laser-measured heights of the two Ironman courses, the climbing came out within about 8 percent, but single steep ramps can be off by several percent of grade.
@@ -47,6 +53,17 @@ A ride is written to disk every few seconds. If the app or the PC stops, the rid
 
 | Route | Where | Length | Climbing |
 | --- | --- | --- | --- |
+| Ironman World Championship | Kailua-Kona, Hawaii | 180.9 km | 1,373 m |
+| Ironman Lake Placid | Lake Placid, New York | 2 × 91.3 km | 970 m a lap |
+| Ironman Mont-Tremblant | Mont-Tremblant, Quebec | 2 × 89.0 km | 865 m a lap |
+| Ironman Coeur d'Alene | Coeur d'Alene, Idaho | 2 × 89.6 km | 820 m a lap |
+| Stanley Park Loop | Vancouver, British Columbia | 8.6 km | 89 m |
+| Acadia Park Loop | Bar Harbor, Maine | 29.7 km | 424 m |
+| Gatineau Park and Champlain Lookout | Gatineau, Quebec | 45.7 km | 697 m |
+| Lookout Mountain | Golden, Colorado | 6.8 km | 386 m |
+| Cypress Mountain | West Vancouver, British Columbia | 12.9 km | 692 m |
+| Mount Diablo | Danville, California | 18.2 km | 1,011 m |
+| Mount Washington Auto Road | Gorham, New Hampshire | 12.3 km | 1,418 m |
 | Presque Isle Loop | Erie, Pennsylvania | 20.9 km | 14 m |
 | Mirror Lake Loop | Lake Placid, New York | 4.4 km | 23 m |
 | River Road Loop | Lake Placid, New York | 14.9 km | 111 m |
@@ -57,7 +74,7 @@ A ride is written to disk every few seconds. If the app or the PC stops, the rid
 | Old La Honda Road | Woodside, California | 5.3 km | 401 m |
 | Whiteface Mountain Climb | Wilmington, New York | 12.9 km | 1,083 m |
 
-The list shows how long each lap takes at 70% of your FTP. Loops can be ridden for several laps; the last two are climbs that end at the top.
+The list shows how long each lap takes at 70% of your FTP. Loops can be ridden for several laps; the climbs end at the top.
 
 ## Workouts and FTP
 
@@ -67,11 +84,11 @@ While you ride one, the up and down arrows make the rest of it harder or easier 
 
 **Build a workout** puts together warm-ups, steady blocks, intervals, cool-downs and free riding. **Copy and edit** starts from a library workout.
 
-**Import Zwift workouts** reads `.zwo` files, one or many at a time. On-screen messages and cadence targets in them are left out, and an FTP test inside one does not change your FTP.
+**Import workouts** reads `.zwo`, `.erg`, `.mrc` and `.fit` workout files, one or many at a time. On-screen messages and cadence targets in them are left out, and an FTP test inside one does not change your FTP. Watts in an `.erg` file become percentages when the file names the FTP they were written for. In a `.fit` workout, a power range becomes its middle and a step that ends with the lap button lasts 5 minutes; steps by distance or heart rate cannot be read.
 
-The library has 41 workouts, from recovery spins to sprints. After a workout, the ride summary sets the power you rode in each step beside what it asked for.
+The library has 41 workouts, from recovery spins to sprints. After a workout, the ride summary sets the power you rode in each step beside what it asked for. After any ride, the power curve shows the best power you held for each length of time against the six weeks before.
 
-**Training plans** put the library in order over four to eight weeks, with three rides a week and no fixed dates. A ride is ticked off when you finish its workout on the trainer, even if you skip the cool-down. Skipping more than a quarter of the workout leaves it open.
+**Training plans** put the library in order over four to eight weeks, with three rides a week. Choose your three days, and the plan page shows each week as a calendar. Drag a ride to another day, or use its arrows. If you miss some, **Carry on from today** lays out the rest again. After a hard day the **Ride** page suggests an easy ride and offers to move the plan's hard ride to tomorrow. A ride is ticked off when you finish its workout on the trainer, even if you skip the cool-down. Skipping more than a quarter of the workout leaves it open.
 
 Two tests set your FTP for you:
 
@@ -82,7 +99,7 @@ An ordinary ride can also show that your FTP has gone up. The summary then offer
 
 Stopping a test early, or trying one without a trainer, leaves your FTP alone. The ride summary can undo the change.
 
-The Flux 2 is listed as simulating climbs up to 16%. No bundled course is steeper than that.
+The Flux 2 is listed as simulating climbs up to 16%. Only the last ramps of Mount Washington and Mount Diablo are steeper, at about 17%.
 
 If the ANT+ stick is not found, check in Device Manager that it has a driver. The app works with both the libusb-win32 driver from Garmin and WinUSB.
 
@@ -118,7 +135,9 @@ npm test             # unit tests
 npm run test:app     # rides in the real app (run `npm run build` first)
 npm run test:recovery  # cuts rides off in the real app and checks that they survive
 npm run test:garmin    # sends rides to a stand-in for Garmin Connect
-npm run dist         # Windows installer, in release/
+npm run check          # everything above, the way it has to pass before a merge
+npm run dist           # Windows installer, in release/ (on Windows)
+npm run release        # Windows installer on Linux; with `-- --publish` also the GitHub release
 ```
 
 | Folder | What it holds |
@@ -129,11 +148,17 @@ npm run dist         # Windows installer, in release/
 | `src/renderer/public/world` | Riders, trees, surfaces and land heights, generated by `tools/graphics` and `tools/courses`. |
 | `courses` | Bundled courses, generated by `tools/courses`. |
 
-Work starts as a GitHub issue and is merged through a pull request once the checks pass. Raising `version` in `package.json` publishes a new installer when it reaches `main`.
+Work starts as a GitHub issue and is merged through a pull request once the checks pass. They run on our own machines, because GitHub's free minutes for a private repository run out quickly:
+
+1. Raise `version` in `package.json` and `package-lock.json` to the next free number.
+2. Run `npm run check` on Linux (needs `xvfb`), then on a Windows PC in a fresh clone. There it also builds the installer and tests the packaged app, in a temporary folder and without installing it. Note both results on the pull request.
+3. Merge. On Linux, check out `main` and run `npm run release -- --publish`. Installed apps find the new version from there.
+
+The same steps exist as a GitHub workflow, **Build and test**, which only runs when it is started by hand. It also tries an update from one installed version to the next.
 
 ### How the courses were made
 
-The routes are listed in `tools/courses/routes.py`, and each script takes route ids to work on just those. `tools/courses` rebuilds them: `pip install -r requirements.txt`, then `python fetch_roads.py`, `python build_courses.py`, `python fetch_lakes.py` and `python fetch_terrain.py`. Building the courses drops their lakes, so always fetch the lakes again afterwards. The Ironman courses follow the published turn lists along OpenStreetMap roads (through Overture Maps), the shorter routes the roads they are named after. Heights are read every 15 metres from lidar-based government elevation models. The Ironman courses are not Ironman's own GPX files, and a race may change its course from year to year. The land heights and lakes around the courses are real. Trees, houses, fields and power lines are invented, and so are the hills around an imported or drawn route.
+The routes are listed in `tools/courses/routes.py`, and each script takes route ids to work on just those. `tools/courses` rebuilds them: `pip install -r requirements.txt`, then `python fetch_roads.py`, `python build_courses.py`, `python fetch_lakes.py` and `python fetch_terrain.py`. Building the courses drops their lakes, so always fetch the lakes again afterwards. The Ironman courses follow the published turn lists along OpenStreetMap roads (through Overture Maps), the shorter routes the roads they are named after. Heights are read every 15 metres from lidar-based government elevation models. Part of Cypress Mountain has no lidar, so a smoothed 30-metre model fills it in. A route's `bridges` setting keeps the road level over water, where the models show the ground below. Rebuilding a released course can move its segments, which would orphan the times riders have set on them. The Ironman courses are not Ironman's own GPX files, and a race may change its course from year to year. The land heights, lakes, woods and bare ground around the courses are real, the last two from ESA's 10-metre satellite map. Single trees, houses, fences and power lines are invented, and so are the hills around an imported or drawn route.
 
 ### How the graphics were made
 
@@ -144,8 +169,10 @@ The routes are listed in `tools/courses/routes.py`, and each script takes route 
 - **Weather:** five kinds of light, defined in `src/renderer/world/sky.ts` and chosen before each ride. They change only what you see and hear.
 - **Bikes:** drawn by `src/renderer/world/bike.ts`. Their shapes follow well-known bikes, without brand names or logos on them, and they change nothing about your speed, and neither do the aero bars. This project is not affiliated with any bike maker.
 - **Trees:** `build_trees.mjs` grows them with [EZ-Tree](https://github.com/dgreenheck/ez-tree) by Dan Greenheck (MIT).
-- **Surfaces and sky:** `build_textures.py` uses the pictures that come with EZ-Tree (bark from texturecan.com and Poly Haven) and a rock surface from the aframe-enviropacks package (MIT). It computes the asphalt, clouds, road wear and ripples.
+- **Surfaces and sky:** `build_textures.py` uses the pictures that come with EZ-Tree (bark from texturecan.com and Poly Haven) and a rock surface from the aframe-enviropacks package (MIT). It computes the asphalt, clouds, road wear, ripples and how matt each surface is. There are three skies: scattered clouds, low sun and overcast.
+- **Light and air:** `sunlight.ts` softens shadows with distance and shades the land under passing clouds, `post.ts` adds contact shadows, sunbeams and the colour grade, `mirror.ts` draws the reflections in lakes, and `particles.ts` the pollen, falling leaves and wheel spray. The colour grade of each weather is in `sky.ts`. The lighter graphics option in Settings leaves out all of these but the grade.
+- **Speed:** only trees and grass in view are drawn (`eyeline.ts`), and distant riders and bikes get lighter shapes (`simplify.ts`).
 
 Licence notices are in `src/renderer/public/world/LICENSES.txt`.
 
-Course road and lake data © OpenStreetMap contributors, Overture Maps Foundation, under the [ODbL](https://opendatacommons.org/licenses/odbl/). Elevation: USGS 3DEP, and HRDEM from Natural Resources Canada under the Open Government Licence – Canada. This project is not affiliated with Ironman, Garmin or Tacx.
+Course road and lake data © OpenStreetMap contributors, Overture Maps Foundation, under the [ODbL](https://opendatacommons.org/licenses/odbl/). Elevation: USGS 3DEP, and HRDEM and MRDEM from Natural Resources Canada under the Open Government Licence – Canada. Woods and bare ground: © ESA WorldCover project 2021, contains modified Copernicus Sentinel data (2021) processed by the ESA WorldCover consortium, under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). This project is not affiliated with Ironman, Garmin or Tacx.
