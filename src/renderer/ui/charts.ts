@@ -167,6 +167,31 @@ export function drawEffort(canvas: HTMLCanvasElement, t: number[], power: number
   g.setLineDash([]);
 }
 
+/** Heart rate over the last `span` seconds, on a scale that fits it. Gaps stay empty. False when there was none. */
+export function drawHeart(canvas: HTMLCanvasElement, t: number[], hr: number[], now: number, span: number): boolean {
+  let first = t.length;
+  while (first > 0 && t[first - 1] > now - span) first--;
+  const beats = hr.slice(first).filter((v) => v > 0);
+  if (!beats.length) return false;
+  const { g, w, h } = prepare(canvas);
+  const [low, high] = [Math.min(...beats), Math.max(...beats)];
+  const room = Math.max(0, 30 - (high - low)) / 2; // a steady heart is a steady line, not a jagged one
+  const y = (v: number) => h - 3 - ((v - low + room) / (high - low + 2 * room)) * (h - 6);
+  g.strokeStyle = '#ff8f77';
+  g.lineWidth = 2;
+  g.lineJoin = 'round';
+  g.beginPath();
+  let last = -Infinity;
+  for (let i = first; i < t.length; i++) {
+    if (!(hr[i] > 0)) continue;
+    const x = w - ((now - t[i]) / span) * w;
+    if (t[i] - last > 5) g.moveTo(x, y(hr[i])); else g.lineTo(x, y(hr[i]));
+    last = t[i];
+  }
+  g.stroke();
+  return true;
+}
+
 /** A workout as blocks of power over time, with a dashed line at FTP. `at` marks the rider's place in it. */
 export function drawWorkout(canvas: HTMLCanvasElement, blocks: Block[], ftp: number, at?: number): void {
   const { g, w, h } = prepare(canvas);

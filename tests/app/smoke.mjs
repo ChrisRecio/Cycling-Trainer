@@ -39,8 +39,35 @@ try {
   // Machines that run this have no ANT+ stick, so this also proves the USB code loads and reports it.
   await page.getByText('No USB ANT+ stick found.').waitFor({ timeout: 15000 });
   await shot(page, 'devices');
+  // Stand in for a trainer: choose it, calibrate it, and forget it again.
+  const ant = (e) => app.evaluate(({ BrowserWindow }, m) => BrowserWindow.getAllWindows()[0].webContents.send('ant', m), e);
+  await ant({ type: 'found', device: { kind: 'trainer', via: 'ant', id: '41234', name: 'Trainer 41234' } });
+  await ant({ type: 'found', device: { kind: 'power', via: 'ant', id: '5', name: 'Power meter 5' } });
+  await page.getByText('Power meter 5 (ANT+)').waitFor();
+  await page.getByRole('listitem').filter({ hasText: 'Trainer 41234' }).getByRole('button', { name: 'Use this one' }).click();
+  await page.getByText('Trainer 41234 over ANT+').waitFor();
+  await ant({ type: 'signal', kind: 'trainer', live: true });
+  await ant({ type: 'data', kind: 'trainer', data: { power: 150, uncalibrated: true } });
+  await page.getByText('Your trainer asks to be calibrated.').waitFor();
+  await page.getByRole('button', { name: 'Calibrate…' }).click();
+  await ant({ type: 'data', kind: 'trainer', data: { speed: 8 } });
+  await ant({ type: 'calibration', page: [2, 0x80, 0x40, 0xff, 0x8c, 0x28, 0xff, 0xff] });
+  await page.getByText('Speed up to 37.4 km/h.').waitFor();
+  await shot(page, 'calibrate');
+  await ant({ type: 'calibration', page: [2, 0x80, 0x80, 0xff, 0x8c, 0x28, 0xff, 0xff] });
+  await page.getByText('Stop pedalling now').waitFor();
+  await ant({ type: 'calibration', page: [1, 0x80, 0, 0x5a, 0xff, 0xff, 0x10, 0x20] });
+  await page.getByText('Done. The trainer keeps the result.').waitFor();
+  await page.getByRole('button', { name: 'Close' }).click();
+  await page.getByText('Do this now and then').waitFor();
+  await shot(page, 'devices-trainer');
+  await page.getByRole('button', { name: 'Forget' }).click();
+  await page.getByText('Trainer 41234 over ANT+').waitFor({ state: 'detached' });
 
   await page.getByRole('button', { name: 'Settings' }).click();
+  await page.getByRole('checkbox', { name: 'Kilojoules' }).uncheck();
+  await page.getByRole('checkbox', { name: 'Height climbed' }).uncheck();
+  await shot(page, 'settings-numbers');
   await page.getByLabel('Your bike in the ride').selectOption('beam');
   await page.getByLabel(/^JerseyChest/).selectOption('hoops');
   await page.getByLabel(/^HelmetVented/).selectOption('timetrial');
@@ -86,6 +113,8 @@ try {
   await page.getByText('Pace group: 2.5 W/kg, 188 W').waitFor();
   await page.getByText('You are ahead of them').waitFor();
   await shot(page, 'ride');
+  if (await page.locator('.hud-left .cell').count() !== 6 || await page.locator('.hud-top .cell').count() !== 6) throw new Error('hidden numbers still show');
+  if (!await page.locator('.effort.heart').isVisible()) throw new Error('no heart rate graph');
 
   // A photo of the ride is a real picture, not an empty one.
   await page.keyboard.press('p');

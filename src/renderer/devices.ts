@@ -1,22 +1,26 @@
 import { UUID, FTMS_REQUEST_CONTROL, FTMS_START, decodeHeartRate, decodeIndoorBike, ftmsLoad, tacxFrame } from '../shared/ble';
 import { AntParser, ID } from '../shared/antMessage';
 import { decodeTrainerPage, loadPage, sameLoad, userConfigPage, windResistancePage, type TrainerData, type TrainerLoad } from '../shared/fec';
-import type { AntEvent, SavedDevice, Settings } from '../shared/api';
+import { DEVICE_KINDS, DEVICE_NAMES, type AntEvent, type DeviceKind as Kind, type SavedDevice, type Settings } from '../shared/api';
+import { Calibration, FTMS_SPIN_DOWN, spinDownPage } from '../shared/calibration';
+import { CrankCounter, decodeCyclingPower, decodeSpeedCadence } from '../shared/cranks';
 import type { RiderInput } from '../shared/session';
 
-type Kind = SavedDevice['kind'];
 export type Link = 'none' | 'searching' | 'live' | 'lost';
 
 const STALE_MS = 4000;
 
 /** Live sensor values from ANT+ and Bluetooth, and the slope or power sent back to the trainer. */
 export class Devices {
-  readonly link: Record<Kind, Link> = { trainer: 'none', heartRate: 'none' };
+  readonly link: Record<Kind, Link> = { trainer: 'none', heartRate: 'none', power: 'none', cadence: 'none' };
   antState: Extract<AntEvent, { type: 'status' }> = { type: 'status', state: 'off' };
   found: SavedDevice[] = [];
   onChange: () => void = () => {};
-  private values = { power: 0, cadence: 0, hr: 0 };
-  private heard = { power: 0, cadence: 0, hr: 0 };
+  /** The newest of each value from each device, with when it came. */
+  private readonly heard = new Map<string, { value: number; at: number }>();
+  /** The trainer asks to be calibrated. */
+  uncalibrated = false;
+  calibration: Calibration | null = null;
   private ble: Partial<Record<Kind, BleLink>> = {};
   private load: TrainerLoad = { grade: 0 };
 
@@ -30,8 +34,37 @@ export class Devices {
 
   /** Latest values; anything not refreshed recently reads as zero. */
   read(now = performance.now()): RiderInput {
-    const fresh = (k: keyof typeof this.heard) => (now - this.heard[k] < STALE_MS ? this.values[k] : 0);
-    return { power: fresh('power'), cadence: fresh('cadence'), hr: fresh('hr'), lost: now - this.heard.power >= STALE_MS };
+    const power = this.newest(now, 'power', 'power', 'trainer');
+    return {
+      power: power ?? 0, cadence: this.newest(now, 'cadence', 'cadence', 'power', 'trainer') ?? 0,
+      hr: this.newest(now, 'hr', 'heartRate') ?? 0, lost: power === null,
+    };
+  }
+
+  /** From the first of these devices that is still sending it. */
+  private newest(now: number, value: 'power' | 'cadence' | 'hr' | 'speed', ...from: Kind[]): number | null {
+    for (const kind of from) {
+      const h = this.heard.get(`${kind}/${value}`);
+      if (h && now - h.at < STALE_MS) return h.value;
+    }
+    return null;
+  }
+
+  /** Speed of the trainer's own wheel in m/s. */
+  get wheelSpeed(): number { return this.newest(performance.now(), 'speed', 'trainer') ?? 0; }
+
+  /** Start a spin-down. `calibration` follows it; call `endCalibration` when done with it. */
+  async calibrate(): Promise<void> {
+    this.calibration = new Calibration(performance.now() / 1000);
+    if (this.saved('trainer')?.via === 'ant') await window.api.calibrateAnt(true);
+    else await this.ble.trainer?.calibrate(this.calibration);
+  }
+
+  async endCalibration(): Promise<void> {
+    if (this.calibration?.step === 'done') this.uncalibrated = false;
+    this.calibration = null;
+    if (this.saved('trainer')?.via === 'ant') await window.api.calibrateAnt(false);
+    else await this.ble.trainer?.calibrate(null);
   }
 
   /** Why nothing is heard from the trainer, for the ride screen. */
@@ -48,7 +81,7 @@ export class Devices {
 
   /** Start following saved ANT+ devices. */
   async connectAnt(): Promise<void> {
-    for (const kind of ['trainer', 'heartRate'] as const) {
+    for (const kind of DEVICE_KINDS) {
       const d = this.saved(kind);
       if (!d) this.link[kind] = 'none';
       else if (d.via === 'ant') this.link[kind] = 'searching'; // the stick starts afresh
@@ -61,7 +94,7 @@ export class Devices {
 
   async scanAnt(): Promise<void> {
     this.found = [];
-    for (const kind of ['trainer', 'heartRate'] as const) {
+    for (const kind of DEVICE_KINDS) {
       if (this.saved(kind)?.via === 'ant') this.link[kind] = 'searching'; // nothing is followed during a search
     }
     await window.api.antScan();
@@ -75,7 +108,7 @@ export class Devices {
   private async followBle(): Promise<void> {
     if (this.following) return;
     this.following = true;
-    const missing = () => (['trainer', 'heartRate'] as const).filter((k) => this.saved(k)?.via === 'ble' && !this.ble[k]);
+    const missing = () => DEVICE_KINDS.filter((k) => this.saved(k)?.via === 'ble' && !this.ble[k]);
     while (missing().length) {
       for (const kind of missing()) {
         const d = this.saved(kind);
@@ -93,10 +126,10 @@ export class Devices {
   async connectBle(kind: Kind, id: () => string): Promise<SavedDevice> {
     const device = await navigator.bluetooth.requestDevice(kind === 'trainer'
       ? { filters: [{ services: [UUID.ftms] }, { services: [UUID.tacxFec] }, { namePrefix: 'Tacx' }], optionalServices: [UUID.ftms, UUID.tacxFec] }
-      : { filters: [{ services: [UUID.heartRate] }] });
+      : { filters: [{ services: [{ heartRate: UUID.heartRate, power: UUID.power, cadence: UUID.speedCadence }[kind]] }] });
     this.ble[kind]?.close();
     const link = new BleLink(kind, device, this.settings,
-      (d) => this.take(d),
+      (d) => this.take(kind, d),
       (l) => { this.link[kind] = l; this.onChange(); });
     this.ble[kind] = link;
     this.link[kind] = 'searching';
@@ -111,24 +144,25 @@ export class Devices {
       this.onChange();
       throw e;
     }
-    return { kind, via: 'ble', id: id() || device.id, name: device.name ?? (kind === 'trainer' ? 'Trainer' : 'Heart rate monitor') };
+    return { kind, via: 'ble', id: id() || device.id, name: device.name ?? DEVICE_NAMES[kind] };
   }
 
   forget(kind: Kind): void {
     this.ble[kind]?.close();
     delete this.ble[kind];
     this.link[kind] = 'none';
+    for (const k of [...this.heard.keys()]) if (k.startsWith(`${kind}/`)) this.heard.delete(k);
   }
 
-  private take(d: TrainerData): void {
-    const now = performance.now();
-    if (d.power !== undefined) { this.values.power = d.power; this.heard.power = now; }
-    if (d.cadence !== undefined) { this.values.cadence = d.cadence; this.heard.cadence = now; }
-    if (d.hr !== undefined) { this.values.hr = d.hr; this.heard.hr = now; }
+  private take(kind: Kind, d: TrainerData): void {
+    const at = performance.now();
+    for (const k of ['power', 'cadence', 'hr', 'speed'] as const) if (d[k] !== undefined) this.heard.set(`${kind}/${k}`, { value: d[k], at });
+    if (d.uncalibrated && !this.uncalibrated) { this.uncalibrated = true; this.onChange(); }
   }
 
   private onAnt(e: AntEvent): void {
-    if (e.type === 'data') { this.take(e.data); return; }
+    if (e.type === 'data') { this.take(e.kind, e.data); return; }
+    if (e.type === 'calibration') { this.calibration?.page(Uint8Array.from(e.page)); return; }
     if (e.type === 'found' && !this.found.some((d) => d.kind === e.device.kind && d.id === e.device.id)) this.found.push(e.device);
     if (e.type === 'status') this.antState = e;
     if (e.type === 'signal' && this.saved(e.kind)?.via === 'ant') this.link[e.kind] = e.live ? 'live' : 'lost';
@@ -145,6 +179,8 @@ class BleLink {
   private busy = false;
   private load: TrainerLoad = { grade: 0 };
   private keepAlive: ReturnType<typeof setInterval> | null = null;
+  private calibration: Calibration | null = null;
+  private spinDown: Uint8Array = FTMS_SPIN_DOWN;
 
   constructor(
     private readonly kind: Kind, private readonly device: BluetoothDevice, private readonly settings: Settings,
@@ -162,6 +198,14 @@ class BleLink {
         const hr = decodeHeartRate(v);
         if (hr !== null) this.onData({ hr });
       });
+    } else if (this.kind === 'power' || this.kind === 'cadence') {
+      const meter = this.kind === 'power';
+      const service = await gatt.getPrimaryService(meter ? UUID.power : UUID.speedCadence);
+      const cranks = new CrankCounter();
+      await listen(await service.getCharacteristic(meter ? UUID.powerMeasurement : UUID.speedCadenceMeasurement), (v) => {
+        const d = (meter ? decodeCyclingPower : decodeSpeedCadence)(v, cranks, performance.now() / 1000);
+        if (d) this.onData(d);
+      });
     } else {
       const ftms = await gatt.getPrimaryService(UUID.ftms).catch(() => null);
       if (ftms) await this.openFtms(ftms);
@@ -174,8 +218,11 @@ class BleLink {
   private async openFtms(service: BluetoothRemoteGATTService): Promise<void> {
     await listen(await service.getCharacteristic(UUID.indoorBikeData), (v) => this.onData(decodeIndoorBike(v)));
     const control = await service.getCharacteristic(UUID.controlPoint);
-    await listen(control, () => {}); // the trainer refuses commands unless its replies are being listened to
+    await listen(control, (v) => this.calibration?.controlReply(v)); // the trainer refuses commands unless its replies are being listened to
+    const status = await service.getCharacteristic(UUID.machineStatus).catch(() => null);
+    if (status) await listen(status, (v) => this.calibration?.status(v)).catch(() => {});
     this.encode = (l) => [ftmsLoad(l)];
+    this.spinDown = FTMS_SPIN_DOWN;
     await control.writeValueWithResponse(FTMS_REQUEST_CONTROL);
     await control.writeValueWithResponse(FTMS_START);
     this.write = (b) => control.writeValueWithResponse(b as Uint8Array<ArrayBuffer>);
@@ -186,10 +233,13 @@ class BleLink {
     await listen(await service.getCharacteristic(UUID.tacxFecNotify), (v) => {
       for (const m of parser.push(new Uint8Array(v.buffer, v.byteOffset, v.byteLength))) {
         if (m.id !== ID.broadcast && m.id !== ID.acknowledged) continue;
-        const d = decodeTrainerPage(m.data.subarray(1, 9));
+        const page = m.data.subarray(1, 9);
+        this.calibration?.page(page);
+        const d = decodeTrainerPage(page);
         if (d) this.onData(d);
       }
     });
+    this.spinDown = tacxFrame(spinDownPage());
     const tx = await service.getCharacteristic(UUID.tacxFecWrite);
     this.encode = (l) => [...('grade' in l ? [windResistancePage(l.air)] : []), loadPage(l)].map(tacxFrame);
     const write = (b: Uint8Array) => tx.writeValue(b as Uint8Array<ArrayBuffer>);
@@ -203,7 +253,16 @@ class BleLink {
     this.sendLoad();
   }
 
+  /** Nothing else may be sent during a spin-down, because a new load breaks it off. */
+  async calibrate(c: Calibration | null): Promise<void> {
+    this.calibration = c;
+    if (!c) { this.sendLoad(); return; }
+    this.pending = [this.spinDown];
+    await this.pump();
+  }
+
   private sendLoad(): void {
+    if (this.calibration) return;
     this.pending = this.encode(this.load);
     void this.pump();
   }

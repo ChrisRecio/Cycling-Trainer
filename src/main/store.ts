@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { BIKES } from '../shared/bikes';
-import { DEFAULT_SETTINGS, type RideWithEfforts, type SavedRide, type Settings } from '../shared/api';
+import { DEFAULT_SETTINGS, RIDE_NUMBERS, type RecoveredRide, type RideWithEfforts, type SavedRide, type Settings } from '../shared/api';
 import { Course, type CourseFile } from '../shared/course';
 import { encodeFit } from '../shared/fit';
 import { cleanProgress, type PlanProgress } from '../shared/plans';
@@ -13,7 +13,7 @@ import type { SegmentEffort } from '../shared/segments';
 import { VOLUMES, type Volumes } from '../shared/sounds';
 import { GOAL_MAX, rideStats, type WeeklyGoal } from '../shared/training';
 import { isWeather } from '../shared/weather';
-import { cleanWorkout, FTP_RANGE, type Workout } from '../shared/workout';
+import { cleanWorkout, FTP_RANGE, WorkoutRun, type RunState, type Workout } from '../shared/workout';
 
 const MIN_RIDE_SECONDS = 30;
 
@@ -53,7 +53,8 @@ export class Store {
       volumes: Object.fromEntries(VOLUMES.map(({ id }) => [id, num(s.volumes?.[id], 0, 1, D.volumes[id])])) as Volumes,
       graphics: s.graphics === 'light' ? 'light' : 'full', weather: isWeather(s.weather) ? s.weather : D.weather,
       bike: BIKES.some((b) => b.id === s.bike) ? s.bike : D.bike, bikeColor: /^#[0-9a-f]{6}$/i.test(s.bikeColor) ? s.bikeColor : D.bikeColor, look: cleanLook(s.look),
-      devices: Array.isArray(s.devices) ? s.devices : [], profileSet: !!s.profileSet, courseId: typeof s.courseId === 'string' ? s.courseId : '',
+      devices: Array.isArray(s.devices) ? s.devices : [],
+      hidden: RIDE_NUMBERS.map((n) => n.id).filter((id) => Array.isArray(s.hidden) && s.hidden.includes(id)), profileSet: !!s.profileSet, courseId: typeof s.courseId === 'string' ? s.courseId : '',
       weeklyGoal: cleanGoal(s.weeklyGoal),
     };
     writeAtomic(path.join(this.dataDir, 'settings.json'), JSON.stringify(clean, null, 2));
@@ -140,9 +141,9 @@ export class Store {
     fs.writeFileSync(this.journal, `${JSON.stringify({ header })}\n`, { flush: true });
   }
 
-  logRide(rows: RideSamples, efforts: SegmentEffort[]): void {
+  logRide(rows: RideSamples, efforts: SegmentEffort[], run: RunState | null = null): void {
     // Starts on a new line, in case the write before it was cut short.
-    fs.appendFileSync(this.journal, `\n${JSON.stringify({ rows, efforts })}\n`, { flush: true });
+    fs.appendFileSync(this.journal, `\n${JSON.stringify({ rows, efforts, ...(run && { run }) })}\n`, { flush: true });
   }
 
   endRide(ride: Ride): SavedRide | null {
@@ -162,38 +163,43 @@ export class Store {
   }
 
   /** Save rides left behind by a crash or power cut. Returns the newest one. */
-  recover(): Ride | null {
-    const rides: Ride[] = [];
+  recover(): RecoveredRide | null {
+    const found: RecoveredRide[] = [];
     for (const f of fs.readdirSync(this.dataDir).filter((n) => /^ride-in-progress.*\.jsonl$/.test(n))) {
       const p = path.join(this.dataDir, f);
       try {
-        const ride = this.readJournal(p);
+        const cutOff = this.readJournal(p);
+        const ride = cutOff?.ride;
         // A ride that was carried on may already be saved with more in it than its new log.
         const known = ride ? this.ride(ride.id)?.samples.t.length ?? 0 : 0;
-        if (ride && ride.samples.t.length > known && this.saveRide(ride)) rides.push(ride);
-        fs.rmSync(p, { force: true });
+        if (ride && ride.samples.t.length > known && this.saveRide(ride)) found.push(cutOff!);
+        patiently(() => fs.rmSync(p, { force: true }));
       } catch (e) {
         console.error(`Could not recover ${f}, so it stays for the next start:`, e);
       }
     }
-    return rides.sort((a, b) => b.startedAt.localeCompare(a.startedAt))[0] ?? null;
+    return found.sort((a, b) => b.ride.startedAt.localeCompare(a.ride.startedAt))[0] ?? null;
   }
 
-  private readJournal(p: string): Ride | null {
+  private readJournal(p: string): RecoveredRide | null {
     let header: RideHeader | null = null;
+    let run: RunState | null = null;
     let efforts: SegmentEffort[] = [];
     const samples = emptySamples();
-    for (const line of fs.readFileSync(p, 'utf8').split('\n').filter(Boolean)) {
-      let entry: { header?: RideHeader; rows?: RideSamples; efforts?: SegmentEffort[] };
+    for (const line of patiently(() => fs.readFileSync(p, 'utf8')).split('\n').filter(Boolean)) {
+      let entry: { header?: RideHeader; rows?: RideSamples; efforts?: SegmentEffort[]; run?: RunState };
       try { entry = JSON.parse(line); } catch { continue; } // the last line may be cut short
       if (entry.header) header = entry.header;
       if (entry.rows) for (const k of SAMPLE_KEYS) samples[k].push(...entry.rows[k]);
       if (entry.efforts) efforts = entry.efforts;
+      if (entry.run) run = entry.run;
     }
     if (!header || samples.t.length < 2) return null;
     const file = this.courses().find((c) => c.id === header!.courseId);
     const course = file && new Course(file);
-    return summarize(header, samples, efforts, (d) => course?.elevation(d) ?? 0, false);
+    if (run) header = { ...header, workout: WorkoutRun.restore(run).record() };
+    const ride = summarize(header, samples, efforts, (d) => course?.elevation(d) ?? 0, false);
+    return { ride, run };
   }
 
   /** The ride's FIT file, written again if it was moved or deleted. */
@@ -261,5 +267,16 @@ function readJson<T>(p: string): T | null {
 
 function writeAtomic(p: string, text: string): void {
   fs.writeFileSync(`${p}.tmp`, text, { flush: true }); // on disk before it replaces the old file
-  fs.renameSync(`${p}.tmp`, p);
+  patiently(() => fs.renameSync(`${p}.tmp`, p));
+}
+
+const HELD = ['EBUSY', 'EPERM', 'EACCES'];
+/** Windows may hold on to a file for a moment after a crash or while a virus scanner reads it, so try for up to 3 seconds. */
+function patiently<T>(work: () => T): T {
+  for (let i = 0; ; i++) {
+    try { return work(); } catch (e) {
+      if (i >= 15 || !HELD.includes((e as NodeJS.ErrnoException).code ?? '')) throw e;
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 200);
+    }
+  }
 }

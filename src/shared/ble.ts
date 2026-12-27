@@ -5,6 +5,7 @@ import { ID, encodeAnt } from './antMessage';
 export const UUID = {
   ftms: 0x1826, indoorBikeData: 0x2ad2, controlPoint: 0x2ad9,
   heartRate: 0x180d, heartRateMeasurement: 0x2a37,
+  power: 0x1818, powerMeasurement: 0x2a63, speedCadence: 0x1816, speedCadenceMeasurement: 0x2a5b, machineStatus: 0x2ada,
   tacxFec: '6e40fec1-b5a3-f393-e0a9-e50e24dcca9e',
   tacxFecNotify: '6e40fec2-b5a3-f393-e0a9-e50e24dcca9e',
   tacxFecWrite: '6e40fec3-b5a3-f393-e0a9-e50e24dcca9e',

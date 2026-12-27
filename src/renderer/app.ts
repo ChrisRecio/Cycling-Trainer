@@ -1,4 +1,4 @@
-import type { Api, RideWithEfforts, SavedDevice, Settings, UpdateStatus } from '../shared/api';
+import { RIDE_NUMBERS, type Api, type RecoveredRide, type RideWithEfforts, type SavedDevice, type Settings, type UpdateStatus } from '../shared/api';
 import { BIKES, type BikeId } from '../shared/bikes';
 import { Course, type CourseFile, type CourseKind } from '../shared/course';
 import { PACE_RANGE } from '../shared/pace';
@@ -339,21 +339,27 @@ function todayCard(): HTMLElement | null {
 }
 
 /** Offer to carry on a ride that a crash or power cut ended. It is already saved as it stands. */
-function offerToContinue(ride: Ride): void {
+function offerToContinue({ ride, run }: RecoveredRide): void {
   const c = courses.find((x) => x.file.id === ride.courseId);
-  // A workout's clock cannot be picked up partway.
-  const possible = !!c && !ride.workout;
+  // A test cannot be picked up partway.
+  const possible = !!c && (!ride.workout || !!run);
+  let carryingOn = false;
   const d = h('dialog', {},
     h('h3', {}, 'Your last ride was cut off'),
-    h('p', {}, `${ride.courseName}, ${fmt.distU(ride.distance)} in ${fmt.time(ride.seconds)}, has been saved.${possible ? ' You can carry on from where it stopped.' : ''}`),
+    h('p', {}, `${ride.workout ? `${ride.workout.name}, ` : ''}${ride.courseName}, ${fmt.distU(ride.distance)} in ${fmt.time(ride.seconds)}, has been saved.${possible ? ' You can carry on from where it stopped.' : ''}`),
     h('div', { class: 'row' },
       possible ? h('button', { class: 'primary', onClick: () => {
+        carryingOn = true;
         d.close();
         selectCourse(c);
-        void startRide(ride.demo, undefined, ride);
+        void startRide(ride.demo, run?.workout, { ride, run });
       } }, 'Carry on riding') : null,
       h('button', { onClick: () => d.close() }, possible ? 'Leave it there' : 'OK')));
-  d.addEventListener('close', () => d.remove());
+  d.addEventListener('close', () => {
+    d.remove();
+    void window.api.recoveredSeen();
+    if (!carryingOn) void planDone(ride);
+  });
   document.body.append(d);
   d.showModal();
 }
@@ -368,7 +374,7 @@ async function importGpx(): Promise<void> {
   render();
 }
 
-async function startRide(demo: boolean, workout?: Workout, resume?: Ride): Promise<void> {
+async function startRide(demo: boolean, workout?: Workout, resume?: RecoveredRide): Promise<void> {
   if (loading) return;
   const c = course();
   if (settings.courseId !== c.file.id) void save({ courseId: c.file.id });
@@ -388,7 +394,8 @@ async function startRide(demo: boolean, workout?: Workout, resume?: Ride): Promi
   render();
 }
 
-async function openRide(c: Course, assets: WorldAssets, demo: boolean, workout?: Workout, resume?: Ride): Promise<void> {
+async function openRide(c: Course, assets: WorldAssets, demo: boolean, workout?: Workout, cutOff?: RecoveredRide): Promise<void> {
+  const resume = cutOff?.ride;
   let ghost: Ghost | null = null;
   // A workout is set by time, so it always gets the whole course.
   const start = workout ? 0 : resume?.startDistance ?? choice.start;
@@ -399,7 +406,7 @@ async function openRide(c: Course, assets: WorldAssets, demo: boolean, workout?:
     if (past && Ghost.covers(past, choice.start)) ghost = new Ghost(past, choice.start);
   }
   const session = new RideSession({
-    course: c, laps, resume: resume ? { ride: resume, away } : null, workout: workout ? new WorkoutRun(workout, settings.ftp) : null, botCount: settings.bots, ftp: settings.ftp, ghost,
+    course: c, laps, resume: resume ? { ride: resume, away } : null, workout: cutOff?.run ? WorkoutRun.restore(cutOff.run) : workout ? new WorkoutRun(workout, settings.ftp) : null, botCount: settings.bots, ftp: settings.ftp, ghost,
     body: { riderKg: settings.riderKg, bikeKg: settings.bikeKg, cda: settings.cda, crr: settings.crr }, drafting: settings.drafting,
     // A workout sets your power, so a group holding its own would only be lost.
     paceWkg: workout ? 0 : settings.paceWkg,
@@ -432,10 +439,15 @@ async function finishRide(ride: Ride): Promise<void> {
     note = `The ride could not be saved: ${(e as Error).message} Free some disk space and try again. Closing the app is safe too: it keeps a backup and tries again at the next start.`;
   }
   // The ride is safe by now, so a plan that cannot be saved must not hold up its summary.
-  if (saved && !ride.demo && ride.workout?.mainDone && ride.workout.id) await Promise.resolve(workouts.finished(ride.workout.id)).catch(() => {});
+  if (saved) await planDone(ride);
   rides = await window.api.rides();
   riding = null;
   showSummary(ride, saved, note, 'ride', failed ? () => void finishRide(ride) : undefined);
+}
+
+/** Tick a finished workout off in the training plan. */
+async function planDone(ride: Ride): Promise<void> {
+  if (!ride.demo && ride.workout?.mainDone && ride.workout.id) await Promise.resolve(workouts.finished(ride.workout.id)).catch(() => {});
 }
 
 async function openPastRide(id: string, back: Tab = 'history'): Promise<void> {
@@ -586,7 +598,7 @@ function stepResults(steps: StepResult[], charts: [HTMLCanvasElement, (canvas: H
 function workoutResult(w: NonNullable<Ride['workout']>, demo: boolean): HTMLElement {
   const { ftpBefore: before, ftpAfter: after } = w;
   const text = h('p', {});
-  const box = h('div', { class: 'workout-result' }, h('strong', {}, `${w.name}${w.completed || after !== undefined ? '' : ', stopped early'}`), text);
+  const box = h('div', { class: 'workout-result' }, h('strong', {}, `${w.name}${w.completed || after !== undefined ? '' : w.mainDone ? ', shortened' : ', not finished'}`), text);
   if (!w.test) text.textContent = `Ridden with your FTP at ${before} W.`;
   else if (after === undefined) text.textContent = 'The test was not finished, so your FTP stays as it was.';
   else if (demo) text.textContent = `This try-out came to ${after} W. Your FTP has not been changed.`;
@@ -626,7 +638,7 @@ let picked = '';
 let bleFound: { id: string; name: string }[] = [];
 
 function devicesTab(): HTMLElement {
-  const block = (kind: SavedDevice['kind'], title: string) => {
+  const block = (kind: SavedDevice['kind'], title: string, extra: HTMLElement | null = null) => {
     const saved = devices.saved(kind);
     const found = devices.found.filter((d) => d.kind === kind && d.id !== saved?.id);
     return h('section', { class: 'panel' },
@@ -643,20 +655,66 @@ function devicesTab(): HTMLElement {
           h('button', { onClick: () => { picked = d.id; window.api.pickBle(d.id); } }, 'Use this one')))),
         h('p', {}, 'Searching over Bluetooth…'),
         h('button', { onClick: () => window.api.pickBle('') }, 'Stop searching'))
-        : h('button', { disabled: blePicking !== null, onClick: () => void pairBle(kind) }, 'Search Bluetooth'));
+        : h('button', { disabled: blePicking !== null, onClick: () => void pairBle(kind) }, 'Search Bluetooth'),
+      extra);
   };
   const { state, message } = devices.antState;
   return h('div', { class: 'device-layout' },
     h('section', { class: 'panel wide' },
       h('h2', {}, 'ANT+ stick'),
       h('p', { class: state === 'error' ? 'status lost' : 'status' }, state === 'error' ? message ?? '' : {
-        off: 'Search to find your trainer and heart rate monitor.',
+        off: 'Search to find your trainer and sensors.',
         scanning: 'Searching. Turn the pedals and wear the heart rate strap so both wake up.',
         connected: 'Following your chosen devices.',
       }[state]),
       h('button', { class: 'primary', disabled: state === 'scanning', onClick: () => void devices.scanAnt() }, 'Search ANT+')),
-    block('trainer', 'Smart trainer'), block('heartRate', 'Heart rate monitor'),
+    block('trainer', 'Smart trainer', devices.link.trainer === 'live' ? calibrationRow() : null), block('heartRate', 'Heart rate monitor'),
+    block('power', 'Power meter (optional)', h('p', { class: 'small' }, 'Its watts and cadence are used instead of the trainer’s.')),
+    block('cadence', 'Cadence sensor (optional)', h('p', { class: 'small' }, 'Worth adding if your trainer’s cadence is missing or jumps about.')),
     bleNote ? h('p', { class: 'status lost wide' }, bleNote) : null);
+}
+
+function calibrationRow(): HTMLElement {
+  return h('div', { class: 'calibrate' },
+    h('button', { class: devices.uncalibrated ? 'primary' : undefined, onClick: calibrate }, 'Calibrate…'),
+    h('p', { class: 'small' }, devices.uncalibrated ? 'Your trainer asks to be calibrated.'
+      : 'Do this now and then, after riding for ten minutes, so the power is right.'));
+}
+
+/** Guides the rider through a spin-down. */
+function calibrate(): void {
+  const text = h('p', { role: 'status' });
+  const speed = h('b', { class: 'speed' });
+  const again = h('button', { hidden: true, onClick: () => begin() }, 'Try again');
+  const close = h('button', { onClick: () => d.close() }, 'Cancel');
+  const d = h('dialog', { class: 'calibration' }, h('h2', {}, 'Calibrate the trainer'), speed, text, h('div', { class: 'row' }, again, close));
+  const show = () => {
+    const c = devices.calibration;
+    if (!c) return;
+    c.tick(performance.now() / 1000);
+    speed.textContent = `${fmt.speed(devices.wheelSpeed)} ${fmt.speedUnit()}`;
+    const goal = c.target ? ` to ${fmt.speed(c.target)} ${fmt.speedUnit()}` : '';
+    text.textContent = {
+      waiting: 'Keep pedalling. Waiting for the trainer to answer…', faster: `Speed up${goal}.`,
+      coast: 'Stop pedalling now, and let the wheel slow down by itself.',
+      done: 'Done. The trainer keeps the result.',
+      failed: 'That did not work. Speed up smoothly, then stop pedalling completely as soon as you are told to.',
+      noAnswer: 'Your trainer did not answer. Calibrate it in its own app instead, such as Tacx Training. The trainer keeps the result, so it counts here too.',
+    }[c.step];
+    speed.hidden = c.over;
+    again.hidden = !c.over || c.step === 'done';
+    close.textContent = c.over ? 'Close' : 'Cancel';
+  };
+  const begin = () => { devices.calibrate().catch(() => {}).finally(show); };
+  const timer = setInterval(show, 200);
+  d.addEventListener('close', () => {
+    clearInterval(timer);
+    d.remove();
+    void devices.endCalibration().finally(render);
+  });
+  document.body.append(d);
+  d.showModal();
+  begin();
 }
 
 async function useDevice(kind: SavedDevice['kind'], d: SavedDevice | null): Promise<void> {
@@ -791,7 +849,11 @@ function settingsTab(): HTMLElement {
         h('div', {}, numberField('Rolling resistance (Crr)', settings.crr, 0.002, 0.012, (v) => void save({ crr: v }), 0.0005),
           note('About 0.005 for road tyres on ordinary asphalt and 0.004 on very smooth roads.')),
         h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: settings.drafting,
-          onChange: (e: Event) => void save({ drafting: (e.target as HTMLInputElement).checked }) }), 'Draft behind simulated riders, which makes you faster for the same power'))),
+          onChange: (e: Event) => void save({ drafting: (e.target as HTMLInputElement).checked }) }), 'Draft behind simulated riders, which makes you faster for the same power')),
+      group('Numbers on the ride screen', note('Your watts always show.'),
+        h('div', { class: 'numbers' }, ...RIDE_NUMBERS.map(({ id, name }) => h('label', { class: 'check' },
+          h('input', { type: 'checkbox', checked: !settings.hidden.includes(id), onChange: (e: Event) => void save({
+            hidden: (e.target as HTMLInputElement).checked ? settings.hidden.filter((x) => x !== id) : [...settings.hidden, id] }) }), name))))),
     h('div', {},
       group('Your look in the ride', ...lookFields())),
     h('div', {},
@@ -829,7 +891,7 @@ async function main(): Promise<void> {
   let last = '';
   devices.onChange = () => {
     // Redraw only on real changes, so a slider being dragged is not replaced under the pointer.
-    const now = JSON.stringify([devices.link, devices.antState, devices.found]);
+    const now = JSON.stringify([devices.link, devices.antState, devices.found, devices.uncalibrated]);
     if (now === last) return;
     last = now;
     // The builder holds half-typed values, so only the connection buttons above it are renewed.

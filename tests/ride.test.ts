@@ -2,12 +2,14 @@ import { Decoder, Stream } from '@garmin/fitsdk';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Store } from '../src/main/store';
 import { Course } from '../src/shared/course';
 import { encodeFit } from '../src/shared/fit';
 import { CDA, CRR, steadySpeed } from '../src/shared/physics';
 import { caloriesFor, effortStats, Ghost, leaderboards, placeOf, rideTotals, routeTimes, type RideHeader } from '../src/shared/rides';
+import { WorkoutRun } from '../src/shared/workout';
+import { LIBRARY } from '../src/shared/workoutLibrary';
 import { RideSession } from '../src/shared/session';
 import { bundled, straight } from './helpers';
 
@@ -15,9 +17,9 @@ const body = { riderKg: 75, bikeKg: 9, cda: CDA, crr: CRR };
 const header = (o: Partial<RideHeader> = {}): RideHeader => ({
   id: 'ride-1', courseId: 'test', courseName: 'Test road', startedAt: '2026-12-26T15:00:00.000Z', startDistance: 0, demo: false, ...o,
 });
-const session = (course: Course, o: { start?: number; ghost?: Ghost; bots?: number; laps?: number } = {}) => new RideSession({
+const session = (course: Course, o: { start?: number; ghost?: Ghost; bots?: number; laps?: number; workout?: WorkoutRun } = {}) => new RideSession({
   course, header: header({ courseId: course.file.id, startDistance: o.start ?? 0 }), body, laps: o.laps ?? 1,
-  botCount: o.bots ?? 0, ftp: 200, ghost: o.ghost ?? null, seed: 7,
+  botCount: o.bots ?? 0, ftp: 200, ghost: o.ghost ?? null, workout: o.workout, seed: 7,
 });
 const ride = (s: RideSession, seconds: number, power: number) => {
   for (let i = 0; i < seconds * 10 && !s.finished; i++) s.tick(0.1, { power, cadence: 85, hr: 140 });
@@ -271,7 +273,7 @@ describe('saved files', () => {
     store.beginRide(header({ courseId: 'ironman-lake-placid', courseName: 'Ironman Lake Placid' }));
     store.logRide(s.samples, []);
     fs.appendFileSync(path.join(dir, 'data', 'ride-in-progress.jsonl'), '{"rows":{"t":[9');
-    const r = store.recover()!;
+    const r = store.recover()!.ride;
     expect(Math.abs(r.distance - s.distance)).toBeLessThan(15); // at most the last second
     expect(store.rides()).toHaveLength(1);
     expect(store.recover()).toBeNull();
@@ -282,18 +284,47 @@ describe('saved files', () => {
     store.logRide(s.samples, s.timer.efforts);
   };
 
+  it('waits for a file that Windows still holds', () => {
+    const s = session(lakePlacid()); ride(s, 90, 200);
+    cutOff(s);
+    const held = (times: number, code: string) => {
+      const real = fs.renameSync;
+      vi.spyOn(fs, 'renameSync').mockImplementation((a, b) => {
+        if (times-- > 0) throw Object.assign(new Error('held'), { code });
+        real(a, b);
+      });
+    };
+    held(99, 'ENOSPC');
+    expect(store.recover()).toBeNull();
+    vi.restoreAllMocks();
+    held(2, 'EPERM');
+    expect(store.recover()!.ride.id).toBe('ride-1');
+    vi.restoreAllMocks();
+  });
+
   it('keeps logging after a write that was cut short', () => {
     const s = session(lakePlacid()); ride(s, 90, 200);
     store.beginRide(header({ courseId: 'ironman-lake-placid' }));
     fs.appendFileSync(path.join(dir, 'data', 'ride-in-progress.jsonl'), '{"rows":{"t":[1');
     store.logRide(s.samples, []);
-    expect(store.recover()!.samples.t).toEqual(s.samples.t);
+    expect(store.recover()!.ride.samples.t).toEqual(s.samples.t);
+  });
+
+  it('remembers how far a cut-off workout had come', () => {
+    const run = new WorkoutRun(LIBRARY.find((w) => w.id === 'recovery-30')!, 200);
+    const s = session(lakePlacid(), { workout: run }); ride(s, 90, 120);
+    store.beginRide(header({ courseId: 'ironman-lake-placid', workout: run.record() }));
+    store.logRide(s.samples, [], run.save());
+    const found = store.recover()!;
+    expect(found.run!.time).toBeCloseTo(run.time, 5);
+    expect(found.ride.workout).toEqual(run.record());
+    expect(store.ride('ride-1')).not.toHaveProperty('run');
   });
 
   it('keeps a ride whose course or FIT folder is gone', () => {
     const s = session(lakePlacid()); ride(s, 90, 200);
     cutOff(s, 'gpx-deleted');
-    expect(store.recover()!.samples.t.length).toBeGreaterThan(80);
+    expect(store.recover()!.ride.samples.t.length).toBeGreaterThan(80);
     expect(store.rides()).toHaveLength(1);
     fs.writeFileSync(path.join(dir, 'blocked'), '');
     const blocked = new Store(path.join(dir, 'data'), path.resolve('courses'), path.join(dir, 'blocked', 'fit'));
@@ -307,14 +338,14 @@ describe('saved files', () => {
     const s = session(lakePlacid()); ride(s, 90, 200);
     cutOff(s);
     store.beginRide(header({ id: 'ride-2', courseId: 'ironman-lake-placid' }));
-    expect(store.recover()!.id).toBe('ride-1');
+    expect(store.recover()!.ride.id).toBe('ride-1');
     expect(fs.readdirSync(path.join(dir, 'data')).filter((f) => f.endsWith('.jsonl'))).toEqual([]);
   });
 
   it('carries on a ride that was cut off, in one file', () => {
     const s = session(lakePlacid(), { laps: 2 }); ride(s, 600, 220);
     cutOff(s);
-    const before = store.recover()!;
+    const before = store.recover()!.ride;
     const course = lakePlacid();
     const again = new RideSession({
       course, header: header({ courseId: 'ironman-lake-placid', laps: 2 }), body, laps: before.laps!, botCount: 3, ftp: 200, ghost: null,
