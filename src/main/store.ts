@@ -11,7 +11,7 @@ import { cleanLook } from '../shared/riderLook';
 import { effortStats, emptySamples, rideTotals, SAMPLE_KEYS, summarize, type Ride, type RideHeader, type RideSamples } from '../shared/rides';
 import type { SegmentEffort } from '../shared/segments';
 import { VOLUMES, type Volumes } from '../shared/sounds';
-import { rideStats } from '../shared/training';
+import { GOAL_MAX, rideStats, type WeeklyGoal } from '../shared/training';
 import { isWeather } from '../shared/weather';
 import { cleanWorkout, FTP_RANGE, type Workout } from '../shared/workout';
 
@@ -54,6 +54,7 @@ export class Store {
       graphics: s.graphics === 'light' ? 'light' : 'full', weather: isWeather(s.weather) ? s.weather : D.weather,
       bike: BIKES.some((b) => b.id === s.bike) ? s.bike : D.bike, bikeColor: /^#[0-9a-f]{6}$/i.test(s.bikeColor) ? s.bikeColor : D.bikeColor, look: cleanLook(s.look),
       devices: Array.isArray(s.devices) ? s.devices : [], profileSet: !!s.profileSet, courseId: typeof s.courseId === 'string' ? s.courseId : '',
+      weeklyGoal: cleanGoal(s.weeklyGoal),
     };
     writeAtomic(path.join(this.dataDir, 'settings.json'), JSON.stringify(clean, null, 2));
     return clean;
@@ -241,6 +242,12 @@ function fileName(d: Date, courseName: string): string {
   const two = (n: number) => String(n).padStart(2, '0');
   const when = `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())} ${two(d.getHours())}${two(d.getMinutes())}${two(d.getSeconds())}`;
   return `${when} ${courseName.replace(/[<>:"/\\|?*\x00-\x1f]/g, ' ').trim().slice(0, 60)}`;
+}
+
+function cleanGoal(g?: Partial<WeeklyGoal>): WeeklyGoal {
+  const unit = g?.unit === 'km' || g?.unit === 'rides' ? g.unit : 'hours';
+  const amount = Number(g?.amount);
+  return { unit, amount: amount > 0 ? Math.min(GOAL_MAX[unit], amount) : 0 };
 }
 
 function safeId(id: string): string {
