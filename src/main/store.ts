@@ -1,30 +1,33 @@
 import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { BIKES } from '../shared/bikes';
-import { DEFAULT_SETTINGS, RIDE_NUMBERS, type RecoveredRide, type RideWithEfforts, type SavedRide, type Settings } from '../shared/api';
+import type { RecoveredRide, RideWithEfforts, SavedRide, Settings } from '../shared/api';
 import type { CourseFile } from '../shared/course';
 import { heartDrift } from '../shared/drift';
 import { encodeFit } from '../shared/fit';
 import { cleanProgress, type PlanProgress } from '../shared/plans';
-import { PACE_RANGE } from '../shared/pace';
 import { RaceField } from '../shared/race';
-import { cleanConditions } from '../shared/raceDay';
-import { cleanFuel } from '../shared/rehearsal';
-import { cleanLook } from '../shared/riderLook';
 import { asRidden, openCourse, type Stretch } from '../shared/roads';
 import { effortStats, emptySamples, rideTotals, SAMPLE_KEYS, summarize, type Ride, type RideHeader, type RideSamples } from '../shared/rides';
-import { cleanSeason } from '../shared/season';
 import type { SegmentEffort } from '../shared/segments';
 import { finishOf } from '../shared/session';
-import { cleanVoice } from '../shared/cues';
-import { VOLUMES, type Volumes } from '../shared/sounds';
-import { GOAL_MAX, rideStats, type WeeklyGoal } from '../shared/training';
-import { isSeason } from '../shared/timeOfYear';
-import { isWeather } from '../shared/weather';
-import { cleanWorkout, FTP_RANGE, WorkoutRun, type RunState, type Workout } from '../shared/workout';
+import { cleanSettings } from '../shared/settings';
+import { rideStats } from '../shared/training';
+import { cleanWorkout, WorkoutRun, type RunState, type Workout } from '../shared/workout';
+import { fileName, keep, patiently, readJson, safeId, writeAtomic } from './files';
 
 const MIN_RIDE_SECONDS = 30;
+
+/** A ride for the list, with what its seconds add up to. */
+function rowOf(ride: Ride | null): RideWithEfforts | null {
+  if (!ride) return null;
+  if (typeof ride.id !== 'string' || Number.isNaN(Date.parse(ride.startedAt))) throw new Error('It has no name or date.');
+  const { samples, efforts, ...summary } = ride;
+  return {
+    ...summary, efforts: effortStats({ samples, efforts }), kilojoules: rideTotals(samples).kilojoules,
+    stats: rideStats(samples), drift: heartDrift(ride),
+  };
+}
 
 /** Files on the rider's PC: settings, imported courses, rides and FIT exports. */
 export class Store {
@@ -32,11 +35,16 @@ export class Store {
   private readonly courseDir: string;
   private readonly workoutDir: string;
   private readonly journal: string;
+  private readonly settingsFile: string;
 
-  constructor(private readonly dataDir: string, private readonly bundledCourses: string, private readonly fitDir: string, private readonly photoDir = path.join(dataDir, 'photos'), private readonly clipDir = path.join(dataDir, 'clips')) {
+  constructor(
+    private readonly dataDir: string, private readonly bundledCourses: string, private readonly fitDir: string,
+    private readonly photoDir = path.join(dataDir, 'photos'), private readonly clipDir = path.join(dataDir, 'clips'),
+  ) {
     this.rideDir = path.join(dataDir, 'rides');
     this.courseDir = path.join(dataDir, 'courses');
     this.workoutDir = path.join(dataDir, 'workouts');
+    this.settingsFile = path.join(dataDir, 'settings.json');
     this.journal = path.join(dataDir, 'ride-in-progress.jsonl');
     fs.mkdirSync(this.rideDir, { recursive: true });
     fs.mkdirSync(this.courseDir, { recursive: true });
@@ -44,31 +52,22 @@ export class Store {
   }
 
   settings(): Settings {
-    const saved = readJson<Partial<Settings>>(path.join(this.dataDir, 'settings.json')) ?? {};
-    return { ...DEFAULT_SETTINGS, ...saved, volumes: { ...DEFAULT_SETTINGS.volumes, ...saved.volumes }, voice: cleanVoice(saved.voice), look: cleanLook(saved.look) };
+    const saved = readJson<unknown>(this.settingsFile);
+    if (!saved) this.setAside();
+    return cleanSettings(saved);
   }
 
   saveSettings(s: Settings): Settings {
-    const num = (v: number, lo: number, hi: number, fallback: number) =>
-      (Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : fallback);
-    const D = DEFAULT_SETTINGS;
-    const clean: Settings = {
-      riderKg: num(s.riderKg, 30, 200, D.riderKg), bikeKg: num(s.bikeKg, 4, 30, D.bikeKg),
-      cda: num(s.cda, 0.15, 0.7, D.cda), crr: num(s.crr, 0.002, 0.012, D.crr), drafting: !!s.drafting,
-      ftp: Math.round(num(s.ftp, FTP_RANGE.min, FTP_RANGE.max, D.ftp)), units: s.units === 'imperial' ? 'imperial' : 'metric',
-      trainerFeel: num(s.trainerFeel, 0, 1, 1), bots: Math.round(num(s.bots, 0, 40, D.bots)),
-      paceWkg: s.paceWkg ? num(s.paceWkg, PACE_RANGE.min, PACE_RANGE.max, 0) : 0,
-      sound: !!s.sound, loudness: num(s.loudness, 0, 1, D.loudness),
-      volumes: Object.fromEntries(VOLUMES.map(({ id }) => [id, num(s.volumes?.[id], 0, 1, D.volumes[id])])) as Volumes, voice: cleanVoice(s.voice),
-      graphics: s.graphics === 'light' ? 'light' : 'full', weather: isWeather(s.weather) ? s.weather : D.weather, timeOfYear: isSeason(s.timeOfYear) ? s.timeOfYear : D.timeOfYear,
-      bike: BIKES.some((b) => b.id === s.bike) ? s.bike : D.bike, bikeColor: /^#[0-9a-f]{6}$/i.test(s.bikeColor) ? s.bikeColor : D.bikeColor, look: cleanLook(s.look),
-      devices: Array.isArray(s.devices) ? s.devices : [],
-      hidden: RIDE_NUMBERS.map((n) => n.id).filter((id) => Array.isArray(s.hidden) && s.hidden.includes(id)), profileSet: !!s.profileSet, courseId: typeof s.courseId === 'string' ? s.courseId : '',
-      weeklyGoal: cleanGoal(s.weeklyGoal), season: cleanSeason(s.season),
-      raceDay: cleanConditions(s.raceDay), fuel: cleanFuel(s.fuel),
-    };
-    writeAtomic(path.join(this.dataDir, 'settings.json'), JSON.stringify(clean, null, 2));
+    const clean = cleanSettings(s);
+    writeAtomic(this.settingsFile, JSON.stringify(clean, null, 2));
     return clean;
+  }
+
+  /** Settings that cannot be read are kept beside the new ones, so they can still be repaired by hand. */
+  private setAside(): void {
+    if (!fs.existsSync(this.settingsFile)) return;
+    console.error('The settings could not be read, so the app starts with new ones.');
+    try { fs.copyFileSync(this.settingsFile, path.join(this.dataDir, 'settings-damaged.json')); } catch (e) { console.error(e); }
   }
 
   courses(): CourseFile[] {
@@ -125,12 +124,9 @@ export class Store {
     const stamp = `${mtimeMs}/${size}`;
     const known = this.rows.get(p);
     if (known?.stamp === stamp) return known.row;
-    const ride = readJson<Ride>(p);
     let row: RideWithEfforts | null = null;
-    if (ride) {
-      const { samples, efforts, ...summary } = ride;
-      row = { ...summary, efforts: effortStats({ samples, efforts }), kilojoules: rideTotals(samples).kilojoules, stats: rideStats(samples), drift: heartDrift(ride) };
-    }
+    // One damaged file must not take the rest of the list with it.
+    try { row = rowOf(readJson<Ride>(p)); } catch (e) { console.error(`Could not read the ride in ${path.basename(p)}:`, e); }
     this.rows.set(p, { stamp, row });
     return row;
   }
@@ -264,53 +260,5 @@ export class Store {
     fs.mkdirSync(this.fitDir, { recursive: true });
     fs.writeFileSync(p, encodeFit(ride, asRidden(openCourse(file), ride)));
     return p;
-  }
-}
-
-/** Writes a new file, never over one that is there. */
-function keep(dir: string, name: string, ending: string, data: Uint8Array): string {
-  for (let n = 1; ; n++) {
-    const p = path.join(dir, `${name}${n > 1 ? ` ${n}` : ''}.${ending}`);
-    if (fs.existsSync(p)) continue;
-    fs.writeFileSync(p, data);
-    return p;
-  }
-}
-
-/** Date, time and course, in characters Windows allows in a file name. */
-function fileName(d: Date, courseName: string): string {
-  const two = (n: number) => String(n).padStart(2, '0');
-  const when = `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())} ${two(d.getHours())}${two(d.getMinutes())}${two(d.getSeconds())}`;
-  return `${when} ${courseName.replace(/[<>:"/\\|?*\x00-\x1f]/g, ' ').trim().slice(0, 60)}`;
-}
-
-function cleanGoal(g?: Partial<WeeklyGoal>): WeeklyGoal {
-  const unit = g?.unit === 'km' || g?.unit === 'rides' ? g.unit : 'hours';
-  const amount = Number(g?.amount);
-  return { unit, amount: amount > 0 ? Math.min(GOAL_MAX[unit], amount) : 0 };
-}
-
-function safeId(id: string): string {
-  if (!/^[\w-]{1,100}$/.test(id)) throw new Error('Invalid id');
-  return id;
-}
-
-function readJson<T>(p: string): T | null {
-  try { return JSON.parse(fs.readFileSync(p, 'utf8')) as T; } catch { return null; }
-}
-
-function writeAtomic(p: string, text: string): void {
-  fs.writeFileSync(`${p}.tmp`, text, { flush: true }); // on disk before it replaces the old file
-  patiently(() => fs.renameSync(`${p}.tmp`, p));
-}
-
-const HELD = ['EBUSY', 'EPERM', 'EACCES'];
-/** Windows may hold on to a file for a moment after a crash or while a virus scanner reads it, so try for up to 3 seconds. */
-function patiently<T>(work: () => T): T {
-  for (let i = 0; ; i++) {
-    try { return work(); } catch (e) {
-      if (i >= 15 || !HELD.includes((e as NodeJS.ErrnoException).code ?? '')) throw e;
-      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 200);
-    }
   }
 }

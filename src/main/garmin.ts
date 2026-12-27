@@ -3,6 +3,7 @@ import path from 'node:path';
 import { readAnswer, type GarminRide, type GarminStatus, type UploadResult } from '../shared/garmin';
 import type { Ride } from '../shared/rides';
 import { BrowserWindowOutside, findBrowser } from './browser';
+import { readJson, writeAtomic } from './files';
 
 /** Automated checks talk to a stand-in on the same machine, and never to Garmin. */
 const TESTING = !!process.env.CYCLING_TRAINER_TEST_DIR;
@@ -41,8 +42,7 @@ export class Garmin {
   constructor(dataDir: string, private readonly rides: Rides, private readonly tell: (s: GarminStatus) => void) {
     this.file = path.join(dataDir, 'garmin.json');
     this.profile = path.join(dataDir, 'garmin-browser');
-    let saved: Partial<Saved> = {};
-    try { saved = JSON.parse(fs.readFileSync(this.file, 'utf8')) as Partial<Saved>; } catch { /* never used, or unreadable */ }
+    const saved = readJson<Partial<Saved>>(this.file) ?? {};
     this.saved = { signedIn: !!saved.signedIn, auto: saved.auto !== false, rides: saved.rides ?? {} };
   }
 
@@ -56,8 +56,7 @@ export class Garmin {
 
   private changed(): void {
     try {
-      fs.writeFileSync(`${this.file}.tmp`, JSON.stringify(this.saved), { flush: true });
-      fs.renameSync(`${this.file}.tmp`, this.file);
+      writeAtomic(this.file, JSON.stringify(this.saved));
     } catch (e) { console.error('Could not save the Garmin upload list:', e); }
     if (!this.closed) this.tell(this.status);
   }
