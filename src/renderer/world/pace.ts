@@ -23,13 +23,18 @@ export const STEPS: Quality[] = [
   { sharpness: 0.55, samples: 2, shadow: 2048, grass: 0.3 },
 ];
 
-/** Milliseconds a frame may keep the card busy. At 72 frames a second, 10 ms is 72% of the time. */
-const MOST = 10;
-const ROOM = 6.2; // below this there is room for the step before, which costs up to half as much again
+/**
+ * Milliseconds a frame may keep the card busy. At 72 frames a second, 11 ms is 79% of the time.
+ * Cards slow their own clock down when they have little to do, and then every frame takes longer. So a long time
+ * counts only once it has lasted, because a busy card speeds up again, and a middling one is no proof that there is no room.
+ */
+const MOST = 11;
+const ROOM = 8.8;
+const LASTING = 3; // looks in a row
 const LOOK = 2; // seconds between decisions
 const SLOW = 1 / 50; // seconds a frame, for cards that can't be timed
 const SMOOTH = 1 / 57;
-const PATIENCE = 20; // seconds before trying more detail again
+const PATIENCE = 40; // seconds before trying more detail again
 const MOST_PATIENCE = 600;
 
 export class Pace {
@@ -41,6 +46,7 @@ export class Pace {
   private card: number[] = [];
   private patience = PATIENCE;
   private raised = false;
+  private over = 0;
 
   constructor(private readonly steps = STEPS.length) {}
 
@@ -57,7 +63,9 @@ export class Pace {
     const cost = this.card.length > 5 ? this.card.sort((a, b) => a - b)[this.card.length >> 1] : null;
     this.age = this.time = this.frames = 0;
     this.card = [];
-    if (cost === null ? gap > SLOW : cost > MOST) return this.move(cost !== null && cost > MOST * 1.6 ? 2 : 1);
+    this.over = cost !== null && cost > MOST ? this.over + 1 : 0;
+    const late = gap > SLOW && (cost === null || cost > MOST); // when the card is quick, the processor is what is slow
+    if (late || this.over >= LASTING) return this.move(cost !== null && cost > MOST * 1.6 ? 2 : 1);
     if (this.step && this.sinceChange > this.patience && (cost === null ? gap < SMOOTH : cost < ROOM)) return this.move(-1);
     return false;
   }
@@ -69,7 +77,7 @@ export class Pace {
     if (by > 0 && this.raised && this.sinceChange < 30) this.patience = Math.min(MOST_PATIENCE, this.patience * 3);
     this.raised = by < 0;
     this.step = next;
-    this.sinceChange = 0;
+    this.sinceChange = this.over = 0;
     return true;
   }
 }

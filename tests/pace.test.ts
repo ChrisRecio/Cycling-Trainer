@@ -25,8 +25,8 @@ describe('pace', () => {
   it('goes down until the card has power to spare, and stays there', () => {
     const p = new Pace();
     const cost = (s: number) => 16 * 0.8 ** s;
-    ride(p, 30, cost);
-    expect(cost(p.step)).toBeLessThan(10);
+    ride(p, 60, cost);
+    expect(cost(p.step)).toBeLessThan(11);
     const at = p.step;
     expect(new Set(ride(p, 600, cost))).toEqual(new Set([at]));
   });
@@ -43,6 +43,18 @@ describe('pace', () => {
     // One step is too dear and the next far cheaper, the worst case for hunting up and down.
     const seen = ride(p, 3600, (s) => (s ? 5 : 12));
     expect(seen.filter((s, i) => i && s !== seen[i - 1]).length).toBeLessThan(20);
+  });
+
+  it('is not fooled by a card that rests its clock', () => {
+    const p = new Pace();
+    // Short of work the card takes its time, and after two seconds of being busy it speeds up.
+    ride(p, 3, () => 13);
+    ride(p, 60, () => 8);
+    expect(p.step).toBe(0);
+    ride(p, 30, () => 30); // a hard stretch
+    expect(p.step).toBeGreaterThan(0);
+    ride(p, 900, () => 8);
+    expect(p.step).toBe(0);
   });
 
   it('goes by the frame rate when the card cannot be timed', () => {

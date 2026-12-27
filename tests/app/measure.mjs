@@ -57,12 +57,14 @@ try {
     delete world.render;
     const gaps = at.slice(1).map((t, i) => t - at[i]).sort((a, b) => a - b);
     busy.sort((a, b) => a - b);
-    return `${(1000 * gaps.length / Math.max(1, at.at(-1) - at[0])).toFixed(1)} fps, 99% of frames within ${gaps[Math.floor(gaps.length * 0.99)]?.toFixed(1)} ms, longest ${gaps.at(-1)?.toFixed(1)} ms, processor ${busy[busy.length >> 1]?.toFixed(2)} ms a frame, sharpness ${Math.round(world.sharpness * 100)}%`;
+    return `${(1000 * gaps.length / Math.max(1, at.at(-1) - at[0])).toFixed(1)} fps, 99% of frames within ${gaps[Math.floor(gaps.length * 0.99)]?.toFixed(1)} ms, longest ${gaps.at(-1)?.toFixed(1)} ms, processor ${busy[busy.length >> 1]?.toFixed(2)} ms a frame, sharpness ${Math.round(world.sharpness * 100)}%, detail ${world.detailStep}`;
   });
   if (!process.env.SOFTWARE) {
     await watch('Riding', WAIT);
     console.log('  ', await rate());
     await watch('Riding, half a minute in', WAIT);
+    console.log('  ', await rate());
+    await watch('Riding, two minutes in', 90);
     console.log('  ', await rate());
     await page.keyboard.press('Escape');
     await watch('Paused', WAIT);
