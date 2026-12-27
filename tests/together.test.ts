@@ -3,6 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { Store } from '../src/main/store';
+import { levelled } from '../src/renderer/world/level';
 import { Announcer } from '../src/shared/cues';
 import { Course, haversine } from '../src/shared/course';
 import { drawnCourse, drawnPoints, type LonLat } from '../src/shared/drawn';
@@ -84,6 +85,51 @@ describe('a race', () => {
       expect(ride.race!.results).toEqual(s.toRide().race!.results);
       expect(store.ride('ride-1')!.race!.results).toHaveLength(7);
     } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+  });
+});
+
+describe('a race that could not be saved', () => {
+  it('comes back with the same riders after the settings were changed', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ct-together-'));
+    try {
+      const store = new Store(path.join(dir, 'data'), path.resolve('courses'), path.join(dir, 'fit'));
+      const h = header({ courseId: 'mirror-lake', finishDistance: 1500, scene: { weather: 'day', season: 'summer', body, drafting: true } });
+      const s = session(new Course(bundled('mirror-lake')), { race: { level: 'even', riders: 6, seed: 5 }, header: h, drafting: true });
+      const { samples: _s, efforts: _e, ...first } = s.toRide();
+      store.beginRide(first);
+      while (!s.crossed) go(s, 1);
+      store.logRide(s.samples, []);
+      store.saveSettings({ ...store.settings(), ...body, riderKg: 92, drafting: false });
+      expect(store.recover()!.ride.race!.results).toEqual(s.toRide().race!.results);
+    } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+  });
+});
+
+describe('a road ridden twice', () => {
+  it('is drawn at one height both ways, and keeps its own slopes for the ride', () => {
+    const c = new Course(bundled('ironman-lake-placid'));
+    const drawn = levelled(c);
+    // The way back near 87 km follows the way out near 83.7 km, 0.9 m higher in the course's data.
+    const at = (course: Course, d: number) => course.elevation(d);
+    const [out, back] = [5583, 5797].map((i) => i * c.step);
+    expect(Math.hypot(c.centre(out).x - c.centre(back).x, c.centre(out).y - c.centre(back).y)).toBeLessThan(5);
+    let worst = 0;
+    let before = 0;
+    for (let i = 5583; i < 5610; i++) {
+      const p = c.centre(i * c.step);
+      // The nearest spot on the way back.
+      let near = back;
+      for (let d = 5760 * c.step; d < 5798 * c.step; d += 0.5) {
+        const [a, b] = [d, near].map((x) => { const q = c.centre(x); return Math.hypot(q.x - p.x, q.y - p.y); });
+        if (a < b) near = d;
+      }
+      before = Math.max(before, Math.abs(at(c, i * c.step) - at(c, near)));
+      worst = Math.max(worst, Math.abs(at(drawn, i * c.step) - at(drawn, near)));
+    }
+    expect(before).toBeGreaterThan(0.15);
+    expect(worst).toBeLessThan(0.06);
+    expect(drawn.gradeAt(back)).toBe(c.gradeAt(back));
+    expect(drawn.elevation(40000)).toBe(c.elevation(40000));
   });
 });
 

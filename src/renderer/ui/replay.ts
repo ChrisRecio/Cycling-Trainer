@@ -75,7 +75,7 @@ export class Replay {
     });
     const jumps = moments(ride, this.playback.timer.segments, (v) => `${fmt.speed(v)} ${fmt.speedUnit()}`);
     const pick = (label: string, options: [number | string, string][], value: number | string, set: (v: string) => void) =>
-      h('label', {}, label, h('select', { onChange: (e: Event) => { const s = e.target as HTMLSelectElement; set(s.value); s.blur(); } },
+      h('label', {}, label, h('select', { onChange: (e: Event) => { const s = e.target as HTMLSelectElement; set(s.value); if (options[0][0] === '') s.value = ''; s.blur(); } }, // so the same moment can be chosen again
         ...options.map(([v, name]) => h('option', { value: v, selected: v === value }, name))));
     this.controls = h('div', { class: 'row' },
       this.playButton,

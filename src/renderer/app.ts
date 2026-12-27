@@ -14,6 +14,7 @@ import { caloriesFor, Ghost, leaderboards, placeOf, interpolate, routeTimes, rid
 import { sectionBetween, sectionChoices, SHORTEST, type Section } from '../shared/section';
 import { finishOf, RideSession } from '../shared/session';
 import { findSegments, type Segment } from '../shared/segments';
+import { dayOf } from '../shared/plans';
 import { asRidden, openCourse, Roads, Trail } from '../shared/roads';
 import { suggestRide } from '../shared/suggest';
 import { ftpShown, rideStats } from '../shared/training';
@@ -686,10 +687,11 @@ async function openRide(c: Course, assets: WorldAssets, demo: boolean, workout?:
   const plan = effort ? pacingPlan(c, effort, { start, finish: finishOf(c, laps, finishDistance) }, resume ? cleanConditions(resume.pacing?.raceDay) : settings.raceDay) : null;
   const fuel = !plan ? null : resume ? resume.pacing?.fuel ?? null : choice.rehearse ? settings.fuel : null;
   const body = { riderKg: settings.riderKg, bikeKg: settings.bikeKg, cda: settings.cda, crr: settings.crr };
+  // A ride that was cut off goes on as the same rider, or its race would be a different one.
   const scene = resume?.scene ?? { weather: pickWeather(settings.weather), season: pickSeason(settings.timeOfYear, c.file.points[0][1]), body, drafting: settings.drafting };
   const session = new RideSession({
-    course: path, laps, resume: resume ? { ride: resume, away } : null, workout: cutOff?.run ? WorkoutRun.restore(cutOff.run) : workout ? new WorkoutRun(workout, settings.ftp) : null, botCount: settings.bots, ftp: settings.ftp, ghost,
-    body, drafting: settings.drafting,
+    course: path, laps, resume: resume ? { ride: resume, away } : null, workout: cutOff?.run ? WorkoutRun.restore(cutOff.run) : workout ? new WorkoutRun(workout, settings.ftp) : null, botCount: settings.bots, ftp: resume?.ftp ?? settings.ftp, ghost,
+    body: scene.body, drafting: scene.drafting,
     // A workout sets your power, so a group holding its own would only be lost.
     paceWkg: workout ? 0 : settings.paceWkg,
     race: resume ? resume.race : workout || roads ? null : raceSetup(stage),
@@ -731,7 +733,7 @@ async function finishRide(ride: Ride): Promise<void> {
 
 /** Tick a finished workout off in the training plan. */
 async function planDone(ride: Ride): Promise<void> {
-  if (!ride.demo && ride.workout?.mainDone && ride.workout.id) await Promise.resolve(workouts.finished(ride.workout.id)).catch(() => {});
+  if (!ride.demo && ride.workout?.mainDone && ride.workout.id) await Promise.resolve(workouts.finished(ride.workout.id, dayOf(new Date(ride.startedAt)))).catch(() => {});
 }
 
 async function watchReplay(ride: Ride, scenery: Course): Promise<void> {
