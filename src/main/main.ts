@@ -4,15 +4,19 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { DEVICE_KINDS, DEVICE_NAMES, type AntEvent, type RecoveredRide, type SavedDevice, type Settings } from '../shared/api';
 import type { TrainerData, TrainerLoad } from '../shared/fec';
+import { drawnCourse, drawnPoints, type Leg, type LonLat } from '../shared/drawn';
 import { parseGpx } from '../shared/gpx';
 import type { Ride, RideHeader, RideSamples } from '../shared/rides';
 import type { SegmentEffort } from '../shared/segments';
 import type { PlanProgress } from '../shared/plans';
+import type { RemoteState } from '../shared/remote';
 import type { RunState, Workout } from '../shared/workout';
 import { parseWorkoutFile, WORKOUT_FILES } from '../shared/workoutFiles';
 import { AntStick, type AntDevice } from './ant/stick';
 import { openStick } from './ant/usb';
 import { Garmin } from './garmin';
+import { Maps } from './maps';
+import { Remote } from './remote';
 import { Store } from './store';
 import { Updates } from './updates';
 
@@ -24,6 +28,8 @@ let win: BrowserWindow | null = null;
 let store: Store;
 let updates: Updates;
 let garmin: Garmin;
+let remote: Remote;
+const maps = new Maps();
 /** The ride the last crash cut off, until the rider has answered. A screen that crashes before that asks again. */
 let recovered: RecoveredRide | null = null;
 let riding = false;
@@ -221,6 +227,15 @@ function registerIpc(): void {
       return { error: (e as Error).message };
     }
   });
+  handle('mapTile', (zoom: number, x: number, y: number) => maps.tile(zoom, x, y));
+  handle('findPlace', (words: string) => maps.find(words));
+  handle('mapRoute', (from: LonLat, to: LonLat) => maps.route(from, to));
+  handle('drawCourse', async (legs: Leg[], name: string, save: boolean) => {
+    const points = drawnPoints(legs);
+    const course = drawnCourse(points, await maps.heights(points), name, `drawn-${randomUUID()}`);
+    if (save) store.addCourse(course);
+    return course;
+  });
   handle('deleteCourse', (id: string) => store.deleteCourse(id));
   handle('workouts', () => store.workouts());
   handle('saveWorkout', (w: Workout) => store.saveWorkout(w));
@@ -269,6 +284,11 @@ function registerIpc(): void {
     if (p) shell.showItemInFolder(p);
     return !!p;
   });
+  handle('remoteStatus', () => remote.status);
+  handle('remoteSet', (on: boolean) => remote.set(on));
+  handle('remotePair', (on: boolean) => remote.pair(on));
+  handle('remoteForget', (id: string) => remote.forget(id));
+  ipcMain.on('remoteShow', (_e, s: RemoteState | null) => remote.show(s));
   handle('garminStatus', () => garmin.status);
   handle('garminSignIn', () => garmin.signIn());
   handle('garminSignOut', () => garmin.signOut());
@@ -299,6 +319,12 @@ void app.whenReady().then(() => {
   recoverRide();
   updates = new Updates(app.getPath('userData'), (s) => { if (win && !win.isDestroyed()) win.webContents.send('update', s); });
   garmin = new Garmin(app.getPath('userData'), store, (s) => { if (win && !win.isDestroyed()) win.webContents.send('garmin', s); });
+  const tell = (channel: string, v: unknown) => { if (win && !win.isDestroyed()) win.webContents.send(channel, v); };
+  remote = new Remote({
+    dataDir: app.getPath('userData'), pageDir: path.join(__dirname, 'remote'), local: !!TEST_DIR,
+    tell: (s) => tell('remote-status', s), command: (c) => tell('remote', c),
+  });
+  void remote.start();
   registerIpc();
   createWindow();
   void updates.check();
@@ -306,5 +332,5 @@ void app.whenReady().then(() => {
 });
 
 app.on('window-all-closed', () => {
-  void Promise.allSettled([antMode('off'), garmin.close()]).then(() => app.quit());
+  void Promise.allSettled([antMode('off'), garmin.close(), remote.close()]).then(() => app.quit());
 });

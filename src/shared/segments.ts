@@ -103,6 +103,7 @@ export class SegmentTimer {
 
   /** Call after each move from `d0` to `d1`; `t` is ride time at `d1`. */
   update(d0: number, d1: number, t: number, dt: number): SegmentEffort | null {
+    if (d1 < d0) this.active = null; // turned around
     if (d1 <= d0) return null;
     const L = this.course.lapLength;
     const crossing = (at: number) => t - dt * ((d1 - at) / (d1 - d0));

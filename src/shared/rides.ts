@@ -7,7 +7,7 @@ export interface RideSamples {
   t: number[];
   /** Real time in seconds since the ride began. */
   wall: number[];
-  /** Course distance in metres, counted from the start line of lap one. */
+  /** Place on the course in metres, counted from the start line of lap one. It falls while riding back. */
   d: number[];
   power: number[];
   hr: number[];
@@ -27,6 +27,8 @@ export interface RideSummary {
   avgPower: number;
   avgHr: number;
   finished: boolean;
+  /** The rider turned around on the way, so times for the whole route do not count. */
+  turned?: boolean;
   /** Ridden in demo mode, without a trainer. */
   demo: boolean;
   workout?: WorkoutRecord;
@@ -45,6 +47,12 @@ export type RideHeader = Pick<Ride, 'id' | 'courseId' | 'courseName' | 'startedA
 
 export function emptySamples(): RideSamples {
   return { t: [], wall: [], d: [], power: [], hr: [], cadence: [], speed: [] };
+}
+
+/** Metres ridden up to each sample, whichever way the rider was going. */
+export function ridden(d: number[], from = d[0] ?? 0): number[] {
+  let sum = 0;
+  return d.map((x, i) => { sum += Math.abs(x - (i ? d[i - 1] : from)); return sum; });
 }
 
 /** Work done and peaks, worked out from the samples so rides saved by older versions have them too. */
@@ -83,13 +91,14 @@ export function summarize(
   const n = samples.t.length;
   let ascent = 0;
   for (let i = 1; i < n; i++) ascent += Math.max(0, elevation(samples.d[i]) - elevation(samples.d[i - 1]));
+  const turned = samples.d.some((d, i) => i > 0 && d < samples.d[i - 1]);
   const powerSum = samples.power.reduce((a, b) => a + b, 0);
   return {
     ...header,
-    distance: n ? samples.d[n - 1] - header.startDistance : 0,
+    distance: ridden(samples.d, header.startDistance).at(-1) ?? 0,
     seconds: n ? samples.t[n - 1] : 0,
     ascent, avgPower: n ? Math.round(powerSum / n) : 0, avgHr: meanPositive(samples.hr),
-    finished, samples, efforts,
+    finished, ...(turned && { turned }), samples, efforts,
   };
 }
 
@@ -136,7 +145,7 @@ export function leaderboards(
 export function routeTimes(rides: (RideSummary & { efforts?: unknown })[], course: { id: string; lapLength: number }): Map<number, BoardEntry[]> {
   const boards = new Map<number, BoardEntry[]>();
   for (const r of rides) {
-    if (r.courseId !== course.id || r.demo || !r.finished || r.startDistance > 0) continue;
+    if (r.courseId !== course.id || r.demo || !r.finished || r.turned || r.startDistance > 0) continue;
     const laps = Math.round(r.distance / course.lapLength);
     if (laps < 1) continue;
     boards.set(laps, [...(boards.get(laps) ?? []), {
@@ -150,7 +159,7 @@ export function routeTimes(rides: (RideSummary & { efforts?: unknown })[], cours
 /** Place of a time among others: 1 for the fastest. */
 export const placeOf = (seconds: number, others: number[]): number => 1 + others.filter((x) => x < seconds).length;
 
-function interpolate(xs: number[], ys: number[], x: number): number {
+export function interpolate(xs: number[], ys: number[], x: number): number {
   let lo = 0;
   let hi = xs.length - 1;
   if (x <= xs[0]) return ys[0];

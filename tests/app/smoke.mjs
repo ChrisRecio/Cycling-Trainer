@@ -7,11 +7,13 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { launch } from './launch.mjs';
+import { mapStandIn } from './mapStandIn.mjs';
 
 const packaged = process.argv[2];
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ct-app-'));
 const shots = process.env.SHOTS;
-const app = await launch(dir, packaged);
+const world = await mapStandIn();
+const app = await launch(dir, packaged, { CYCLING_TRAINER_TEST_MAP: world.url });
 const errors = [];
 const shot = async (page, name) => { if (shots) await page.screenshot({ path: path.join(shots, `${name}.png`) }); };
 /**
@@ -64,6 +66,32 @@ try {
   await page.getByRole('button', { name: 'Forget' }).click();
   await page.getByText('Trainer 41234 over ANT+').waitFor({ state: 'detached' });
 
+  // Draw a route on the map, and find it among the routes.
+  await page.getByRole('navigation').getByRole('button', { name: 'Ride', exact: true }).click();
+  await page.getByRole('button', { name: 'Draw a route…' }).click();
+  await page.getByLabel('Find a place').fill('Lake Placid');
+  await page.getByRole('button', { name: 'Find', exact: true }).click();
+  await page.waitForTimeout(500);
+  const map = page.locator('.draw-map');
+  await map.click({ position: { x: 150, y: 400 } });
+  await page.getByText('Click where the route goes next.').waitFor();
+  await map.click({ position: { x: 600, y: 150 } });
+  await page.getByText(/^\d\.\d+ km, \d+ m of climbing$/).waitFor();
+  await page.getByRole('button', { name: 'Same way back' }).click();
+  await page.getByText(/a loop you can ride for several laps, \d+ m of climbing/).waitFor();
+  await page.getByRole('button', { name: 'Undo' }).click();
+  await page.getByRole('button', { name: 'Close the loop' }).click();
+  await page.getByText(/a loop you can ride for several laps, \d+ m of climbing/).waitFor();
+  await page.getByLabel('Name').fill('My Sunday loop');
+  await shot(page, 'draw');
+  await page.getByRole('button', { name: 'Save route' }).click();
+  await page.getByRole('heading', { name: 'My Sunday loop' }).waitFor();
+  await shot(page, 'drawn-route');
+  assert.ok(world.asked.length > 10 && world.asked.every((a) => /^CyclingTrainer\/[\d.]+$/.test(a.agent)), 'says who is asking');
+  await page.getByRole('button', { name: 'Remove', exact: true }).click();
+  await page.getByRole('button', { name: 'Remove route' }).click();
+  await page.getByRole('heading', { name: 'Ironman Lake Placid' }).waitFor();
+
   await page.getByRole('button', { name: 'Settings' }).click();
   await page.getByRole('checkbox', { name: 'Kilojoules' }).uncheck();
   await page.getByRole('checkbox', { name: 'Height climbed' }).uncheck();
@@ -77,6 +105,12 @@ try {
   const { look } = await page.evaluate(() => window.api.settings());
   assert.deepEqual([look.jersey, look.helmet, look.jerseyColor], ['hoops', 'timetrial', '#c21f30']);
   await shot(page, 'settings');
+  await page.getByLabel('Let a paired phone steer the ride').check();
+  await page.getByRole('button', { name: 'Pair a phone' }).click();
+  await page.locator('.square-code').waitFor();
+  const scanned = `${(await page.evaluate(() => window.api.remoteStatus())).urls[0]}/#${await page.locator('.pairing .code').textContent()}`;
+  await page.locator('.square-code').scrollIntoViewIfNeeded();
+  await shot(page, 'pairing');
   // News from the updater must not wipe a half-typed number, and shows up once it is entered.
   const weight = page.getByLabel('Your weight, dressed to ride');
   await weight.fill('82');
@@ -146,6 +180,36 @@ try {
   await drawn(page);
   await page.getByText('Holding your power').waitFor();
   await shot(page, 'hold');
+  // A phone that scanned the code pauses the ride and goes on.
+  const [phone] = await Promise.all([app.waitForEvent('window'), app.evaluate(({ BrowserWindow }, url) => {
+    void new BrowserWindow({ width: 390, height: 844, useContentSize: true }).loadURL(url);
+  }, scanned)]);
+  await phone.getByRole('button', { name: 'Back to the hills' }).waitFor();
+  await shot(phone, 'phone');
+  await phone.getByRole('button', { name: 'Pause' }).click();
+  await phone.getByRole('button', { name: 'Keep riding' }).first().click();
+  await phone.getByRole('button', { name: 'Harder' }).click();
+  await phone.getByText('225 W').waitFor();
+  await phone.getByRole('button', { name: 'End ride' }).click();
+  await phone.getByText('End the ride and save it?').waitFor();
+  await phone.locator('#no').click();
+  await phone.close();
+  // Turn around, look back up the road, and turn again.
+  const turn = (frames) => page.evaluate((count) => {
+    const ride = window.__ride;
+    const { session } = ride.o;
+    const from = session.distance;
+    ride.press({ key: 'u', repeat: false, ctrlKey: false });
+    ride.step(8, { power: 200, cadence: 88, hr: 145 });
+    for (let i = 0; i < count; i++) ride.drawOnce('chase');
+    return [session.dir, session.distance - from];
+  }, frames);
+  const [away, went] = await turn(shots ? 6 : 1); // the camera swings round over a few frames
+  assert.ok(away === -1 && went < -10, `turned around and went ${went} m`);
+  await drawn(page);
+  await shot(page, 'turned');
+  const [again, forth] = await turn(0);
+  assert.ok(again === 1 && forth > 10, `turned again and went ${forth} m`);
 
   if (shots) {
     for (const [name, d, view, course] of JSON.parse(process.env.VIEWS ?? '[]')) {
@@ -202,7 +266,7 @@ try {
   [101, 95, 99].forEach((seconds, i) => fs.writeFileSync(path.join(rideDir, `ride-${i}.json`), JSON.stringify({
     ...saved, id: `ride-${i}`, demo: false, startedAt: `2026-01-0${i + 1}T12:00:00.000Z`,
     efforts: [{ segmentId, lap: 0, seconds, at: 10 }],
-    finished: true, distance: 2 * lapLength, seconds: seconds * 60,
+    finished: true, turned: false, distance: 2 * lapLength, seconds: seconds * 60,
   })));
   // And one a few days ago with 20 minutes at 290 W.
   const samples = Object.fromEntries(Object.entries(saved.samples).map(([k, v]) => [k, Array.from({ length: 1300 }, (_, i) => (k === 't' ? i + 1 : k === 'power' ? 290 : v[0]))]));
@@ -357,6 +421,7 @@ try {
   failed = true;
   console.error(e, errors);
 } finally {
+  world.close();
   // A failed check can leave a ride going, and closing would then wait for an answer.
   if (failed) {
     const gone = new Promise((done) => { app.process().once('exit', done); });

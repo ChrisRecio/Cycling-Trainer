@@ -33,7 +33,7 @@ export function prepare(canvas: HTMLCanvasElement): { g: CanvasRenderingContext2
 
 /** Elevation between two ride distances, coloured by gradient. Returns the pixel of a distance. */
 export function drawProfile(
-  canvas: HTMLCanvasElement, course: Course, from: number, to: number,
+  canvas: HTMLCanvasElement, course: Pick<Course, 'elevation' | 'lapLength'>, from: number, to: number,
   opts: { segments?: Segment[]; minSpan?: number } = {},
 ): (d: number) => { x: number; y: number } {
   const { g, w, h } = prepare(canvas);

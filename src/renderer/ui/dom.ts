@@ -77,3 +77,18 @@ export function percentField(name: string, value: number, set: (v: number) => vo
     onChange: (e: Event) => set(Number((e.target as HTMLInputElement).value) / 100),
   }));
 }
+
+/** Boxes that keep themselves up to date with `redraw`, so their news never redraws the page around them. */
+export function views() {
+  const shown = new Set<{ el: HTMLElement; draw: () => void }>();
+  return {
+    redraw: () => { for (const v of shown) if (v.el.isConnected) v.draw(); else shown.delete(v); },
+    live: (className: string, content: () => (Node | string | null)[]): HTMLElement => {
+      const el = h('div', { class: className });
+      const draw = () => el.replaceChildren(...content().filter((c) => c !== null));
+      draw();
+      shown.add({ el, draw });
+      return el;
+    },
+  };
+}

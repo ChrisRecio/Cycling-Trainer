@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#10201d">
+  <title>Cycling Trainer remote</title>
+  <link rel="stylesheet" href="/remote.css">
+  <script type="module" src="/remote.js"></script>
+</head>
+<body>
+  <p id="news" role="status" hidden></p>
+  <form id="pair" hidden>
+    <h1>Pair this phone</h1>
+    <label for="code">Type the number shown in the app under Settings</label>
+    <input id="code" inputmode="numeric" autocomplete="off" pattern="[0-9]{6}" maxlength="6" required>
+    <button class="main">Pair</button>
+  </form>
+  <main id="idle" hidden>
+    <h1>No ride under way</h1>
+    <p>Start a ride on your PC and the buttons appear here.</p>
+  </main>
+  <main id="ride" hidden>
+    <div class="numbers">
+      <div class="big"><b id="watts"></b><span>watts</span></div>
+      <div><b id="heart"></b><span>bpm</span></div>
+      <div><b id="cadence"></b><span>rpm</span></div>
+      <div><b id="speed"></b><span>speed</span></div>
+      <div><b id="grade"></b><span>gradient</span></div>
+      <div><b id="time"></b><span>time</span></div>
+      <div><b id="left"></b><span>to go</span></div>
+    </div>
+    <div id="goal" hidden><strong id="goal-title"></strong><b id="goal-value"></b><span id="goal-detail"></span></div>
+    <div id="buttons"></div>
+    <div id="sure" hidden>
+      <p>End the ride and save it?</p>
+      <button id="yes" class="main">End and save</button>
+      <button id="no">Keep riding</button>
+    </div>
+  </main>
+</body>
+</html>
