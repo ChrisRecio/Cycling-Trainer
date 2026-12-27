@@ -19,6 +19,16 @@ export const DEVICE_NAMES: Record<DeviceKind, string> = {
 
 export interface SavedDevice { kind: DeviceKind; via: 'ant' | 'ble'; id: string; name: string }
 
+/** What the ride screen can show beside your watts, in the order it is listed. */
+export const RIDE_NUMBERS = [
+  { id: 'hr', name: 'Heart rate' }, { id: 'cadence', name: 'Cadence' }, { id: 'kj', name: 'Kilojoules' },
+  { id: 'avgPower', name: 'Average watts' }, { id: 'wkg', name: 'W/kg' }, { id: 'zone', name: 'Power zone' },
+  { id: 'powerGraph', name: 'Power graph' }, { id: 'heartGraph', name: 'Heart rate graph' },
+  { id: 'speed', name: 'Speed' }, { id: 'avgSpeed', name: 'Average speed' }, { id: 'grade', name: 'Gradient' },
+  { id: 'dist', name: 'Distance ridden' }, { id: 'left', name: 'Distance to go' }, { id: 'time', name: 'Time' }, { id: 'ascent', name: 'Height climbed' },
+] as const;
+export type RideNumber = (typeof RIDE_NUMBERS)[number]['id'];
+
 export interface Settings {
   riderKg: number;
   bikeKg: number;
@@ -47,6 +57,8 @@ export interface Settings {
   bike: BikeId;
   bikeColor: string;
   devices: SavedDevice[];
+  /** Taken off the ride screen. Kept this way round so a number added later shows. */
+  hidden: RideNumber[];
   /** The rider has checked weight and FTP, which start out as guesses. */
   profileSet: boolean;
   /** The route ridden or looked at last; empty before the first. */
@@ -54,7 +66,7 @@ export interface Settings {
 }
 
 export const DEFAULT_SETTINGS: Settings = {
-  riderKg: 75, bikeKg: 9, cda: CDA, crr: CRR, drafting: false, ftp: 200, units: 'metric', trainerFeel: 1, bots: 14, paceWkg: 0, sound: true, loudness: 1, volumes: { road: 0.6, bike: 0.6, riders: 0.6, nature: 0.6 }, graphics: 'full', weather: 'day', bike: 'triathlon', bikeColor: '#1d5f7a', devices: [], profileSet: false, courseId: '',
+  riderKg: 75, bikeKg: 9, cda: CDA, crr: CRR, drafting: false, ftp: 200, units: 'metric', trainerFeel: 1, bots: 14, paceWkg: 0, sound: true, loudness: 1, volumes: { road: 0.6, bike: 0.6, riders: 0.6, nature: 0.6 }, graphics: 'full', weather: 'day', bike: 'triathlon', bikeColor: '#1d5f7a', devices: [], hidden: [], profileSet: false, courseId: '',
 };
 
 export type AntEvent =

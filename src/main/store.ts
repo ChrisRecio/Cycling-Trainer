@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { BIKES } from '../shared/bikes';
-import { DEFAULT_SETTINGS, type RecoveredRide, type RideWithEfforts, type SavedRide, type Settings } from '../shared/api';
+import { DEFAULT_SETTINGS, RIDE_NUMBERS, type RecoveredRide, type RideWithEfforts, type SavedRide, type Settings } from '../shared/api';
 import { Course, type CourseFile } from '../shared/course';
 import { encodeFit } from '../shared/fit';
 import { cleanProgress, type PlanProgress } from '../shared/plans';
@@ -52,7 +52,8 @@ export class Store {
       volumes: Object.fromEntries(VOLUMES.map(({ id }) => [id, num(s.volumes?.[id], 0, 1, D.volumes[id])])) as Volumes,
       graphics: s.graphics === 'light' ? 'light' : 'full', weather: isWeather(s.weather) ? s.weather : D.weather,
       bike: BIKES.some((b) => b.id === s.bike) ? s.bike : D.bike, bikeColor: /^#[0-9a-f]{6}$/i.test(s.bikeColor) ? s.bikeColor : D.bikeColor,
-      devices: Array.isArray(s.devices) ? s.devices : [], profileSet: !!s.profileSet, courseId: typeof s.courseId === 'string' ? s.courseId : '',
+      devices: Array.isArray(s.devices) ? s.devices : [],
+      hidden: RIDE_NUMBERS.map((n) => n.id).filter((id) => Array.isArray(s.hidden) && s.hidden.includes(id)), profileSet: !!s.profileSet, courseId: typeof s.courseId === 'string' ? s.courseId : '',
     };
     writeAtomic(path.join(this.dataDir, 'settings.json'), JSON.stringify(clean, null, 2));
     return clean;

@@ -1,4 +1,4 @@
-import type { Settings } from '../../shared/api';
+import type { RideNumber, Settings } from '../../shared/api';
 import type { Course } from '../../shared/course';
 import { LOCK_STEP, PowerLock } from '../../shared/powerHold';
 import { placeOf, SAMPLE_KEYS, type Ride, type RideSamples } from '../../shared/rides';
@@ -9,7 +9,7 @@ import { pickWeather } from '../../shared/weather';
 import { lengthOf, previewBlocks, SCALE, type RunEvent } from '../../shared/workout';
 import type { Devices, Link } from '../devices';
 import { LANE, World, type WorldAssets } from '../world/world';
-import { dot, drawEffort, drawMap, drawProfile, drawWorkout, effortColor, gradeColor, zoneName } from './charts';
+import { dot, drawEffort, drawHeart, drawMap, drawProfile, drawWorkout, effortColor, gradeColor, zoneName } from './charts';
 import { fmt, h, percentField } from './dom';
 import { RideSound } from './sound';
 
@@ -71,6 +71,7 @@ export class RideScreen {
   private readonly lockCard = h('div', { class: 'workout-card', hidden: true });
   private readonly workoutChart = h('canvas', { class: 'workout-progress' });
   private readonly effort = h('canvas', { class: 'effort', title: 'Your power over the last five minutes. The dashed line is your FTP.' });
+  private readonly heartGraph = h('canvas', { class: 'effort heart', title: 'Your heart rate over the last five minutes.' });
   private readonly workoutText = h('div', { class: 'workout-text' });
   private readonly intensity = h('b', {});
   private readonly holdButton = h('button', { title: 'Let the trainer hold the target, or follow the road (T)', onClick: () => this.workoutKey('t') });
@@ -88,9 +89,11 @@ export class RideScreen {
     this.demoPower = Math.round(o.settings.ftp * 0.7);
     this.startedAt = session.time;
     const weather = pickWeather(o.settings.weather);
-    const cell = (key: string, label: string, cls = '') => {
+    const shown = (id: RideNumber) => !o.settings.hidden.includes(id);
+    const cell = (key: RideNumber | 'power', label: string, cls = '') => {
       const v = h('b', {}, '0');
       this.text.set(key, v);
+      if (key !== 'power' && !shown(key)) return null;
       return h('div', { class: `cell ${cls}` }, v, h('span', {}, label));
     };
     this.feel = percentField('Hill strength on the trainer', o.settings.trainerFeel, (v) => this.change({ trainerFeel: v }));
@@ -103,6 +106,9 @@ export class RideScreen {
         this.feel,
         percentField('Sound', o.settings.loudness, (v) => { this.sound.loudness = v; this.change({ loudness: v }); }),
         this.keys));
+    const top = [
+      cell('speed', fmt.speedUnit()), cell('avgSpeed', `avg ${fmt.speedUnit()}`), cell('grade', 'gradient', 'grade'), cell('dist', `${fmt.distUnit()} ridden`),
+      cell('left', `${fmt.distUnit()} to go`), cell('time', 'time'), cell('ascent', 'climbed')];
     const host = h('div', { class: 'world' });
     this.el = h('section', { class: 'ride' }, host,
       h('div', { class: 'left-column' },
@@ -110,12 +116,11 @@ export class RideScreen {
           cell('power', 'watts', 'big'),
           cell('hr', 'bpm', 'hr'), cell('cadence', 'rpm'),
           cell('kj', 'kJ'), cell('avgPower', 'avg watts'),
-          cell('wkg', 'W/kg'), cell('zone', 'power zone', 'zone'), this.effort),
+          cell('wkg', 'W/kg'), cell('zone', 'power zone', 'zone'),
+          shown('powerGraph') ? this.effort : null, shown('heartGraph') ? this.heartGraph : null),
         session.workout ? h('div', { class: 'workout-card' }, this.workoutText, this.workoutChart, this.workoutKeys) : null,
         this.lockCard),
-      h('div', { class: 'hud-top' },
-        cell('speed', fmt.speedUnit()), cell('avgSpeed', `avg ${fmt.speedUnit()}`), cell('grade', 'gradient', 'grade'), cell('dist', `${fmt.distUnit()} ridden`),
-        cell('left', `${fmt.distUnit()} to go`), cell('time', 'time'), cell('ascent', 'climbed')),
+      top.some(Boolean) ? h('div', { class: 'hud-top' }, ...top) : null,
       this.segmentCard,
       h('div', { class: 'hud-right' }, this.map, session.pace ? this.paceCard : null, this.nearby),
       h('div', { class: 'hud-bottom' }, this.aheadProfile, this.lapProfile),
@@ -390,7 +395,8 @@ export class RideScreen {
     this.set('wkg', (watts / riderKg).toFixed(1));
     this.set('zone', zoneName(watts / ftp));
     this.text.get('zone')!.style.borderColor = effortColor(watts / ftp);
-    drawEffort(this.effort, session.samples.t, session.samples.power, ftp, session.time, 300);
+    if (this.effort.isConnected) drawEffort(this.effort, session.samples.t, session.samples.power, ftp, session.time, 300);
+    if (this.heartGraph.isConnected) this.heartGraph.classList.toggle('empty', !drawHeart(this.heartGraph, session.samples.t, session.samples.hr, session.time, 300));
     this.set('grade', fmt.pct(session.grade));
     this.text.get('grade')!.style.color = gradeColor(session.grade);
     this.set('dist', fmt.dist(distance - this.o.session.start, 2));

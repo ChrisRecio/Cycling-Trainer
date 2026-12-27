@@ -65,6 +65,9 @@ try {
   await page.getByText('Trainer 41234 over ANT+').waitFor({ state: 'detached' });
 
   await page.getByRole('button', { name: 'Settings' }).click();
+  await page.getByRole('checkbox', { name: 'Kilojoules' }).uncheck();
+  await page.getByRole('checkbox', { name: 'Height climbed' }).uncheck();
+  await shot(page, 'settings-numbers');
   await page.getByLabel('Your bike in the ride').selectOption('beam');
   await shot(page, 'settings');
   // News from the updater must not wipe a half-typed number, and shows up once it is entered.
@@ -103,6 +106,8 @@ try {
   await page.getByText('Pace group: 2.5 W/kg, 188 W').waitFor();
   await page.getByText('You are ahead of them').waitFor();
   await shot(page, 'ride');
+  if (await page.locator('.hud-left .cell').count() !== 6 || await page.locator('.hud-top .cell').count() !== 6) throw new Error('hidden numbers still show');
+  if (!await page.locator('.effort.heart').isVisible()) throw new Error('no heart rate graph');
 
   // Hold a power instead of the hills, change it, and go back.
   const held = await page.evaluate(() => {

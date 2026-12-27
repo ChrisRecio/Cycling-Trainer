@@ -1,4 +1,4 @@
-import type { Api, RecoveredRide, RideWithEfforts, SavedDevice, Settings, UpdateStatus } from '../shared/api';
+import { RIDE_NUMBERS, type Api, type RecoveredRide, type RideWithEfforts, type SavedDevice, type Settings, type UpdateStatus } from '../shared/api';
 import { BIKES, type BikeId } from '../shared/bikes';
 import { Course, type CourseFile, type CourseKind } from '../shared/course';
 import { PACE_RANGE } from '../shared/pace';
@@ -735,7 +735,11 @@ function settingsTab(): HTMLElement {
         h('div', {}, numberField('Rolling resistance (Crr)', settings.crr, 0.002, 0.012, (v) => void save({ crr: v }), 0.0005),
           note('About 0.005 for road tyres on ordinary asphalt and 0.004 on very smooth roads.')),
         h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: settings.drafting,
-          onChange: (e: Event) => void save({ drafting: (e.target as HTMLInputElement).checked }) }), 'Draft behind simulated riders, which makes you faster for the same power'))),
+          onChange: (e: Event) => void save({ drafting: (e.target as HTMLInputElement).checked }) }), 'Draft behind simulated riders, which makes you faster for the same power')),
+      group('Numbers on the ride screen', note('Your watts always show.'),
+        h('div', { class: 'numbers' }, ...RIDE_NUMBERS.map(({ id, name }) => h('label', { class: 'check' },
+          h('input', { type: 'checkbox', checked: !settings.hidden.includes(id), onChange: (e: Event) => void save({
+            hidden: (e.target as HTMLInputElement).checked ? settings.hidden.filter((x) => x !== id) : [...settings.hidden, id] }) }), name))))),
     h('div', {},
       group('Sound',
         percentField('Everything', settings.loudness, (v) => void save({ loudness: v })),
