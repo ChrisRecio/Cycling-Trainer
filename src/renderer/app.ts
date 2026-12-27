@@ -1,5 +1,5 @@
 import { DEFAULT_SETTINGS, RIDE_NUMBERS, type Api, type RecoveredRide, type RideWithEfforts, type SavedDevice, type Settings, type UpdateStatus } from '../shared/api';
-import { BIKES, type BikeId } from '../shared/bikes';
+import { BIKES, type BikeId, botBike } from '../shared/bikes';
 import type { Course, CourseFile, CourseKind } from '../shared/course';
 import { PACE_RANGE } from '../shared/pace';
 import { PacingPlan } from '../shared/pacing';
@@ -1234,8 +1234,8 @@ function settingsTab(): HTMLElement {
 
 /* ---------- start-up ---------- */
 
-async function loadCourses(): Promise<void> {
-  courses = (await window.api.courses()).flatMap((f: CourseFile) => {
+async function loadCourses(files = window.api.courses()): Promise<void> {
+  courses = (await files).flatMap((f: CourseFile) => {
     try { return [openCourse(f)]; } catch { return []; }
   });
   // In the order the list shows them, shortest first within a group.
@@ -1244,7 +1244,10 @@ async function loadCourses(): Promise<void> {
 }
 
 async function main(): Promise<void> {
-  settings = await window.api.settings();
+  const asked = window.api.settings();
+  // Asked for now, so that they are read while the rest starts.
+  const [courseFiles, pastRides] = [window.api.courses(), window.api.rides()];
+  settings = await asked;
   setUnits(settings.units);
   devices = new Devices(settings);
   watchTyping();
@@ -1271,15 +1274,15 @@ async function main(): Promise<void> {
   window.api.onBleFound((list) => { bleFound = list; if (blePicking) render(); });
   window.reconnectBle = async (kind) => { await devices.connectBle(kind, () => devices.saved(kind)?.id ?? ''); };
   onVoices(() => { if (tab === 'settings') refresh(); });
-  await loadCourses();
+  await loadCourses(courseFiles);
   await workouts.load();
-  rides = await window.api.rides();
+  rides = await pastRides;
   selectCourse(courses.find((c) => c.file.id === settings.courseId) ?? firstCourse());
   window.addEventListener('resize', () => { if (tab === 'ride' || tab === 'workouts') refresh(); });
   render();
   const cutOff = await window.api.recovered();
   if (cutOff) offerToContinue(cutOff);
-  loadAhead();
+  loadAhead([settings.bike, ...Array.from({ length: settings.bots }, (_, i) => botBike(i).bike)]);
   await devices.connectAnt();
 }
 

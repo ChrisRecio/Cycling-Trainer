@@ -1,13 +1,13 @@
 import * as THREE from 'three';
 import type { Settings } from '../../shared/api';
-import { botBike } from '../../shared/bikes';
+import { type BikeId, botBike } from '../../shared/bikes';
 import type { Course } from '../../shared/course';
 import { drawnLook, HAIRS, HELMETS, JERSEYS, SKINS } from '../../shared/riderLook';
 import type { Season } from '../../shared/timeOfYear';
 import type { RideSession } from '../../shared/session';
 import type { Weather } from '../../shared/weather';
 import { loadPack, loadTexture, packAgain, unpack } from './assets';
-import { hasAeroBars, WHEEL_R, WHEELS } from './bike';
+import { bikeGeometry, hasAeroBars, WHEEL_R, WHEELS } from './bike';
 import { Cyclist, loadRiders, type CyclistLook, type RiderAssets } from './cyclist';
 import { Eyeline } from './eyeline';
 import { Forest, loadForest, type ForestAssets, type Tree } from './forest';
@@ -82,8 +82,19 @@ function loadShared(): NonNullable<typeof shared> {
   return shared;
 }
 
-/** Reads what every course needs while there is nothing else to do, so that a ride starts sooner. */
-export function loadAhead(): void { requestIdleCallback(() => { loadShared().catch(() => { /* the ride tries again, and says so */ }); }, { timeout: 5000 }); }
+/** Reads what every course needs and builds the bikes while there is nothing else to do, so that a ride starts sooner. */
+export function loadAhead(bikes: BikeId[]): void {
+  const idle = () => new Promise<void>((done) => { requestIdleCallback(() => done(), { timeout: 5000 }); });
+  const work = async () => {
+    await idle();
+    await loadShared();
+    for (const id of new Set(bikes)) {
+      await idle();
+      bikeGeometry(id);
+    }
+  };
+  work().catch(() => { /* the ride tries again, and says so */ });
+}
 
 /** Reads everything the ride draws. The big parts are kept for the next ride. */
 export async function loadWorld(course: Course): Promise<WorldAssets> {
@@ -115,6 +126,8 @@ export class World {
   readonly renderer: THREE.WebGLRenderer;
   /** What the last frame drew, for the automated checks. */
   drawn = { triangles: 0, calls: 0 };
+  /** Shaders the first frame needed that were not made ready for it, for the automated checks. */
+  lateShaders: string[] = [];
   /** Takes over the camera. */
   director: Director | null = null;
   private away: Shot | null = null;
@@ -355,7 +368,10 @@ export class World {
     if (this.mirror) this.water.choose(this.water.meshes[0].mesh); // a lake that mirrors has a shader of its own
     spare.push(...this.post.prepare(this.scene, this.camera)); // whatever came with the rest
     await Promise.all([this.assets.unpacked, shadersReady(this.renderer)]);
+    const shaders = () => (this.renderer.info.programs ?? []) as unknown as { cacheKey: string }[];
+    const ready = new Set(shaders().map((p) => p.cacheKey));
     this.render(session, 0);
+    this.lateShaders = shaders().map((p) => p.cacheKey).filter((k) => !ready.has(k));
     packAgain();
     for (const m of spare) m.dispose();
   }

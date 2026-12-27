@@ -180,6 +180,8 @@ try {
   await page.getByRole('button', { name: 'Try without a trainer' }).click({ timeout: 120000 }); // building the course holds the page up
   await page.locator('section.ride canvas').first().waitFor({ timeout: 120000 });
 
+  assert.deepEqual(await page.evaluate(() => window.__ride.world.lateShaders), [], 'the first frame waits for no shader');
+
   // Ride two minutes at once instead of waiting for them.
   const state = await page.evaluate(() => {
     const ride = window.__ride;

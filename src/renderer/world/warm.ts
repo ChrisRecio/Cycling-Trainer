@@ -25,9 +25,16 @@ export function prepareShaders(r: THREE.WebGLRenderer, scene: THREE.Scene, camer
     own.set(o, m);
     o.material = depth;
   });
+  // Only what throws a shadow. Anything else would get a second shader that nothing uses.
+  const throwers = new THREE.Group();
+  throwers.traverse = (each) => { for (const o of own.keys()) each(o); };
+  throwers.traverseVisible = () => {};
+  const { fog } = scene;
+  scene.fog = null; // there is none in the sun's view, and shaders differ by it
   try {
-    r.compile(scene, camera);
+    r.compile(throwers, camera, scene);
   } finally {
+    scene.fog = fog;
     for (const [o, m] of own) o.material = m;
   }
   return [...depths.values()];

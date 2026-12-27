@@ -30,6 +30,56 @@ function ride(id: string, startedAt = '2026-12-01T10:00:00.000Z'): Ride {
   };
 }
 
+describe('the list of rides', () => {
+  const open = (version = '1.0.0') => new Store(dir, path.resolve('courses'), file('fit'), undefined, undefined, version);
+  /** How many ride files are read to make the list. */
+  const reads = (s: Store) => {
+    const spy = vi.spyOn(fs, 'readFileSync');
+    const rows = s.rides();
+    const n = spy.mock.calls.filter(([p]) => String(p).startsWith(file('rides'))).length;
+    spy.mockRestore();
+    return { n, rows };
+  };
+
+  it('is the same after a restart, without reading the rides again', () => {
+    const first = open();
+    first.endRide(ride('a'));
+    first.endRide(ride('b', '2026-12-02T10:00:00.000Z'));
+    const { n, rows } = reads(first);
+    expect(n).toBe(2);
+    const again = reads(open());
+    expect(again.n).toBe(0);
+    expect(again.rows).toEqual(rows);
+    expect(reads(open('1.0.1')).n, 'another version works the rides out again').toBe(2);
+  });
+
+  it('follows rides that change, come and go', () => {
+    const first = open();
+    first.endRide(ride('a'));
+    first.endRide(ride('b'));
+    first.rides();
+    first.deleteRide('a');
+    fs.writeFileSync(file('rides', 'b.json'), JSON.stringify({ ...ride('b'), avgPower: 1234 }));
+    const { n, rows } = reads(open());
+    expect(n).toBe(1);
+    expect(rows.map((r) => [r.id, r.avgPower])).toEqual([['b', 1234]]);
+    expect(fs.readFileSync(file('ride-list.json'), 'utf8')).not.toContain('a.json');
+  });
+
+  it('is made again when it is damaged', () => {
+    const first = open();
+    first.endRide(ride('a'));
+    const { rows } = reads(first);
+    const text = fs.readFileSync(file('ride-list.json'), 'utf8');
+    for (const bad of ['', '{', text.slice(0, -9), text.replace('"avgPower":200', '"avgPower":900')]) {
+      fs.writeFileSync(file('ride-list.json'), bad);
+      const again = reads(open());
+      expect(again.n).toBe(1);
+      expect(again.rows).toEqual(rows);
+    }
+  });
+});
+
 describe('damaged files', () => {
   it('lists the other rides when one is damaged', () => {
     const said = vi.spyOn(console, 'error').mockImplementation(() => {});
