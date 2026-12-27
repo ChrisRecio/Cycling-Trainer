@@ -219,6 +219,7 @@ export class Forest {
           gl_FragColor = ${mode === 'color' ? 'vec4(sqrt(c.rgb), 1.0)' : 'vec4(normalize(vN).xz * 0.5 + 0.5, vS, 1.0)'};
         }`,
     });
+    const used: THREE.Material[] = [];
     const scene = new THREE.Scene();
     const holder = new THREE.Group();
     scene.add(holder);
@@ -231,6 +232,7 @@ export class Forest {
       renderer.clear();
       this.a.models.forEach((m, row) => {
         const mats = [shoot(this.a.bark[m.bark], mode, true), shoot(this.a.leaves, mode, false)];
+        used.push(...mats);
         holder.clear();
         holder.add(new THREE.Mesh(m.wood.near, mats[0]));
         if (!this.bare(m)) holder.add(new THREE.Mesh(m.leaves.near, mats[1]));
@@ -246,9 +248,9 @@ export class Forest {
           renderer.setRenderTarget(t);
           renderer.render(scene, cam);
         }
-        for (const x of mats) x.dispose();
       });
     }
+    for (const x of used) x.dispose(); // not before, because the last one takes its shader with it
     renderer.setRenderTarget(before.target);
     renderer.autoClear = before.auto;
     renderer.setClearColor(before.color, before.alpha);

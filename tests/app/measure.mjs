@@ -37,6 +37,7 @@ try {
   await page.getByRole('button', { name: 'These are right' }).click();
   await app.evaluate(({ BrowserWindow }, full) => { const w = BrowserWindow.getAllWindows()[0]; if (full) w.setFullScreen(true); }, !process.env.SOFTWARE);
   await watch('Menu', WAIT);
+  if (season !== 'date') await page.getByText('More options').click();
   if (season !== 'date') await page.getByLabel('Time of year').selectOption(season);
   await page.getByRole('button', { name: new RegExp(`^${course}`) }).first().click();
   if (process.env.SOFTWARE) await page.evaluate(() => { window.requestAnimationFrame = () => 0; });
