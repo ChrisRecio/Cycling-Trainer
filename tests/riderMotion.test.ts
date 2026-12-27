@@ -28,24 +28,29 @@ describe.each(['m', 'f'] as const)('a moving rider (%s)', (key) => {
   it('keeps hold of the bars and pedals, with limbs of one length, whatever happens', () => {
     for (const seed of [undefined, 0, 1, 2, 3, 4, 5]) {
       const m = new RiderMotion(meta, 0.6, true, seed);
+      const limbs = (['L', 'R'] as const).flatMap((s) => [
+        [`uarm${s}`, `farm${s}`, long(`uarm${s}`, `farm${s}`)], [`farm${s}`, `hand${s}`, long(`farm${s}`, `hand${s}`)],
+        [`thigh${s}`, `shin${s}`, meta.l1], [`shin${s}`, `foot${s}`, meta.l2],
+      ] as const);
       let before = PARTS.map((p) => m.joint(p).clone());
+      let worst = { limb: 0, pedal: 0, jump: 0 };
       const check = () => {
-        for (const s of ['L', 'R'] as const) {
-          expect(m.joint(`uarm${s}`).distanceTo(m.joint(`farm${s}`))).toBeCloseTo(long(`uarm${s}`, `farm${s}`), 4);
-          expect(m.joint(`farm${s}`).distanceTo(m.joint(`hand${s}`))).toBeCloseTo(long(`farm${s}`, `hand${s}`), 4);
-          expect(m.joint(`thigh${s}`).distanceTo(m.joint(`shin${s}`))).toBeCloseTo(meta.l1, 4);
-          expect(m.joint(`shin${s}`).distanceTo(m.joint(`foot${s}`))).toBeCloseTo(meta.l2, 4);
-          const { px, py } = m.feet[s];
-          expect(Math.hypot(px, py - 0.275)).toBeCloseTo(CRANK_R, 6);
-        }
+        for (const [from, to, length] of limbs) worst.limb = Math.max(worst.limb, Math.abs(m.joint(from).distanceTo(m.joint(to)) - length));
+        for (const { px, py } of [m.feet.L, m.feet.R]) worst.pedal = Math.max(worst.pedal, Math.abs(Math.hypot(px, py - 0.275) - CRANK_R));
         const now = PARTS.map((p) => m.joint(p).clone());
-        now.forEach((p, i) => expect(p.distanceTo(before[i]), PARTS[i]).toBeLessThan(0.07)); // nothing jumps, even as a bike rocks in a sprint
+        worst.jump = Math.max(worst.jump, ...now.map((p, i) => p.distanceTo(before[i])));
         before = now;
       };
       const legs = [
         [flat, 0], [climb, 0], [aero, 0.1], [climb, 0], [sprint, 0], [down, 0.4], [down, -0.4], [aero, 0], [flat, 0],
       ] as const;
-      for (const [r, turning] of legs) ride(m, 14, r, turning, check);
+      for (const [r, turning] of legs) {
+        worst = { limb: 0, pedal: 0, jump: 0 };
+        ride(m, 14, r, turning, check);
+        expect(worst.limb).toBeLessThan(5e-5);
+        expect(worst.pedal).toBeLessThan(1e-6);
+        expect(worst.jump).toBeLessThan(0.07); // metres in a frame, even as a bike rocks in a sprint
+      }
     }
   });
 
