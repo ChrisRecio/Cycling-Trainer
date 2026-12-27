@@ -2,10 +2,10 @@
 
 A single-player Windows game for riding real courses on a smart trainer. The road follows each course's real path and elevation, the trainer gets harder and easier with the hills, and everything stays on your PC.
 
-- **Courses:** Ironman Lake Placid and Ironman Mont-Tremblant (two laps each), nine shorter routes, plus any GPX route you import or route you draw on a map.
+- **Courses:** four Ironman courses (Kona, Lake Placid, Mont-Tremblant and Coeur d'Alene), sixteen shorter routes and famous climbs, plus any GPX route you import or route you draw on a map.
 - **Hardware:** ANT+ through a USB stick, or Bluetooth. Built for the Garmin Tacx Flux 2 and a standard heart rate monitor.
 - **On the road:** climb and sprint segments with a leaderboard of your own efforts, your own past rides as ghosts, simulated riders for company, and pace partners who hold the W/kg you choose.
-- **The view:** the real hills, mountains and lakes around every bundled course, with forests, grass, houses, road signs, riders and light drawn in detail. Choose your bike, jersey, helmet and rider in Settings. There is also a lighter option for slower PCs.
+- **The view:** the real hills, lakes, woods and open ground around every bundled course, with trees, grass, houses, road signs, riders and light drawn in detail. Choose your bike, jersey, helmet and rider in Settings. There is also a lighter option for slower PCs.
 - **Workouts:** a library with warm-ups, intervals and cool-downs, a builder for your own, and two FTP tests. The trainer holds the target power.
 - **Your data:** every ride is saved as a FIT file in `Documents\Cycling Trainer`, and can be sent to Garmin Connect by itself.
 
@@ -53,6 +53,17 @@ A ride is written to disk every few seconds. If the app or the PC stops, the rid
 
 | Route | Where | Length | Climbing |
 | --- | --- | --- | --- |
+| Ironman World Championship | Kailua-Kona, Hawaii | 180.9 km | 1,373 m |
+| Ironman Lake Placid | Lake Placid, New York | 2 × 91.3 km | 970 m a lap |
+| Ironman Mont-Tremblant | Mont-Tremblant, Quebec | 2 × 89.0 km | 865 m a lap |
+| Ironman Coeur d'Alene | Coeur d'Alene, Idaho | 2 × 89.6 km | 820 m a lap |
+| Stanley Park Loop | Vancouver, British Columbia | 8.6 km | 89 m |
+| Acadia Park Loop | Bar Harbor, Maine | 29.7 km | 424 m |
+| Gatineau Park and Champlain Lookout | Gatineau, Quebec | 45.7 km | 697 m |
+| Lookout Mountain | Golden, Colorado | 6.8 km | 386 m |
+| Cypress Mountain | West Vancouver, British Columbia | 12.9 km | 692 m |
+| Mount Diablo | Danville, California | 18.2 km | 1,011 m |
+| Mount Washington Auto Road | Gorham, New Hampshire | 12.3 km | 1,418 m |
 | Presque Isle Loop | Erie, Pennsylvania | 20.9 km | 14 m |
 | Mirror Lake Loop | Lake Placid, New York | 4.4 km | 23 m |
 | River Road Loop | Lake Placid, New York | 14.9 km | 111 m |
@@ -63,7 +74,7 @@ A ride is written to disk every few seconds. If the app or the PC stops, the rid
 | Old La Honda Road | Woodside, California | 5.3 km | 401 m |
 | Whiteface Mountain Climb | Wilmington, New York | 12.9 km | 1,083 m |
 
-The list shows how long each lap takes at 70% of your FTP. Loops can be ridden for several laps; the last two are climbs that end at the top.
+The list shows how long each lap takes at 70% of your FTP. Loops can be ridden for several laps; the climbs end at the top.
 
 ## Workouts and FTP
 
@@ -88,7 +99,7 @@ An ordinary ride can also show that your FTP has gone up. The summary then offer
 
 Stopping a test early, or trying one without a trainer, leaves your FTP alone. The ride summary can undo the change.
 
-The Flux 2 is listed as simulating climbs up to 16%. No bundled course is steeper than that.
+The Flux 2 is listed as simulating climbs up to 16%. Only the last ramps of Mount Washington and Mount Diablo are steeper, at about 17%.
 
 If the ANT+ stick is not found, check in Device Manager that it has a driver. The app works with both the libusb-win32 driver from Garmin and WinUSB.
 
@@ -139,7 +150,7 @@ Work starts as a GitHub issue and is merged through a pull request once the chec
 
 ### How the courses were made
 
-The routes are listed in `tools/courses/routes.py`, and each script takes route ids to work on just those. `tools/courses` rebuilds them: `pip install -r requirements.txt`, then `python fetch_roads.py`, `python build_courses.py`, `python fetch_lakes.py` and `python fetch_terrain.py`. Building the courses drops their lakes, so always fetch the lakes again afterwards. The Ironman courses follow the published turn lists along OpenStreetMap roads (through Overture Maps), the shorter routes the roads they are named after. Heights are read every 15 metres from lidar-based government elevation models. The Ironman courses are not Ironman's own GPX files, and a race may change its course from year to year. The land heights and lakes around the courses are real. Trees, houses, fields and power lines are invented, and so are the hills around an imported or drawn route.
+The routes are listed in `tools/courses/routes.py`, and each script takes route ids to work on just those. `tools/courses` rebuilds them: `pip install -r requirements.txt`, then `python fetch_roads.py`, `python build_courses.py`, `python fetch_lakes.py` and `python fetch_terrain.py`. Building the courses drops their lakes, so always fetch the lakes again afterwards. The Ironman courses follow the published turn lists along OpenStreetMap roads (through Overture Maps), the shorter routes the roads they are named after. Heights are read every 15 metres from lidar-based government elevation models. Part of Cypress Mountain has no lidar, so a smoothed 30-metre model fills it in. A route's `bridges` setting keeps the road level over water, where the models show the ground below. Rebuilding a released course can move its segments, which would orphan the times riders have set on them. The Ironman courses are not Ironman's own GPX files, and a race may change its course from year to year. The land heights, lakes, woods and bare ground around the courses are real, the last two from ESA's 10-metre satellite map. Single trees, houses, fences and power lines are invented, and so are the hills around an imported or drawn route.
 
 ### How the graphics were made
 
@@ -154,4 +165,4 @@ The routes are listed in `tools/courses/routes.py`, and each script takes route 
 
 Licence notices are in `src/renderer/public/world/LICENSES.txt`.
 
-Course road and lake data © OpenStreetMap contributors, Overture Maps Foundation, under the [ODbL](https://opendatacommons.org/licenses/odbl/). Elevation: USGS 3DEP, and HRDEM from Natural Resources Canada under the Open Government Licence – Canada. This project is not affiliated with Ironman, Garmin or Tacx.
+Course road and lake data © OpenStreetMap contributors, Overture Maps Foundation, under the [ODbL](https://opendatacommons.org/licenses/odbl/). Elevation: USGS 3DEP, and HRDEM and MRDEM from Natural Resources Canada under the Open Government Licence – Canada. Woods and bare ground: © ESA WorldCover project 2021, contains modified Copernicus Sentinel data (2021) processed by the ESA WorldCover consortium, under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). This project is not affiliated with Ironman, Garmin or Tacx.

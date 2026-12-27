@@ -43,6 +43,18 @@ def gaussian(z, sigma, loop):
     return np.convolve(padded, k / k.sum(), mode="valid")
 
 
+def fill_from_coarse(raw, xy):
+    """Fill places without lidar from the national 30 m model, shifted to meet the lidar at both ends.
+    Also returns how much each spot relies on it, because it needs more smoothing."""
+    missing = np.isnan(raw)
+    national = sample("mrdem", xy)
+    where = np.arange(len(raw))
+    shift = np.interp(where, where[~missing], (raw - national)[~missing])
+    share = np.convolve(np.pad(missing.astype(float), 10, mode="edge"), np.ones(21) / 21, mode="valid")
+    print(f"  {missing.mean():.0%} from the 30 m model, which is off by {np.nanstd(raw - national):.1f} m where both exist")
+    return np.where(missing, national + shift, raw), np.clip(share * 2, 0, 1)
+
+
 def road_sections(points, labels, min_m=250):
     """Where each named road starts, ignoring slivers such as junction links."""
     sections, d = [], 0.0
@@ -77,12 +89,22 @@ def build(spec):
         if marker:
             markers.append({"name": marker, "d": round(total)})
     at, xy = resample(points, STEP_M)
-    raw = sample(spec["elevation"], xy)
+    raw, coarse = sample(spec["elevation"], xy), None
+    if spec["elevation"] == "hrdem" and np.isnan(raw).any():
+        raw, coarse = fill_from_coarse(raw, xy)
+    if spec.get("bridges"):
+        # Bare-earth heights drop to the valley floor, so keep only the ground at both ends.
+        cum = np.concatenate([[0], np.cumsum([haversine(a, b) for a, b in zip(points, points[1:])])])
+        for i, edge in enumerate(zip(points, points[1:])):
+            if edge in graph.bridges:
+                raw[(at > cum[i] - 25) & (at < cum[i + 1] + 25)] = np.nan
     missing = np.isnan(raw)
-    if missing.mean() > 0.02:
+    if missing.mean() > 0.05:
         raise SystemExit(f"{missing.mean():.1%} of the elevation samples are missing")
     raw = np.interp(at, at[~missing], raw[~missing])
     z = gaussian(close_gaps(raw, half=4), sigma=2.5, loop=points[0] == points[-1])
+    if coarse is not None:
+        z = np.where(coarse > 0, z * (1 - coarse) + gaussian(raw, sigma=9, loop=points[0] == points[-1]) * coarse, z)
     grade = np.diff(z) / np.diff(at) * 100
     print(f"  lap {at[-1] / 1000:.2f} km, gain {np.clip(np.diff(z), 0, None).sum():.0f} m, "
           f"grade {grade.min():.1f}% to {grade.max():.1f}%, "
@@ -91,7 +113,8 @@ def build(spec):
     course = {k: spec[k] for k in ("id", "name", "location", "kind", "laps", "theme", "wild") if k in spec}
     course["attribution"] = "Roads © OpenStreetMap contributors, Overture Maps Foundation (ODbL). Elevation: " + (
         "USGS 3DEP." if spec["elevation"] == "usgs"
-        else "HRDEM, Natural Resources Canada (Open Government Licence - Canada).")
+        else "HRDEM and MRDEM, Natural Resources Canada (Open Government Licence - Canada).") + (
+        " Woods and bare ground: © ESA WorldCover project 2021 (CC BY 4.0).")
     course["markers"] = markers
     course["roads"] = road_sections(points, road_labels)
     course["points"] = [[round(float(x), 6), round(float(y), 6), round(float(h), 2)]

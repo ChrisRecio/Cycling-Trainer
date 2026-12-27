@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { type HeightGrid, readGrid } from './land';
+import { type GridSpot, type HeightGrid, readGrid } from './land';
 import { hash, noise } from './noise';
 import { vergeHeight } from './road';
 import { paveKey } from './roadside';
@@ -109,7 +109,7 @@ export class Grass {
     if (!land) return null;
     const n = Math.round(CELL * CELL * this.perMetre);
     const out = new Float32Array(n * 4);
-    const at: [number, number, number, number] = [0, 0, 0, 0];
+    const at: GridSpot = [0, 0, 0, 0, 0];
     let k = 0;
     for (let t = 0; t < n; t++) {
       const x = x0 + hash(i * 311 + t, j) * CELL;
@@ -119,6 +119,7 @@ export class Grass {
       // Mown thin by the road's edge, long in the ditch, sparse under trees.
       const edge = Math.min(1, Math.max(0, (road - 4.5) / 3.5));
       if (edge <= 0 || hash(t, i * 13 + j) > (0.5 + 0.5 * edge) * (1 - at[2] * 0.85) || this.paved.has(paveKey(x, y))) continue;
+      if (at[4] > 0 && hash(j + t, i * 7) < at[4] * 0.94) continue; // a few tufts find a crack
       const patch = noise(x / 5, y / 5);
       const tall = (0.1 + 0.34 * patch * patch + 0.1 * hash(t, 9)) * (0.4 + 0.6 * edge);
       // Close in, the drawn ground is the sloping verge of the road.
