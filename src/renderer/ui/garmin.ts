@@ -22,7 +22,7 @@ function live(className: string, content: () => (Node | string | null)[]): HTMLE
   return el;
 }
 
-const signIn = (label: string) => h('button', { class: 'primary', onClick: () => void window.api.garminSignIn() }, label);
+const signIn = (label: string, main = false) => h('button', { class: main ? 'primary' : undefined, onClick: () => void window.api.garminSignIn() }, label);
 
 export function garminPanel(): HTMLElement {
   return live('panel settings-form', () => {
@@ -35,7 +35,7 @@ export function garminPanel(): HTMLElement {
         onChange: (e: Event) => void window.api.garminAuto((e.target as HTMLInputElement).checked) }), 'Send each ride by itself') : null,
       h('div', { class: 'row' },
         status.signedIn ? h('button', { onClick: () => void window.api.garminSignOut() }, 'Sign out')
-          : status.available ? signIn('Sign in to Garmin') : null,
+          : status.available ? signIn('Sign in to Garmin', true) : null,
         status.signedIn && waiting ? h('button', { onClick: () => void window.api.garminSendWaiting() }, 'Send now') : null),
       h('p', { class: 'small' }, 'You sign in on Garmin’s own page. Tick “Remember me” there to stay signed in. The app never sees your password. Garmin offers no official upload for personal apps, so this can stop working if Garmin changes its website. Your FIT files always stay on this PC.'),
     ];
