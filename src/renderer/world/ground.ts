@@ -1,5 +1,6 @@
 import type { Course } from '../../shared/course';
 import { fbm, noise, smoothstep } from './noise';
+import type { RunMap } from './runs';
 
 const CELL = 120;
 const REACH = 240; // metres from the road that follow its exact height
@@ -42,6 +43,10 @@ export class Ground {
   private readonly coarse = new Map<number, [number, number, number][]>();
 
   readonly lakes: Lake[] = [];
+  /** Ski runs cut through the woods. */
+  runs: RunMap | null = null;
+  /** Spots kept clear, by the squares they touch. */
+  private readonly sites = new Map<number, [x: number, y: number, reach: number][]>();
 
   constructor(private readonly course: Course, private readonly model: HeightModel | null = null) {
     for (let i = 0; i < course.n - 1; i++) if (!course.gapAt(i)) push(this.cells, key(course.x[i], course.y[i], CELL), i);
@@ -289,8 +294,29 @@ export class Ground {
   /** 0 = covered ground, 1 = open rock or lava. */
   bare(x: number, y: number): number { return this.model?.bare ? this.marked(this.model.bare, x, y) : 0; }
 
+  /** Keeps trees and houses off a spot where a landmark stands. */
+  clear([x, y]: [number, number], reach: number): void {
+    const cell = (v: number) => Math.floor(v / CELL);
+    for (let a = cell(x - reach); a <= cell(x + reach); a++) for (let b = cell(y - reach); b <= cell(y + reach); b++) push(this.sites, a * 100003 + b, [x, y, reach]);
+  }
+
+  /** Whether a landmark stands here. */
+  taken(x: number, y: number): boolean {
+    for (const [sx, sy, r] of this.sites.get(key(x, y, CELL)) ?? []) if ((x - sx) ** 2 + (y - sy) ** 2 < r * r) return true;
+    return false;
+  }
+
+  /** Whether the land is kept open here, for a landmark or a ski run. */
+  open(x: number, y: number): boolean { return (this.runs?.at(x, y) ?? 0) > 0.4 || this.taken(x, y); }
+
   /** 0 = open land, 1 = dense forest: the real woods where they are known, or else clearings by the road and wooded hills. */
   forest(x: number, y: number, roadDistance: number): number {
+    if (this.taken(x, y)) return 0;
+    if (this.runs) return this.wooded(x, y, roadDistance) * (1 - this.runs.at(x, y));
+    return this.wooded(x, y, roadDistance);
+  }
+
+  private wooded(x: number, y: number, roadDistance: number): number {
     if (this.model?.trees) return this.marked(this.model.trees, x, y);
     const wild = smoothstep(70, 330, roadDistance + 120 * (noise(x / 150, y / 150 + 21) - 0.5));
     return wild + (1 - wild) * smoothstep(0.31, 0.5, noise(x / 330 + 5, y / 330) * 0.7 + noise(x / 90, y / 90 + 3) * 0.3);

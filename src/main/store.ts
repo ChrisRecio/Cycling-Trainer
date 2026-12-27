@@ -16,6 +16,7 @@ import { finishOf } from '../shared/session';
 import { cleanVoice } from '../shared/cues';
 import { VOLUMES, type Volumes } from '../shared/sounds';
 import { GOAL_MAX, rideStats, type WeeklyGoal } from '../shared/training';
+import { isSeason } from '../shared/timeOfYear';
 import { isWeather } from '../shared/weather';
 import { cleanWorkout, FTP_RANGE, WorkoutRun, type RunState, type Workout } from '../shared/workout';
 
@@ -55,7 +56,7 @@ export class Store {
       paceWkg: s.paceWkg ? num(s.paceWkg, PACE_RANGE.min, PACE_RANGE.max, 0) : 0,
       sound: !!s.sound, loudness: num(s.loudness, 0, 1, D.loudness),
       volumes: Object.fromEntries(VOLUMES.map(({ id }) => [id, num(s.volumes?.[id], 0, 1, D.volumes[id])])) as Volumes, voice: cleanVoice(s.voice),
-      graphics: s.graphics === 'light' ? 'light' : 'full', weather: isWeather(s.weather) ? s.weather : D.weather,
+      graphics: s.graphics === 'light' ? 'light' : 'full', weather: isWeather(s.weather) ? s.weather : D.weather, timeOfYear: isSeason(s.timeOfYear) ? s.timeOfYear : D.timeOfYear,
       bike: BIKES.some((b) => b.id === s.bike) ? s.bike : D.bike, bikeColor: /^#[0-9a-f]{6}$/i.test(s.bikeColor) ? s.bikeColor : D.bikeColor, look: cleanLook(s.look),
       devices: Array.isArray(s.devices) ? s.devices : [],
       hidden: RIDE_NUMBERS.map((n) => n.id).filter((id) => Array.isArray(s.hidden) && s.hidden.includes(id)), profileSet: !!s.profileSet, courseId: typeof s.courseId === 'string' ? s.courseId : '',

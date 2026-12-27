@@ -20,6 +20,7 @@ import { CUES } from '../shared/cues';
 import { VOLUMES } from '../shared/sounds';
 import { Devices, type Link } from './devices';
 import { dot, drawMap, drawNetwork, drawStretch, drawProfile, drawSteps, drawTrace } from './ui/charts';
+import { SEASONS, type SeasonChoice } from '../shared/timeOfYear';
 import { WEATHERS, type WeatherChoice } from '../shared/weather';
 import { FTP_RANGE, onTarget, WorkoutRun, type StepResult, type Workout } from '../shared/workout';
 import { fmt, h, numberField, percentField, setUnits } from './ui/dom';
@@ -298,6 +299,10 @@ const weatherField = (): HTMLElement =>
   h('label', {}, 'Weather', h('select', { onChange: (e: Event) => void save({ weather: (e.target as HTMLSelectElement).value as WeatherChoice }) },
           ...[...WEATHERS, { id: 'surprise', name: 'Surprise me' }].map((w) => h('option', { value: w.id, selected: settings.weather === w.id }, w.name))));
 
+const seasonField = (): HTMLElement =>
+  h('label', {}, 'Time of year', h('select', { onChange: (e: Event) => void save({ timeOfYear: (e.target as HTMLSelectElement).value as SeasonChoice }) },
+    ...[{ id: 'date', name: 'Same as outside' }, ...SEASONS].map((s) => h('option', { value: s.id, selected: settings.timeOfYear === s.id }, s.name))));
+
 const goRow = (): HTMLElement => h('div', { class: 'go' },
         h('button', { class: 'primary large', disabled: devices.link.trainer !== 'live', onClick: () => void startRide(false) }, 'Ride'),
         h('button', { onClick: () => void startRide(true) }, 'Try without a trainer'),
@@ -354,7 +359,7 @@ function roadsTab(c: Roads): HTMLElement {
           ...starts.map((s, i) => h('option', { value: i, selected: i === choice.place }, s.name)))),
         h('label', {}, 'Set off along', h('select', { onChange: (e: Event) => { choice.way = Number((e.target as HTMLSelectElement).value); } },
           ...arms.map((a, i) => h('option', { value: i, selected: i === choice.way }, `${c.nameOf(a.edge, a.dir)}, ${compass(c.leaving(a.edge, a.dir))}`)))),
-        ...companyFields(false), weatherField()),
+        ...companyFields(false), weatherField(), seasonField()),
       goRow(),
       c.file.attribution ? h('p', { class: 'small' }, c.file.attribution) : null));
 }
@@ -500,7 +505,7 @@ function rideTab(): HTMLElement {
           h('select', { onChange: (e: Event) => { choice.pacing = (e.target as HTMLSelectElement).value ? usualEffort(c) : 0; render(); } },
             h('option', { value: '' }, 'None'), h('option', { value: 'on', selected: !!choice.pacing }, 'Show target watts'))),
         choice.pacing ? numberField('Effort (% of FTP)', choice.pacing, PACING_RANGE.min, PACING_RANGE.max, (v) => { choice.pacing = Math.round(v); render(); }) : null,
-        weatherField()),
+        weatherField(), seasonField()),
       choice.pacing ? pacingCard(c) : null,
       goRow(),
       c.file.attribution ? h('p', { class: 'small' }, c.file.attribution) : null));

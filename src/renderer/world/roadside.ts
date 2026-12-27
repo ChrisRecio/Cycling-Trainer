@@ -6,6 +6,7 @@ import type { Ground } from './ground';
 import { hash } from './noise';
 import { HALF } from './road';
 import { grain } from './relief';
+import { snowcapped, snowy } from './season';
 import { canvas, type Spot } from './village';
 
 /** The small things beside a road: signs, driveways, mailboxes and fences. */
@@ -119,8 +120,8 @@ export class Roadside {
   readonly signs: PlacedSign[];
   private readonly faces = new Map<string, THREE.MeshStandardMaterial>();
   private readonly metal = new THREE.MeshStandardMaterial({ color: 0x8d9396, metalness: 0.7, roughness: 0.5, side: THREE.DoubleSide });
-  private readonly timber = new THREE.MeshStandardMaterial({ color: 0x83786a, roughness: 1, ...grain('x') });
-  private readonly paint = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.55 });
+  private readonly timber = snowcapped(new THREE.MeshStandardMaterial({ color: 0x83786a, roughness: 1, ...grain('x') }));
+  private readonly paint = snowcapped(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.55 }));
   private readonly gravel: THREE.MeshStandardMaterial;
   private readonly post = new THREE.BoxGeometry(0.06, 3.1, 0.05).translate(0.03, 0.95, 0);
   private readonly diamond = new THREE.PlaneGeometry(0.76, 0.76).rotateZ(Math.PI / 4).rotateY(-Math.PI / 2).translate(-0.02, 2.05, 0);
@@ -326,7 +327,8 @@ function driveMaterial(gravel: THREE.Texture, noise: THREE.Texture): THREE.MeshS
         vec3 patches = texture2D(tNoise, at / 7.0).rgb;
         float track = exp(-pow((abs(vUv.x) - 0.5) / 0.22, 2.0));
         diffuseColor.rgb = mix(vec3(0.24, 0.215, 0.175), texture2D(tGravel, at / 2.0).rgb, 0.55) * (0.72 + 0.3 * patches.r + 0.22 * track);
-        diffuseColor.a = smoothstep(0.0, 0.35, 1.0 - abs(vUv.x) + (patches.g - 0.5) * 0.5) * (0.45 + 0.55 * max(track, smoothstep(0.4, 0.6, patches.b)));`);
+        diffuseColor.a = smoothstep(0.0, 0.35, 1.0 - abs(vUv.x) + (patches.g - 0.5) * 0.5) * (0.45 + 0.55 * max(track, smoothstep(0.4, 0.6, patches.b)));
+        ${snowy() ? 'float ruts = snowDeep() * (1.0 - 0.6 * track * smoothstep(0.35, 0.6, patches.r)); diffuseColor.rgb = mix(diffuseColor.rgb, SNOW * 0.92, ruts);' : ''}`);
   };
   m.customProgramCacheKey = () => 'drive';
   return m;
