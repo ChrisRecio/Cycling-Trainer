@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { launch } from './launch.mjs';
+import { cutOff, launch } from './launch.mjs';
 import { mapStandIn } from './mapStandIn.mjs';
 
 const packaged = process.argv[2];
@@ -38,7 +38,7 @@ try {
 
   await page.getByRole('button', { name: 'Trainer and sensors' }).click();
   await page.getByRole('button', { name: 'Search ANT+' }).click();
-  // Machines that run this have no ANT+ stick, so this also proves the USB code loads and reports it.
+  // Under test the app passes over any real stick, so this also proves the USB code loads and reports it.
   await page.getByText('No USB ANT+ stick found.').waitFor({ timeout: 15000 });
   await shot(page, 'devices');
   // Stand in for a trainer: choose it, calibrate it, and forget it again.
@@ -423,11 +423,7 @@ try {
 } finally {
   world.close();
   // A failed check can leave a ride going, and closing would then wait for an answer.
-  if (failed) {
-    const gone = new Promise((done) => { app.process().once('exit', done); });
-    app.process().kill();
-    await gone; // it may still be writing its files
-  }
+  if (failed) await cutOff(app);
   else await app.close();
   fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
 }

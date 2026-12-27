@@ -8,7 +8,8 @@
 import type { AntTransport } from './stick';
 
 const VENDOR = 0x0fcf;
-const PRODUCTS = [0x1008, 0x1009];
+// Automated tests look through the USB devices as usual, but leave a real stick and its trainer alone.
+const PRODUCTS = process.env.CYCLING_TRAINER_TEST_DIR ? [] : [0x1008, 0x1009];
 const EP_IN = 0x81;
 const EP_OUT = 0x01;
 
