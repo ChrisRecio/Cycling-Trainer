@@ -1,5 +1,6 @@
 import type { BikeId } from './bikes';
 import { CDA, CRR } from './physics';
+import { DEFAULT_LOOK, type RiderLook } from './riderLook';
 import type { CourseFile } from './course';
 import type { GarminStatus } from './garmin';
 import type { TrainerData, TrainerLoad } from './fec';
@@ -40,6 +41,7 @@ export interface Settings {
   /** The look of your own bike in the ride. */
   bike: BikeId;
   bikeColor: string;
+  look: RiderLook;
   devices: SavedDevice[];
   /** The rider has checked weight and FTP, which start out as guesses. */
   profileSet: boolean;
@@ -49,7 +51,7 @@ export interface Settings {
 }
 
 export const DEFAULT_SETTINGS: Settings = {
-  riderKg: 75, bikeKg: 9, cda: CDA, crr: CRR, drafting: false, ftp: 200, units: 'metric', trainerFeel: 1, bots: 14, paceWkg: 0, sound: true, loudness: 1, volumes: { road: 0.6, bike: 0.6, riders: 0.6, nature: 0.6 }, graphics: 'full', weather: 'day', bike: 'triathlon', bikeColor: '#1d5f7a', devices: [], profileSet: false, courseId: '', weeklyGoal: { unit: 'hours', amount: 0 },
+  riderKg: 75, bikeKg: 9, cda: CDA, crr: CRR, drafting: false, ftp: 200, units: 'metric', trainerFeel: 1, bots: 14, paceWkg: 0, sound: true, loudness: 1, volumes: { road: 0.6, bike: 0.6, riders: 0.6, nature: 0.6 }, graphics: 'full', weather: 'day', bike: 'triathlon', bikeColor: '#1d5f7a', look: DEFAULT_LOOK, devices: [], profileSet: false, courseId: '', weeklyGoal: { unit: 'hours', amount: 0 },
 };
 
 export type AntEvent =
@@ -111,6 +113,10 @@ export interface Api {
   garminAuto(on: boolean): Promise<void>;
   garminSend(rideId: string): Promise<void>;
   garminSendWaiting(): Promise<void>;
+  /** Saves a JPEG picture of the ride and answers where it went. */
+  savePhoto(jpeg: Uint8Array, courseName: string): Promise<string>;
+  /** Opens the folder with the photos of rides. */
+  showPhotos(): Promise<void>;
   antScan(): Promise<void>;
   antConnect(): Promise<void>;
   antStop(): Promise<void>;

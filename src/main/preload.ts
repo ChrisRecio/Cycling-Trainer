@@ -15,7 +15,7 @@ const api = {
   ...Object.fromEntries([
     'settings', 'saveSettings', 'courses', 'importGpx', 'deleteCourse', 'workouts', 'saveWorkout', 'deleteWorkout', 'importWorkouts', 'plan', 'savePlan',
     'rides', 'ride', 'deleteRide',
-    'beginRide', 'logRide', 'endRide', 'recovered', 'showFit', 'updateStatus', 'checkForUpdate', 'setUpdateKey', 'installUpdate', 'bleReconnect',
+    'beginRide', 'logRide', 'endRide', 'recovered', 'showFit', 'savePhoto', 'showPhotos', 'updateStatus', 'checkForUpdate', 'setUpdateKey', 'installUpdate', 'bleReconnect',
     'garminStatus', 'garminSignIn', 'garminSignOut', 'garminAuto', 'garminSend', 'garminSendWaiting', 'antScan', 'antConnect', 'antStop',
   ].map((name) => [name, call(name)])),
 };

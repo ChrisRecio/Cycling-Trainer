@@ -179,6 +179,15 @@ export class Ground {
     return { height: Math.min(height, lowest - 0.2 - sink), roadDistance: d, roadHeight: wSum > 0 ? zSum / wSum : -1e4, lake };
   }
 
+  /** Quick test for the road passing within about `reach` metres, up to two cells. */
+  roadside(x: number, y: number, reach: number): boolean {
+    const span = Math.ceil(reach / CELL);
+    const cx = Math.floor(x / CELL);
+    const cy = Math.floor(y / CELL);
+    for (let a = cx - span; a <= cx + span; a++) for (let b = cy - span; b <= cy + span; b++) if (this.cells.has(a * 100003 + b)) return true;
+    return false;
+  }
+
   /** Distance to the road beyond the detailed search, blended so the land has no steps. */
   private farDistance(x: number, y: number, near: number): number {
     const k = smoothstep(150, REACH, near);

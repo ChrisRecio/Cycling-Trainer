@@ -1,18 +1,22 @@
 import * as THREE from 'three';
+import type { Settings } from '../../shared/api';
 import { botBike } from '../../shared/bikes';
 import type { Course } from '../../shared/course';
+import { drawnLook, HAIRS, HELMETS, JERSEYS, SKINS } from '../../shared/riderLook';
 import type { RideSession } from '../../shared/session';
 import type { Weather } from '../../shared/weather';
 import { loadPack, loadTexture } from './assets';
+import { hasAeroBars } from './bike';
 import { Cyclist, loadRiders, type CyclistLook, type RiderAssets } from './cyclist';
 import { Forest, loadForest, type ForestAssets, type Tree } from './forest';
 import { Grass } from './grass';
 import { Ground, type HeightModel } from './ground';
-import { FAR_TILE, type HeightGrid, landGeometry, landMaterial, THEMES, TILE } from './land';
+import { FAR_TILE, type HeightGrid, landGeometry, landMaterial, readGrid, THEMES, TILE } from './land';
 import { hash } from './noise';
 import { Post } from './post';
 import { Rain } from './rain';
-import { Road, ROAD_CHUNK } from './road';
+import { HALF, Road, ROAD_CHUNK, vergeHeight } from './road';
+import { type Drive, pavedBy, Roadside } from './roadside';
 import { haze, installHaze, light, setWeather, Sky } from './sky';
 import { buildArches, type Sign, Village } from './village';
 import { Water } from './water';
@@ -58,12 +62,13 @@ export async function loadWorld(course: Course): Promise<WorldAssets> {
   return { ...await shared, land: land && { ...land.meta, decimetres: land.arrays.decimetres as Int16Array } };
 }
 
-interface Tile { group: THREE.Group; cells: number; planted: boolean; grid: HeightGrid; trees: Tree[] }
+interface Tile { group: THREE.Group; cells: number; planted: boolean; grid: HeightGrid; trees: Tree[]; drives: Drive[]; strip: THREE.Mesh | null }
 
 const WOMEN = new Set(['Maya', 'Priya', 'Lucia', 'Ingrid', 'Aiko', 'Zoe', 'Clara', 'Nadia', 'Elise', 'Greta', 'Tara', 'Rosa', 'Anika', 'Marie', 'Leila', 'Camille', 'Freya', 'Sofia']);
-const SKINS = [0xffffff, 0xf2dccb, 0xc99a78, 0x9a6a4c, 0x6d4733, 0xe3bd9d];
 const ACCENTS = [0x16191d, 0xf1f1ee, 0x12343b, 0xd8dde0, 0x30363d];
-const HAIR = [0x2a1c14, 0x4a3220, 0x6f4a2a, 0x15110f, 0x9a7446];
+
+/** Your own rider and bike, from your settings. */
+export const ownLook = (s: Pick<Settings, 'bike' | 'bikeColor' | 'look'>): CyclistLook => ({ ...drawnLook(s.look), bike: s.bike, frame: Number.parseInt(s.bikeColor.slice(1), 16) });
 
 /** Draws a ride. World positions are kept relative to the rider so a 90 km course stays precise. */
 export class World {
@@ -78,6 +83,8 @@ export class World {
   private readonly road: Road;
   private readonly forest: Forest;
   private readonly village: Village;
+  private readonly roadside: Roadside;
+  private readonly paved = new Set<number>();
   private readonly grass: Grass;
   private readonly water: Water;
   private readonly sky: Sky;
@@ -107,7 +114,7 @@ export class World {
   private frame = 0;
   private readonly resize: ResizeObserver;
 
-  constructor(private readonly course: Course, session: RideSession, private readonly host: HTMLElement, assets: WorldAssets, detail: Detail = 'full', mine: Pick<CyclistLook, 'bike' | 'frame'> = {}, weather: Weather = 'day') {
+  constructor(private readonly course: Course, session: RideSession, private readonly host: HTMLElement, assets: WorldAssets, detail: Detail = 'full', mine: CyclistLook, weather: Weather = 'day') {
     setWeather(weather); // before anything that writes a shader
     installHaze();
     this.sun.color.copy(light.sunColor);
@@ -152,12 +159,13 @@ export class World {
     this.road = new Road(course, this.ground, { asphalt: t.asphalt, asphaltN: t['asphalt-normal'], wear: t.roadwear, gravel: t.gravel, gravelN: t['gravel-normal'], grass: t.grass, noise: t.noise }, theme.grass);
     this.forest = new Forest(assets.forest, this.ground, theme.conifers, this.renderer);
     this.village = new Village(course, this.ground);
+    this.roadside = new Roadside(course, this.ground, t.gravel, t.noise);
     this.grass = new Grass(this.detail.grass, theme.grass, theme.dry, (x, y) => {
       const tx = Math.floor(x / TILE);
       const ty = Math.floor(y / TILE);
       const have = this.tiles.get(`${tx},${ty}`);
       return have ? { grid: have.grid, ox: tx * TILE, oy: ty * TILE } : null;
-    });
+    }, this.paved);
     this.water = new Water(this.ground.lakes, t.ripples);
     this.moving.add(this.forest.near, this.grass.mesh, ...this.water.meshes.map((m) => m.mesh));
     this.signs = buildArches(course, session.timer.segments);
@@ -168,12 +176,19 @@ export class World {
       this.scene.add(c.group);
       return c;
     };
-    this.player = rider({ jersey: 0xe0a008, accent: 0x12343b, ...mine, shadows: true });
+    this.player = rider({ ...mine, shadows: true });
     session.bots.bots.forEach((b, i) => {
-      const pick = <T>(list: T[], k: number) => list[Math.floor(hash(i, k) * list.length)];
-      this.bots.push(rider({ jersey: b.color, accent: pick(ACCENTS, 21), ...botBike(i), skin: pick(SKINS, 23), hair: pick(HAIR, 24), female: WOMEN.has(b.name), shadows: true }));
+      const pick = <T>(list: readonly T[], k: number) => list[Math.floor(hash(i, k) * list.length)];
+      const { bike, frame } = botBike(i);
+      const accent = pick(ACCENTS, 21);
+      this.bots.push(rider({
+        jersey: b.color, accent, design: pick(JERSEYS, 25).id, bike, frame,
+        // Long tails go with aero bars; elsewhere most helmets have vents.
+        helmet: hasAeroBars(bike) && hash(i, 26) < 0.6 ? 'timetrial' : pick(HELMETS.slice(0, 2), 27).id, helmetColor: pick([b.color, b.color, accent, 0xf1f1ee, 0x16191d], 28),
+        skin: pick(SKINS, 23).color, hair: pick(HAIRS, 24).color, female: WOMEN.has(b.name), shadows: true,
+      }));
     });
-    if (session.ghost) this.ghost = rider({ jersey: 0xffffff, ghost: true, ...mine });
+    if (session.ghost) this.ghost = rider({ ...mine, ghost: true });
 
     this.post = new Post(this.renderer, this.detail.samples, this.detail.contact, light.exposure);
     this.resize = new ResizeObserver(() => this.fit());
@@ -291,6 +306,14 @@ export class World {
     this.drawn = this.post.render(this.scene, this.camera);
   }
 
+  /** The ride as it looks now, without the numbers over it. */
+  photo(session: RideSession): Promise<Blob> {
+    this.render(session, 0); // the canvas keeps its picture only until the browser has shown it
+    return new Promise((resolve, reject) => {
+      this.renderer.domElement.toBlob((b) => (b ? resolve(b) : reject(new Error('The picture could not be made.'))), 'image/jpeg', 0.95);
+    });
+  }
+
   /** Centres the shadows ahead of the camera, in whole texels so their edges hold still. */
   private aimSun(me: Placed): void {
     const h = this.camHeading ?? me.heading;
@@ -400,7 +423,7 @@ export class World {
         have.grid = grid;
         if (w.cells === 64) this.grass.clear();
       }
-      const tile = have ?? { group: new THREE.Group(), cells: w.cells, planted: false, grid, trees: [] };
+      const tile = have ?? { group: new THREE.Group(), cells: w.cells, planted: false, grid, trees: [], drives: [], strip: null };
       if (!have) {
         tile.group.add(land);
         tile.group.userData = { wx: ox, wy: oy };
@@ -409,18 +432,36 @@ export class World {
       }
       if (w.planted && !tile.planted) {
         const homes = this.village.settle(ox, oy, TILE);
-        tile.trees = this.forest.plant(ox, oy, TILE).filter((t) => homes.every((h) => Math.hypot(h.x - t.x, h.y - t.y) > 15));
+        tile.drives = homes.map((h) => this.roadside.driveway(h)).filter((d) => d !== null);
+        for (const d of tile.drives) for (const k of pavedBy(d)) this.paved.add(k);
+        tile.trees = this.forest.plant(ox, oy, TILE).filter((t) => homes.every((h) => Math.hypot(h.x - t.x, h.y - t.y) > 15)
+          && tile.drives.every((d) => d.every((p) => Math.hypot(p.x - t.x, p.y - t.y) > 4)));
         const pictures = this.forest.pictures(tile.trees, ox, oy, TILE);
         if (pictures) {
           pictures.userData.own = true;
           tile.group.add(pictures);
         }
         for (const o of this.village.build(homes, ox, oy)) tile.group.add(o);
+        for (const o of this.roadside.yards(tile.drives, this.paved, ox, oy)) tile.group.add(o);
         tile.planted = true;
       }
+      this.layDrives(tile, ox, oy);
       built++;
     }
     return built;
+  }
+
+  /** Driveways lie on the land exactly as drawn, so they are laid again whenever a tile gains detail. */
+  private layDrives(tile: Tile, ox: number, oy: number): void {
+    if (tile.strip) { tile.group.remove(tile.strip); tile.strip.geometry.dispose(); }
+    const at: [number, number, number, number] = [0, 0, 0, 0];
+    tile.strip = tile.cells < 64 ? null : this.roadside.drives(tile.drives, ox, oy, (x, y) => {
+      const inside = x >= ox && y >= oy && x <= ox + TILE && y <= oy + TILE;
+      if (inside) readGrid(tile.grid, x - ox, y - oy, at);
+      else { const g = this.ground.sample(x, y); at[0] = g.height; at[1] = g.roadDistance; at[3] = g.roadHeight; }
+      return Math.max(at[0], at[1] < HALF + 5 ? vergeHeight(at[3], Math.max(HALF, at[1])) : -1e4);
+    });
+    if (tile.strip) tile.group.add(tile.strip);
   }
 
   private dropTile(id: string): void {
@@ -491,6 +532,7 @@ export class World {
       const g = this.road.chunk(c);
       const from = c * ROAD_CHUNK;
       for (const o of this.village.power(from, Math.min(course.n - 1, from + ROAD_CHUNK), g.userData.wx, g.userData.wy, (i) => this.road.isRepeated(i))) g.add(o);
+      for (const o of this.roadside.along(from, Math.min(course.n - 1, from + ROAD_CHUNK), g.userData.wx, g.userData.wy, (i) => this.road.isRepeated(i))) g.add(o);
       this.roads.set(c, g);
       this.moving.add(g);
     }

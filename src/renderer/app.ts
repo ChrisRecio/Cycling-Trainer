@@ -3,6 +3,7 @@ import { BIKES, type BikeId } from '../shared/bikes';
 import { Course, type CourseFile, type CourseKind } from '../shared/course';
 import { PACE_RANGE } from '../shared/pace';
 import { stepSpeed } from '../shared/physics';
+import { HAIRS, HELMETS, JERSEYS, SKINS, type RiderLook } from '../shared/riderLook';
 import { caloriesFor, Ghost, leaderboards, placeOf, routeTimes, rideTotals, type BoardEntry, type Ride } from '../shared/rides';
 import { RideSession } from '../shared/session';
 import { findSegments, type Segment } from '../shared/segments';
@@ -16,6 +17,7 @@ import { WEATHERS, type WeatherChoice } from '../shared/weather';
 import { FTP_RANGE, onTarget, WorkoutRun, type StepResult, type Workout } from '../shared/workout';
 import { fmt, h, numberField, percentField, setUnits } from './ui/dom';
 import { garminPanel, garminRide, startGarmin } from './ui/garmin';
+import { RiderPreview } from './ui/riderPreview';
 import { RideScreen } from './ui/rideScreen';
 import { goalText, trainingView } from './ui/training';
 import { WorkoutsTab } from './ui/workouts';
@@ -105,6 +107,7 @@ let shownTab: Tab | null = null;
 function render(): void {
   if (riding || loading || summaryOpen) return;
   stale = false;
+  if (tab !== 'settings') preview.close();
   const body = { ride: rideTab, workouts: () => workouts.view(), devices: devicesTab, history: historyTab, settings: settingsTab }[tab]();
   const scrolled = shownTab === tab ? root.querySelector('.course-list')?.scrollTop ?? 0 : 0;
   shownTab = tab;
@@ -743,23 +746,43 @@ function updatePanel(): HTMLElement {
         : h('button', { disabled: ['off', 'checking', 'downloading'].includes(update.state), onClick: () => void window.api.checkForUpdate() }, 'Check for updates')));
 }
 
+const preview = new RiderPreview();
+
+/** Your rider and bike, with a picture that follows every choice. */
+function lookFields(): HTMLElement[] {
+  const redraw = () => { preview.show(settings).catch(() => { preview.el.hidden = true; }); };
+  const keep = (patch: Partial<Settings>) => { void save(patch); redraw(); };
+  const wear = (patch: Partial<RiderLook>) => keep({ look: { ...settings.look, ...patch } });
+  const choose = <T extends string>(label: string, list: readonly { id: T; name: string }[], now: T, set: (v: T) => void) =>
+    h('label', {}, label, h('select', { onChange: (e: Event) => set((e.target as HTMLSelectElement).value as T) },
+      ...list.map((c) => h('option', { value: c.id, selected: c.id === now }, c.name))));
+  const color = (label: string, now: string, set: (v: string) => void) =>
+    h('label', {}, label, h('input', { type: 'color', value: now, onChange: (e: Event) => set((e.target as HTMLInputElement).value) }));
+  const { look } = settings;
+  redraw();
+  return [
+    preview.el,
+    h('div', { class: 'look' },
+      choose('Jersey', JERSEYS, look.jersey, (jersey) => wear({ jersey })),
+      choose('Helmet', HELMETS, look.helmet, (helmet) => wear({ helmet })),
+      color('Jersey colour', look.jerseyColor, (jerseyColor) => wear({ jerseyColor })),
+      color('Second jersey colour', look.trimColor, (trimColor) => wear({ trimColor })),
+      color('Helmet colour', look.helmetColor, (helmetColor) => wear({ helmetColor })),
+      color('Bike colour', settings.bikeColor, (bikeColor) => keep({ bikeColor })),
+      choose('Rider', [{ id: 'm', name: 'Man' }, { id: 'f', name: 'Woman' }], look.body, (body) => wear({ body })),
+      choose('Skin', SKINS, look.skin, (skin) => wear({ skin })),
+      choose('Hair', HAIRS, look.hair, (hair) => wear({ hair }))),
+    choose('Your bike in the ride', BIKES, settings.bike, (bike: BikeId) => keep({ bike })),
+    h('span', { class: 'small' }, 'These change the look only, not your speed.'),
+  ];
+}
+
 function settingsTab(): HTMLElement {
   const group = (title: string, ...fields: HTMLElement[]) => h('section', { class: 'panel settings-form' }, h('h2', {}, title), ...fields);
   const note = (text: string) => h('span', { class: 'small' }, text);
   return h('div', { class: 'settings-layout' },
     h('div', {},
       group('You and your bike', ...bodyFields()),
-      group('Looks',
-        h('label', {}, 'Your bike in the ride', h('select', { onChange: (e: Event) => void save({ bike: (e.target as HTMLSelectElement).value as BikeId }) },
-          ...BIKES.map((b) => h('option', { value: b.id, selected: settings.bike === b.id }, b.name))),
-          note('This changes the look only, not your speed.')),
-        h('label', {}, 'Bike colour', h('input', { type: 'color', value: settings.bikeColor,
-          onChange: (e: Event) => void save({ bikeColor: (e.target as HTMLInputElement).value }) })),
-        h('label', {}, 'Graphics', h('select', { onChange: (e: Event) => void save({ graphics: (e.target as HTMLSelectElement).value as Settings['graphics'] }) },
-          h('option', { value: 'full', selected: settings.graphics === 'full' }, 'Full detail'),
-          h('option', { value: 'light', selected: settings.graphics === 'light' }, 'Lighter, for slower PCs')),
-          note('If the picture still stutters, the ride lowers its sharpness by itself.')))),
-    h('div', {},
       group('Trainer and speed',
         h('div', {}, percentField('Hill strength on the trainer', settings.trainerFeel, (v) => void save({ trainerFeel: v })),
           note('Keep this at 100% to match outdoors. Lower it for easier gearing on steep climbs. Your speed on screen always uses the real hill. You can also change it when you pause a ride.')),
@@ -770,11 +793,20 @@ function settingsTab(): HTMLElement {
         h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: settings.drafting,
           onChange: (e: Event) => void save({ drafting: (e.target as HTMLInputElement).checked }) }), 'Draft behind simulated riders, which makes you faster for the same power'))),
     h('div', {},
+      group('Your look in the ride', ...lookFields())),
+    h('div', {},
       group('Sound',
         percentField('Everything', settings.loudness, (v) => void save({ loudness: v })),
         ...VOLUMES.map(({ id, name }) => percentField(name, settings.volumes[id], (v) => void save({ volumes: { ...settings.volumes, [id]: v } }))),
         h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: settings.sound,
           onChange: (e: Event) => void save({ sound: (e.target as HTMLInputElement).checked }) }), 'Play a chime for segments and workout steps')),
+      group('Picture',
+        h('label', {}, 'Graphics', h('select', { onChange: (e: Event) => void save({ graphics: (e.target as HTMLSelectElement).value as Settings['graphics'] }) },
+          h('option', { value: 'full', selected: settings.graphics === 'full' }, 'Full detail'),
+          h('option', { value: 'light', selected: settings.graphics === 'light' }, 'Lighter, for slower PCs')),
+          note('If the picture still stutters, the ride lowers its sharpness by itself.')),
+        h('div', {}, h('button', { onClick: () => { window.api.showPhotos().catch(() => notice('The folder could not be opened.')); } }, 'Show my ride photos')),
+        note('Press P during a ride to take one.')),
       garminPanel(), updatePanel()));
 }
 
