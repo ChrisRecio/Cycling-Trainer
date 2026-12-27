@@ -4,6 +4,7 @@ import path from 'node:path';
 import { BIKES } from '../shared/bikes';
 import { DEFAULT_SETTINGS, RIDE_NUMBERS, type RecoveredRide, type RideWithEfforts, type SavedRide, type Settings } from '../shared/api';
 import type { CourseFile } from '../shared/course';
+import { heartDrift } from '../shared/drift';
 import { encodeFit } from '../shared/fit';
 import { cleanProgress, type PlanProgress } from '../shared/plans';
 import { PACE_RANGE } from '../shared/pace';
@@ -127,7 +128,7 @@ export class Store {
     let row: RideWithEfforts | null = null;
     if (ride) {
       const { samples, efforts, ...summary } = ride;
-      row = { ...summary, efforts: effortStats({ samples, efforts }), kilojoules: rideTotals(samples).kilojoules, stats: rideStats(samples) };
+      row = { ...summary, efforts: effortStats({ samples, efforts }), kilojoules: rideTotals(samples).kilojoules, stats: rideStats(samples), drift: heartDrift(ride) };
     }
     this.rows.set(p, { stamp, row });
     return row;

@@ -320,6 +320,14 @@ try {
   fs.writeFileSync(path.join(rideDir, 'ride-strong.json'), JSON.stringify({
     ...saved, id: 'ride-strong', demo: false, startedAt: new Date(Date.now() - 3 * 86400_000).toISOString(), seconds: 1300, avgPower: 290, samples, efforts: [],
   }));
+  // And steady hours on which heart rate drifted up, less each time.
+  [[60, 9], [35, 7], [10, 4]].forEach(([days, percent], i) => {
+    const steady = Object.fromEntries(Object.entries(saved.samples).map(([k, v]) => [k, Array.from({ length: 4200 }, (_, s) => (
+      k === 't' || k === 'wall' ? s + 1 : k === 'power' ? 150 : k === 'hr' ? Math.round(135 * (s < 2400 ? 1 : 1 + percent / 100) + Math.sin(s / 7) * 1.4) : v[0]))]));
+    fs.writeFileSync(path.join(rideDir, `ride-steady-${i}.json`), JSON.stringify({
+      ...saved, id: `ride-steady-${i}`, demo: false, startedAt: new Date(Date.now() - days * 86400_000).toISOString(), seconds: 4200, avgPower: 150, samples: steady, efforts: [], finish: undefined, finished: false,
+    }));
+  });
   await page.reload();
   await page.getByRole('heading', { name: 'Ironman Mont-Tremblant' }).waitFor(); // the route ridden last
   await page.getByRole('button', { name: /^Ironman Mont-Tremblant/ }).click();
@@ -505,7 +513,21 @@ try {
   await page.getByText(/ of 3 hours this week/).waitFor();
   assert.deepEqual((await page.evaluate(() => window.api.settings())).weeklyGoal, { unit: 'hours', amount: 3 });
   await shot(page, 'goal');
+  // Heart rate drift shows for each steady ride, and one that cannot tell says why.
+  await page.getByText(/^[34]\.\d% on /).waitFor();
+  assert.equal(await page.locator('.drift-plot i').count(), 3);
+  await page.locator('.drift-plot i').first().hover();
+  await page.getByText(/^[89]\.\d% on /).waitFor();
+  await page.getByText('Every reading').click();
+  await page.locator('section.heart-drift').scrollIntoViewIfNeeded();
+  await shot(page, 'drift-history');
+  await page.getByRole('button', { name: 'Summary' }).nth(2).click();
+  await page.getByText(/^Heart rate drift: [34]\.\d%$/).waitFor();
+  await page.locator('.heart-drift').scrollIntoViewIfNeeded();
+  await shot(page, 'drift');
+  await page.getByRole('button', { name: 'Done' }).click();
   await page.getByRole('button', { name: 'Summary' }).nth(1).click(); // the try-out is newer
+  await page.getByText('Heart rate drift: no reading').waitFor();
   await page.getByText('points to about 276 W. Yours is set to 250 W.').waitFor();
   await shot(page, 'ftp-suggestion');
   await page.getByRole('button', { name: 'Use 276 W' }).click();

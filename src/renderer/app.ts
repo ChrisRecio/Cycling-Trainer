@@ -32,6 +32,7 @@ import { RouteMap } from './ui/routeMap';
 import { remotePanel, startRemote } from './ui/remote';
 import { RiderPreview } from './ui/riderPreview';
 import { RideScreen } from './ui/rideScreen';
+import { driftResult } from './ui/drift';
 import { rideCurve } from './ui/powerCurve';
 import { goalText, trainingView } from './ui/training';
 import { localVoices, onVoices, pickVoice, Voice } from './ui/voice';
@@ -786,6 +787,7 @@ function summary(ride: Ride, saved: boolean, note: string, close: () => void, re
     ftpSuggestion(ride),
     saved && !ride.demo ? goalLine(ride) : null,
     ride.workout?.steps?.length ? stepResults(ride.workout.steps, charts) : null,
+    driftResult(ride),
     rideCurve(ride, rides),
     figures,
     ride.efforts.length ? h('table', {},

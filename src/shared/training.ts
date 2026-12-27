@@ -1,3 +1,4 @@
+import type { DriftReading } from './drift';
 import type { RideSamples } from './rides';
 
 /** Lengths of the best-power table, seconds. */
@@ -21,9 +22,9 @@ export interface RideStats {
 }
 
 /** One value per second of ride time, however the samples are spaced. */
-function perSecond(s: RideSamples): number[] {
+export function perSecond(s: RideSamples, key: keyof RideSamples = 'power'): number[] {
   const out: number[] = [];
-  for (let i = 0; i < s.t.length; i++) while (out.length < Math.round(s.t[i])) out.push(s.power[i]);
+  for (let i = 0; i < s.t.length; i++) while (out.length < Math.round(s.t[i])) out.push(s[key][i]);
   return out;
 }
 
@@ -36,6 +37,12 @@ function rolling(v: number[], n: number): number[] {
     if (i >= n - 1) out.push(sum / n);
   }
   return out;
+}
+
+/** Power as the body feels it, from one value per second. */
+export function weighted(watts: number[]): number {
+  const smooth = rolling(watts, 30);
+  return (smooth.reduce((a, w) => a + w ** 4, 0) / Math.max(1, smooth.length)) ** 0.25;
 }
 
 /** The best average over `n` seconds, from running totals; null when the ride was shorter. */
@@ -62,8 +69,6 @@ export function rideStats(samples: RideSamples): RideStats {
   const watts = perSecond(samples);
   const totals = new Float64Array(watts.length + 1);
   watts.forEach((w, i) => { totals[i + 1] = totals[i] + w; });
-  const smooth = rolling(watts, 30);
-  const fourth = smooth.reduce((a, w) => a + w ** 4, 0) / Math.max(1, smooth.length);
   const powerSeconds: number[] = [];
   for (const w of watts) {
     const b = Math.floor(Math.max(0, w) / BIN);
@@ -71,7 +76,7 @@ export function rideStats(samples: RideSamples): RideStats {
     powerSeconds[b]++;
   }
   return {
-    weightedPower: Math.round(fourth ** 0.25),
+    weightedPower: Math.round(weighted(watts)),
     best: BEST_SECONDS.map((n) => bestOver(totals, n)),
     curve: CURVE_SECONDS.map((n) => bestOver(totals, n)).filter((w) => w !== null),
     powerSeconds,
@@ -117,6 +122,8 @@ export interface HistoryRide {
   startedAt: string; seconds: number; distance: number; ascent: number; kilojoules: number; demo: boolean;
   /** FTP on the day. Rides saved before it was kept use today's. */
   ftp?: number;
+  /** How far heart rate drifted up, or why the ride cannot tell. */
+  drift?: DriftReading;
   stats: RideStats;
 }
 export interface Week { start: Date; rides: number; seconds: number; distance: number; ascent: number; kilojoules: number; load: number }

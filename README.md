@@ -119,6 +119,8 @@ While you ride one, the up and down arrows make the rest of it harder or easier 
 
 The library has 41 workouts, from recovery spins to sprints. After a workout, the ride summary sets the power you rode in each step beside what it asked for. After any ride, the power curve shows the best power you held for each length of time against the six weeks before.
 
+**Heart rate drift** is a sign of long-course fitness: how much your heart rate rises at the same power from the first half of a steady ride to the second. Up to 5% means your endurance was good enough for that effort at that length, so for a long race, long rides at race effort say the most. The summary shows it after a ride with at least 50 minutes of steady riding, of which the first ten are the warm-up, and **Past rides** shows how it changes over six months. A ride that cannot tell says why: no heart rate monitor worn, too short, too many surges, a long stop, halves more than 5% apart in power, or an effort close to FTP. A warm room or too little drink raises it too, so compare rides like with like.
+
 **Training plans** put the library in order over four to eight weeks, with three rides a week. Choose your three days, and the plan page shows each week as a calendar. Drag a ride to another day, or use its arrows. If you miss some, **Carry on from today** lays out the rest again. After a hard day the **Ride** page suggests an easy ride and offers to move the plan's hard ride to tomorrow. A ride is ticked off when you finish its workout on the trainer, even if you skip the cool-down. Skipping more than a quarter of the workout leaves it open.
 
 Two tests set your FTP for you:
