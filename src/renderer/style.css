@@ -88,6 +88,10 @@ dialog.board { max-width: min(860px, 92vw); width: max-content; }
 .settings-form { max-width: 520px; justify-items: stretch; grid-template-columns: minmax(0, 1fr); }
 .settings-form label { grid-template-columns: minmax(0, 1fr); }
 .check { display: flex; align-items: center; }
+.settings-side { display: grid; gap: 1rem; }
+.garmin-ride { display: flex; flex-wrap: wrap; align-items: center; gap: .8rem; }
+.garmin-cell { align-self: center; }
+.garmin-cell:empty { display: none; }
 .empty { color: var(--soft); }
 main.loading { min-height: 60vh; display: grid; place-items: center; font-size: 1.25rem; color: var(--soft); }
 table { border-collapse: collapse; width: 100%; }

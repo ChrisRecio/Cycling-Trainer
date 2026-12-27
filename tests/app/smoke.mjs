@@ -116,7 +116,7 @@ try {
   await page.getByText('fps, slowest frame').waitFor();
   await drawn(page);
   await page.getByRole('button', { name: 'End and save ride' }).click();
-  await page.getByText('Saved. To add it to Garmin Connect').waitFor();
+  await page.getByText('Saved.', { exact: true }).waitFor();
   const kj = page.locator('.stats .cell', { has: page.getByText('kJ', { exact: true }) }).locator('b');
   const shown = Number((await kj.textContent()).replace(/\D/g, ''));
   assert.ok(Math.abs(shown - ridden) <= 2, `summary says ${shown} kJ after ${ridden}`);

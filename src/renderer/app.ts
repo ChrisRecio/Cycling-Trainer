@@ -12,6 +12,7 @@ import { dot, drawMap, drawProfile, drawTrace } from './ui/charts';
 import { WEATHERS, type WeatherChoice } from '../shared/weather';
 import { FTP_RANGE, WorkoutRun, type Workout } from '../shared/workout';
 import { fmt, h, numberField, setUnits } from './ui/dom';
+import { garminPanel, garminRide, startGarmin } from './ui/garmin';
 import { RideScreen } from './ui/rideScreen';
 import { trainingView } from './ui/training';
 import { WorkoutsTab } from './ui/workouts';
@@ -428,7 +429,8 @@ function summary(ride: Ride, saved: boolean, note: string, close: () => void, re
             ? h('button', { onClick: () => showBoard(segment, board, ride.id) }, `${fmt.place(place)} of ${board.length}`) : '--'));
       }))) : null,
     ride.demo ? h('p', {}, 'This was a try-out without a trainer, so it does not count towards your best times.') : null,
-    note || saved ? h('p', {}, [note, saved ? 'To add it to Garmin Connect, open connect.garmin.com, choose Import Data and drop in the FIT file.' : ''].filter(Boolean).join(' ')) : null,
+    note ? h('p', {}, note) : null,
+    saved ? garminRide(ride) : null,
     h('div', { class: 'row' },
       retry ? h('button', { class: 'primary', onClick: retry }, 'Try saving again') : null,
       h('button', { class: retry ? '' : 'primary', onClick: close }, 'Done'),
@@ -553,6 +555,7 @@ function historyTab(): HTMLElement {
       h('td', { class: 'row' },
         h('button', { onClick: () => void openPastRide(r.id) }, 'Summary'),
         h('button', { onClick: () => showFit(r.id) }, 'Show FIT file'),
+        garminRide(r, true),
         h('button', { class: 'danger', onClick: () => confirmDelete(`Delete your ride from ${fmt.date(r.startedAt)}? Its segment times go too. The FIT file stays in your Documents folder.`, 'Delete ride', async () => {
           await window.api.deleteRide(r.id);
           rides = await window.api.rides();
@@ -632,7 +635,7 @@ function settingsTab(): HTMLElement {
           onChange: (e: Event) => void save({ volumes: { ...settings.volumes, [id]: Number((e.target as HTMLInputElement).value) / 100 } }) }));
     }),
     ),
-    updatePanel());
+    h('div', { class: 'settings-side' }, garminPanel(), updatePanel()));
 }
 
 /* ---------- start-up ---------- */
@@ -667,6 +670,7 @@ async function main(): Promise<void> {
     else root.querySelector('.links')?.replaceWith(links());
   });
   update = await window.api.updateStatus();
+  await startGarmin();
   window.api.onBleFound((list) => { bleFound = list; if (blePicking) render(); });
   window.reconnectBle = async (kind) => { await devices.connectBle(kind, () => devices.saved(kind)?.id ?? ''); };
   await loadCourses();

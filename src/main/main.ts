@@ -12,6 +12,7 @@ import type { Workout } from '../shared/workout';
 import { parseZwo } from '../shared/zwo';
 import { AntStick, type AntDevice } from './ant/stick';
 import { openStick } from './ant/usb';
+import { Garmin } from './garmin';
 import { Store } from './store';
 import { Updates } from './updates';
 
@@ -22,6 +23,7 @@ if (!app.requestSingleInstanceLock()) app.quit();
 let win: BrowserWindow | null = null;
 let store: Store;
 let updates: Updates;
+let garmin: Garmin;
 /** The ride the last crash cut off, until the screen has asked for it. */
 let recovered: Ride | null = null;
 let riding = false;
@@ -156,7 +158,7 @@ function createWindow(): void {
   });
 
   void win.loadFile(path.join(__dirname, 'renderer', 'index.html'));
-  win.on('closed', () => { win = null; });
+  win.on('closed', () => { win = null; garmin.close(); });
 }
 
 let crashes: number[] = [];
@@ -241,7 +243,7 @@ function registerIpc(): void {
   handle('savePlan', (p: PlanProgress | null) => store.savePlan(p));
   handle('rides', () => store.rides());
   handle('ride', (id: string) => store.ride(id));
-  handle('deleteRide', (id: string) => store.deleteRide(id));
+  handle('deleteRide', (id: string) => { store.deleteRide(id); garmin.forget(id); });
 
   handle('beginRide', (h: RideHeader) => {
     riding = true;
@@ -252,7 +254,9 @@ function registerIpc(): void {
   handle('endRide', (ride: Ride) => {
     rideOver();
     if (closing) setImmediate(() => win?.close());
-    return store.endRide(ride);
+    const saved = store.endRide(ride);
+    if (saved) garmin.finished(ride);
+    return saved;
   });
   handle('recovered', () => { const r = recovered; recovered = null; return r; });
   handle('updateStatus', () => updates.status);
@@ -264,6 +268,12 @@ function registerIpc(): void {
     if (p) shell.showItemInFolder(p);
     return !!p;
   });
+  handle('garminStatus', () => garmin.status);
+  handle('garminSignIn', () => { if (win) garmin.signIn(win); });
+  handle('garminSignOut', () => garmin.signOut());
+  handle('garminAuto', (on: boolean) => garmin.setAuto(on));
+  handle('garminSend', (id: string) => garmin.send(id));
+  handle('garminSendWaiting', () => garmin.sendWaiting());
   handle('antScan', () => antMode('scan'));
   handle('antConnect', () => antMode('connect'));
   handle('antStop', () => antMode('off'));
@@ -280,9 +290,11 @@ void app.whenReady().then(() => {
   store = new Store(app.getPath('userData'), path.join(app.getAppPath(), 'courses'), fitDir);
   recoverRide();
   updates = new Updates(app.getPath('userData'), (s) => { if (win && !win.isDestroyed()) win.webContents.send('update', s); });
+  garmin = new Garmin(app.getPath('userData'), store, (s) => { if (win && !win.isDestroyed()) win.webContents.send('garmin', s); });
   registerIpc();
   createWindow();
   void updates.check();
+  win?.webContents.once('did-finish-load', () => garmin.sendWaiting()); // the rider's own screen comes first
 });
 
 app.on('window-all-closed', () => {

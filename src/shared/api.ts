@@ -1,6 +1,7 @@
 import type { BikeId } from './bikes';
 import { CDA, CRR } from './physics';
 import type { CourseFile } from './course';
+import type { GarminStatus } from './garmin';
 import type { TrainerData, TrainerLoad } from './fec';
 import type { EffortStats, Ride, RideHeader, RideSamples, RideSummary } from './rides';
 import type { SegmentEffort } from './segments';
@@ -97,6 +98,14 @@ export interface Api {
   setUpdateKey(key: string): Promise<void>;
   installUpdate(): Promise<void>;
   showFit(rideId: string): Promise<boolean>;
+  garminStatus(): Promise<GarminStatus>;
+  onGarmin(fn: (s: GarminStatus) => void): void;
+  /** Opens Garmin's own sign-in page in a window. */
+  garminSignIn(): Promise<void>;
+  garminSignOut(): Promise<void>;
+  garminAuto(on: boolean): Promise<void>;
+  garminSend(rideId: string): Promise<void>;
+  garminSendWaiting(): Promise<void>;
   antScan(): Promise<void>;
   antConnect(): Promise<void>;
   antStop(): Promise<void>;
