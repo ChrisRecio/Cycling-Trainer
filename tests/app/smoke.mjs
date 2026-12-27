@@ -195,20 +195,20 @@ try {
   await phone.locator('#no').click();
   await phone.close();
   // Turn around, look back up the road, and turn again.
-  const turn = () => page.evaluate(() => {
+  const turn = (frames) => page.evaluate((count) => {
     const ride = window.__ride;
     const { session } = ride.o;
     const from = session.distance;
     ride.press({ key: 'u', repeat: false, ctrlKey: false });
     ride.step(8, { power: 200, cadence: 88, hr: 145 });
-    for (let i = 0; i < 6; i++) ride.drawOnce('chase');
+    for (let i = 0; i < count; i++) ride.drawOnce('chase');
     return [session.dir, session.distance - from];
-  });
-  const [away, went] = await turn();
+  }, frames);
+  const [away, went] = await turn(shots ? 6 : 1); // the camera swings round over a few frames
   assert.ok(away === -1 && went < -10, `turned around and went ${went} m`);
   await drawn(page);
   await shot(page, 'turned');
-  const [again, forth] = await turn();
+  const [again, forth] = await turn(0);
   assert.ok(again === 1 && forth > 10, `turned again and went ${forth} m`);
 
   if (shots) {
