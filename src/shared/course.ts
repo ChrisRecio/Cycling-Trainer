@@ -68,6 +68,8 @@ export class Course {
   readonly grade: Float64Array;
   /** Highest speed at each sample that still makes the coming corners, m/s. */
   readonly safeSpeed: Float64Array;
+  /** The same for riding the course backwards. */
+  private readonly safeSpeedBack: Float64Array;
   readonly gainPerLap: number;
   readonly minZ: number;
   readonly maxZ: number;
@@ -123,7 +125,7 @@ export class Course {
     this.gainPerLap = gain;
     this.minZ = lo;
     this.maxZ = hi;
-    this.safeSpeed = this.computeSafeSpeed();
+    [this.safeSpeed, this.safeSpeedBack] = this.computeSafeSpeed();
   }
 
   /** Laps that can be ridden back to back; a point-to-point course has one. */
@@ -151,7 +153,7 @@ export class Course {
 
   elevation(d: number): number { return this.lerp(this.z, d); }
   gradeAt(d: number): number { return this.lerp(this.grade, d); }
-  safeSpeedAt(d: number): number { return this.lerp(this.safeSpeed, d); }
+  safeSpeedAt(d: number, dir = 1): number { return this.lerp(dir > 0 ? this.safeSpeed : this.safeSpeedBack, d); }
   centre(d: number): RoadPoint {
     return { x: this.lerp(this.x, d), y: this.lerp(this.y, d), z: this.lerp(this.z, d) };
   }
@@ -210,7 +212,7 @@ export class Course {
     return name;
   }
 
-  private computeSafeSpeed(): Float64Array {
+  private computeSafeSpeed(): [Float64Array, Float64Array] {
     const v = new Float64Array(this.n).fill(30);
     const R = 2; // samples each side, so mapping noise doesn't read as a corner
     for (let i = R; i < this.n - R; i++) {
@@ -220,9 +222,10 @@ export class Course {
       if (turn > 2.2) v[i] = 4; // a U-turn within the road's width
       else if (turn > 0.35) v[i] = Math.max(4, Math.sqrt((LATERAL_G * R * this.step) / turn));
     }
-    for (let i = this.n - 2; i >= 0; i--) {
-      v[i] = Math.min(v[i], Math.sqrt(v[i + 1] ** 2 + 2 * BRAKE_G * this.step));
-    }
-    return v;
+    const back = v.slice();
+    const braking = (next: number) => Math.sqrt(next ** 2 + 2 * BRAKE_G * this.step);
+    for (let i = this.n - 2; i >= 0; i--) v[i] = Math.min(v[i], braking(v[i + 1]));
+    for (let i = 1; i < this.n; i++) back[i] = Math.min(back[i], braking(back[i - 1]));
+    return [v, back];
   }
 }

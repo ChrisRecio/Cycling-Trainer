@@ -4,7 +4,7 @@ import { Course, type CourseFile, type CourseKind } from '../shared/course';
 import { PACE_RANGE } from '../shared/pace';
 import { stepSpeed } from '../shared/physics';
 import { HAIRS, HELMETS, JERSEYS, SKINS, type RiderLook } from '../shared/riderLook';
-import { caloriesFor, Ghost, leaderboards, placeOf, routeTimes, rideTotals, type BoardEntry, type Ride } from '../shared/rides';
+import { caloriesFor, Ghost, leaderboards, placeOf, interpolate, routeTimes, rideTotals, ridden, type BoardEntry, type Ride } from '../shared/rides';
 import { RideSession } from '../shared/session';
 import { findSegments, type Segment } from '../shared/segments';
 import { suggestRide } from '../shared/suggest';
@@ -246,7 +246,7 @@ function rideTab(): HTMLElement {
     render();
   });
 
-  const past = rides.filter((r) => r.courseId === c.file.id && !r.demo
+  const past = rides.filter((r) => r.courseId === c.file.id && !r.demo && !r.turned
     && r.startDistance <= choice.start + 20 && r.startDistance + r.distance > choice.start + 500);
   if (!past.some((r) => r.id === choice.ghostId)) choice.ghostId = '';
 
@@ -482,13 +482,14 @@ function summary(ride: Ride, saved: boolean, note: string, close: () => void, re
     charts.push([canvas, draw]);
     return h('figure', {}, h('figcaption', {}, h('strong', {}, title), h('span', {}, detail)), canvas);
   };
-  const from = s.d[0];
+  // Along the road as it was ridden, so the way back after turning around follows the way out.
+  const along = ridden(s.d);
   const to = s.d[s.d.length - 1];
-  const figures = to - from < 50 ? null : h('div', { class: 'traces' },
-    c && chart('Elevation', `${fmt.height(ride.ascent)} climbed`, (v) => void drawProfile(v, c, from, to)),
-    chart('Power', `average ${ride.avgPower} W, highest ${totals.maxPower} W`, (v) => drawTrace(v, s.d, s.power, '#ffc22e')),
-    ride.avgHr ? chart('Heart rate', `average ${ride.avgHr} bpm, highest ${totals.maxHr} bpm`, (v) => drawTrace(v, s.d, s.hr, '#ff8f77')) : null,
-    chart('Speed', `highest ${fmt.speed(totals.maxSpeed)} ${fmt.speedUnit()}`, (v) => drawTrace(v, s.d, s.speed, '#8fe9ff')),
+  const figures = along.at(-1)! < 50 ? null : h('div', { class: 'traces' },
+    c && chart('Elevation', `${fmt.height(ride.ascent)} climbed`, (v) => void drawProfile(v, { lapLength: Infinity, elevation: (d) => c.elevation(interpolate(along, s.d, d)) }, 0, along.at(-1)!)),
+    chart('Power', `average ${ride.avgPower} W, highest ${totals.maxPower} W`, (v) => drawTrace(v, along, s.power, '#ffc22e')),
+    ride.avgHr ? chart('Heart rate', `average ${ride.avgHr} bpm, highest ${totals.maxHr} bpm`, (v) => drawTrace(v, along, s.hr, '#ff8f77')) : null,
+    chart('Speed', `highest ${fmt.speed(totals.maxSpeed)} ${fmt.speedUnit()}`, (v) => drawTrace(v, along, s.speed, '#8fe9ff')),
     h('p', { class: 'small' }, `Left to right: the ${fmt.distU(ride.distance)} you rode.`));
 
   const el = h('section', { class: 'panel' },
@@ -527,7 +528,7 @@ function summary(ride: Ride, saved: boolean, note: string, close: () => void, re
     h('div', { class: 'row' },
       retry ? h('button', { class: 'primary', onClick: retry }, 'Try saving again') : null,
       h('button', { class: retry ? '' : 'primary', onClick: close }, 'Done'),
-      c && saved && !ride.finished && !ride.workout && to < c.lapLength * c.maxLaps - 500 ? h('button', { onClick: () => {
+      c && saved && !ride.finished && !ride.workout && to > 100 && to < c.lapLength * c.maxLaps - 500 ? h('button', { onClick: () => {
         selectCourse(c);
         choice.start = Math.floor(to / 100) * 100;
         close();

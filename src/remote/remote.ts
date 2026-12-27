@@ -36,7 +36,7 @@ async function ask<T>(path: string, data?: object): Promise<T> {
 const label = (c: RemoteCommand, s: RemoteState): string => ({
   pause: 'Pause', resume: 'Keep riding', end: 'End ride', harder: 'Harder +', easier: 'Easier −', skip: 'Skip step', minute: 'One more minute',
   hold: s.holding ? 'Trainer hold: on' : 'Trainer hold: off', lock: s.holding ? 'Back to the hills' : 'Hold this power',
-  camera: 'Camera', photo: 'Photo', tuck: s.tucked ? 'Sit up' : 'Aero bars', rejoin: 'Bring group back',
+  camera: 'Camera', photo: 'Photo', tuck: s.tucked ? 'Sit up' : 'Aero bars', rejoin: 'Bring group back', turn: 'Turn around',
 })[c];
 
 function draw(s: RemoteState | null): void {

@@ -110,6 +110,8 @@ export class World {
   private paceAge = 0;
   private seconds = 0;
   private camHeading: number | null = null;
+  /** 1 riding along the course and -1 riding back, with every value between during the turn. */
+  private way: number | null = null;
   private camPitch = 0;
   private frame = 0;
   private readonly resize: ResizeObserver;
@@ -242,21 +244,24 @@ export class World {
     this.streamRoad(distance, Infinity);
   }
 
-  private place(d: number, lane: number): Placed {
-    const a = this.course.lane(d - 0.6, lane);
-    const b = this.course.lane(d + 0.6, lane);
+  /** Where a rider is, `lane` metres to their own right of the middle. `way` turns them round to the left. */
+  private place(d: number, lane: number, way = 1): Placed {
+    const a = this.course.lane(d - 0.6, lane * way);
+    const b = this.course.lane(d + 0.6, lane * way);
     const run = Math.hypot(b.x - a.x, b.y - a.y);
     return {
       x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, z: (a.z + b.z) / 2 - 0.02,
-      heading: run > 0.02 ? Math.atan2(b.y - a.y, b.x - a.x) : this.course.segmentHeading(d),
-      pitch: Math.atan2(b.z - a.z, Math.max(run, 0.8)),
+      heading: (run > 0.02 ? Math.atan2(b.y - a.y, b.x - a.x) : this.course.segmentHeading(d)) + (Math.PI * (1 - way)) / 2,
+      pitch: way * Math.atan2(b.z - a.z, Math.max(run, 0.8)),
     };
   }
 
   render(session: RideSession, dt: number): void {
     const { distance } = session;
-    const me = this.place(distance, LANE);
     const running = session.running;
+    this.way ??= session.dir;
+    this.way += Math.max(-dt, Math.min(dt, session.dir - this.way)); // two seconds for the whole turn
+    const me = this.place(distance, LANE, this.way);
     this.keepPace(dt);
     this.seconds += dt;
     for (const x of [this.forest, this.grass, this.water]) x.tick(this.seconds);
@@ -286,11 +291,12 @@ export class World {
       this.bots[i].group.visible = near;
       if (!near) return;
       // Move aside when level with you.
-      const level = Math.max(0, 1 - Math.abs(b.d - distance) / 5);
+      const level = b.dir === session.dir ? Math.max(0, 1 - Math.abs(b.d - distance) / 5) : 0;
       const lane = b.offset + (b.offset < LANE ? -1 : 1) * Math.max(0, 0.9 - Math.abs(b.offset - LANE)) * level;
-      this.pose(this.bots[i], this.place(b.d, lane), me);
-      this.bots[i].cruise(running ? dt : 0, b.speed, b.cadence, this.course.gradeAt(b.d));
+      this.pose(this.bots[i], this.place(b.d, lane, b.dir), me);
+      this.bots[i].cruise(running ? dt : 0, b.speed, b.cadence, b.dir * this.course.gradeAt(b.d));
     });
+    if (this.ghost && !session.ghost) this.ghost.group.visible = false;
     if (this.ghost && session.ghost) {
       const d = session.ghost.distanceAt(session.time);
       const near = Math.abs(d - distance) < 700;

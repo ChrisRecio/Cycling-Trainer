@@ -27,12 +27,13 @@ export class PaceGroup {
   readonly watts: number;
   private d: number;
   private speed = 0;
+  private dir = 1;
 
   constructor(private readonly course: Course, readonly wkg: number, body: RiderBody, playerD: number) {
     this.watts = wkg * body.riderKg;
     this.d = playerD + START_AHEAD;
     this.riders = FORMATION.map((f, i) => ({
-      name: f.name, body, strength: 1, d: 0, speed: 0, power: this.watts, cadence: 0, offset: f.offset, color: JERSEY, phase: i * 1.7,
+      name: f.name, body, strength: 1, d: 0, dir: 1, speed: 0, power: this.watts, cadence: 0, offset: f.offset, color: JERSEY, phase: i * 1.7,
     }));
     this.place();
   }
@@ -40,15 +41,15 @@ export class PaceGroup {
   update(dt: number): void {
     const { course, d } = this;
     this.speed = stepSpeed(this.riders[0].body, {
-      speed: this.speed, power: this.watts, grade: course.gradeAt(d), elevation: course.elevation(d),
-      maxSpeed: course.safeSpeedAt(d), draft: 1,
+      speed: this.speed, power: this.watts, grade: this.dir * course.gradeAt(d), elevation: course.elevation(d),
+      maxSpeed: course.safeSpeedAt(d, this.dir), draft: 1,
     }, dt);
-    this.d += this.speed * dt;
+    this.d += this.dir * this.speed * dt;
     this.place();
   }
 
   /** Metres from the rider to the back of the group; negative once past it. */
-  gap(playerD: number): number { return this.d - LENGTH - playerD; }
+  gap(playerD: number): number { return (this.d - playerD) * this.dir - LENGTH; }
 
   state(playerD: number): PaceState {
     const gap = this.gap(playerD);
@@ -57,9 +58,10 @@ export class PaceGroup {
     return gap < -(LENGTH + START_AHEAD + SLACK) ? 'ahead' : 'with';
   }
 
-  /** Bring the group back to a rider who lost it. */
-  rejoin(playerD: number, speed: number): void {
-    this.d = playerD + START_AHEAD;
+  /** Bring the group back to a rider who lost it or turned around. */
+  rejoin(playerD: number, speed: number, dir: number): void {
+    this.dir = dir;
+    this.d = playerD + dir * START_AHEAD;
     this.speed = speed;
     this.place();
   }
@@ -67,7 +69,8 @@ export class PaceGroup {
   private place(): void {
     const { course } = this;
     this.riders.forEach((r, i) => {
-      const d = this.d - FORMATION[i].back;
+      const d = this.d - this.dir * FORMATION[i].back;
+      r.dir = this.dir;
       r.d = course.isLoop ? d : Math.min(course.lapLength, Math.max(0, d));
       r.speed = this.speed;
       r.cadence = this.speed > 0.5 ? 86 + 3 * Math.sin(r.phase) : 0;

@@ -8,6 +8,8 @@ export interface Bot {
   /** Power relative to the pace group. */
   strength: number;
   d: number;
+  /** 1 along the course, -1 back towards its start. */
+  dir: number;
   speed: number;
   power: number;
   cadence: number;
@@ -61,7 +63,7 @@ export class BotField {
         name: NAMES[i % NAMES.length],
         body: { riderKg: 55 + rnd() * 32, bikeKg: 8, cda: CDA, crr: CRR },
         strength: 0.82 + rnd() * 0.36,
-        d: this.clamp(d), speed: 0, power: 0, cadence: 0,
+        d: this.clamp(d), dir: 1, speed: 0, power: 0, cadence: 0,
         offset: 1.1 + rnd() * 1.9,
         color: COLORS[Math.floor(rnd() * COLORS.length)],
         phase: rnd() * 100,
@@ -74,37 +76,39 @@ export class BotField {
     return this.course.isLoop ? d : Math.min(this.course.lapLength, Math.max(0, d));
   }
 
-  /** `playerWkg` is your recent average effort in W/kg. */
-  update(dt: number, playerD: number, playerWkg: number): void {
+  /** `playerWkg` is your recent average effort in W/kg, and `dir` the way you ride. */
+  update(dt: number, playerD: number, playerWkg: number, dir = 1): void {
     this.time += dt;
     this.group?.update(dt);
     // Follow the player's effort slowly, within what a club ride would do.
     const target = Math.min(4.2, Math.max(1.4, playerWkg));
     this.pace += (target - this.pace) * Math.min(1, dt / 120);
     for (const b of this.others) {
-      const grade = this.course.gradeAt(b.d);
+      const grade = b.dir * this.course.gradeAt(b.d);
       const effort = grade > 0.02 ? 1.15 : grade < -0.03 ? 0.35 : 1;
       const surge = 1 + 0.12 * Math.sin(this.time / 23 + b.phase) + 0.06 * Math.sin(this.time / 7 + b.phase * 2);
-      const gap = b.d - playerD;
+      const gap = (b.d - playerD) * dir;
       // Ease riders back towards you when they drift off.
-      const tether = Math.min(1.2, Math.max(0.8, 1 - gap / 2500));
+      const tether = b.dir !== dir ? 1 : Math.min(1.2, Math.max(0.8, 1 - gap / 2500));
       b.power = b.body.riderKg * this.pace * b.strength * effort * surge * tether;
       b.speed = stepSpeed(b.body, {
         speed: b.speed, power: b.power, grade, elevation: this.course.elevation(b.d),
-        maxSpeed: this.course.safeSpeedAt(b.d), draft: 0.85,
+        maxSpeed: this.course.safeSpeedAt(b.d, b.dir), draft: 0.85,
       }, dt);
-      b.d = this.clamp(b.d + b.speed * dt);
+      b.d = this.clamp(b.d + b.dir * b.speed * dt);
       b.cadence = b.power < b.body.riderKg * 0.8 && grade < -0.03 ? 0 : 84 - Math.max(0, grade) * 200 + 5 * Math.sin(b.phase);
-      if (Math.abs(gap) > RESPAWN) this.respawn(b, playerD);
+      if (Math.abs(gap) > RESPAWN) this.respawn(b, playerD, dir);
     }
   }
 
-  private respawn(b: Bot, playerD: number): void {
-    const ahead = b.d < playerD;
-    const d = this.clamp(playerD + (ahead ? 1 : -1) * (AHEAD + this.rnd() * 200));
+  private respawn(b: Bot, playerD: number, dir: number): void {
+    // Riders met after you turned around come back going your way, some ahead and some behind.
+    const ahead = b.dir === dir ? (b.d - playerD) * dir < 0 : this.rnd() < 0.5;
+    const d = this.clamp(playerD + dir * (ahead ? 1 : -1) * (AHEAD + this.rnd() * 200));
     // Near a finish or start line there may be no hidden spot on that side.
     if (Math.abs(d - playerD) < AHEAD * 0.8) return;
     b.d = d;
+    b.dir = dir;
     // Riders placed ahead get reeled in; riders placed behind catch up.
     b.strength = ahead ? 0.8 + this.rnd() * 0.18 : 1.02 + this.rnd() * 0.18;
     b.speed = Math.max(4, b.speed);

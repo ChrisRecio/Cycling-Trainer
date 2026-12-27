@@ -166,6 +166,22 @@ try {
   await phone.getByText('End the ride and save it?').waitFor();
   await phone.locator('#no').click();
   await phone.close();
+  // Turn around, look back up the road, and turn again.
+  const turn = () => page.evaluate(() => {
+    const ride = window.__ride;
+    const { session } = ride.o;
+    const from = session.distance;
+    ride.press({ key: 'u', repeat: false, ctrlKey: false });
+    ride.step(8, { power: 200, cadence: 88, hr: 145 });
+    for (let i = 0; i < 6; i++) ride.drawOnce('chase');
+    return [session.dir, session.distance - from];
+  });
+  const [away, went] = await turn();
+  assert.ok(away === -1 && went < -10, `turned around and went ${went} m`);
+  await drawn(page);
+  await shot(page, 'turned');
+  const [again, forth] = await turn();
+  assert.ok(again === 1 && forth > 10, `turned again and went ${forth} m`);
 
   if (shots) {
     for (const [name, d, view, course] of JSON.parse(process.env.VIEWS ?? '[]')) {
@@ -222,7 +238,7 @@ try {
   [101, 95, 99].forEach((seconds, i) => fs.writeFileSync(path.join(rideDir, `ride-${i}.json`), JSON.stringify({
     ...saved, id: `ride-${i}`, demo: false, startedAt: `2026-01-0${i + 1}T12:00:00.000Z`,
     efforts: [{ segmentId, lap: 0, seconds, at: 10 }],
-    finished: true, distance: 2 * lapLength, seconds: seconds * 60,
+    finished: true, turned: false, distance: 2 * lapLength, seconds: seconds * 60,
   })));
   // And one a few days ago with 20 minutes at 290 W.
   const samples = Object.fromEntries(Object.entries(saved.samples).map(([k, v]) => [k, Array.from({ length: 1300 }, (_, i) => (k === 't' ? i + 1 : k === 'power' ? 290 : v[0]))]));
