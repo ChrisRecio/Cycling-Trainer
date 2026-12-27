@@ -1,6 +1,7 @@
 import { COLORS, NAMES, random, type Bot } from './bots';
 import type { Course } from './course';
 import { airDrag, stepSpeed, type RiderBody } from './physics';
+import { rivalOf, type Entry, type Style } from './rivals';
 
 /** How strong the field is, measured against your own FTP per kilogram. */
 export const RACE_LEVELS = [
@@ -11,7 +12,15 @@ export const RACE_LEVELS = [
 export type RaceLevel = (typeof RACE_LEVELS)[number]['id'];
 
 /** With these the same race can be ridden again, which is how a ride that was cut off goes on. */
-export interface RaceSetup { level: RaceLevel; riders: number; seed: number }
+export interface RaceSetup {
+  level: RaceLevel;
+  riders: number;
+  seed: number;
+  /** Who rides, and in what form. Races from before 0.18.0 have riders without a character. */
+  entries?: Entry[];
+  /** The race of a season this is. */
+  season?: { id: string; stage: number };
+}
 export interface RaceResult { name: string; seconds: number; wkg: number; you?: boolean }
 export interface RaceRecord extends RaceSetup { results?: RaceResult[] }
 
@@ -31,12 +40,17 @@ const SHELTER = 0.7;
 const WHEEL = { max: 6, seek: 15, gap: 1.6 }; // metres
 const TURN = 0.98; // share of a rider's own power that the wheel in front has to be worth
 const RESERVE = 250; // joules per kilogram above FTP before a rider has to ease off
-const SPRINT = { length: 300, power: 1.9, longest: 2.5 * 3600 };
+const SPRINT = { length: 300, longest: 2.5 * 3600 };
+const PLAIN: Pick<Style, 'climbs' | 'sprint' | 'attacks'> = { climbs: 1, sprint: 1.9, attacks: 2 };
+const EARLY = { at: 0.85, seconds: 75 }; // share of the race ridden when riders who want to avoid a sprint against you go
 const LATEST = 24 * 3600;
 const G = 9.80665;
 
 interface Racer {
   bot: Bot;
+  style: Pick<Style, 'climbs' | 'sprint' | 'attacks'>;
+  /** Where to make a move that was planned before the start. */
+  moveAt: number;
   ftp: number;
   /** Power for the whole distance. */
   goal: number;
@@ -74,17 +88,22 @@ export class RaceField {
     this.expected = this.timeFor(o.body, o.ftp * strength);
     const effort = raceEffort(this.expected);
     this.racers = Array.from({ length: o.riders }, (_, i) => {
-      const riderKg = 55 + rnd() * 32;
-      // The sum of three dice: most riders are close together, a few are far off.
-      const ftp = riderKg * wkg * (1 + (rnd() + rnd() + rnd() - 1.5) * 0.16);
+      const entry = o.entries?.[i];
+      const rival = entry && rivalOf(entry.name);
+      const anyKg = 55 + rnd() * 32;
+      const riderKg = rival?.riderKg ?? anyKg;
+      // The sum of three dice: most riders are close together, a few are far off. Riders with a name are, by their own nature.
+      const luck = rnd() + rnd() + rnd() - 1.5;
+      const ftp = riderKg * wkg * (rival ? rival.style.power * rival.talent * (1 + entry.form + luck * 0.05) : 1 + luck * 0.16);
       const d = o.start + (i % 5) + Math.floor(i / 5) * 2;
       return {
         bot: {
-          name: i < NAMES.length ? NAMES[i] : `Rider ${i + 1}`,
-          body: { ...o.body, riderKg, cda: o.body.cda * (riderKg / o.body.riderKg) ** 0.45 },
+          name: entry?.name ?? (i < NAMES.length ? NAMES[i] : `Rider ${i + 1}`),
+          body: { ...o.body, riderKg, cda: o.body.cda * (riderKg / o.body.riderKg) ** 0.45 * (rival?.style.air ?? 1) },
           strength: 1, d, dir: 1, speed: 0, power: 0, cadence: 0, offset: 1 + (i % 3) * 0.9 + rnd() * 0.3,
           color: COLORS[Math.floor(rnd() * COLORS.length)], phase: rnd() * 100,
         },
+        style: rival?.style ?? PLAIN, moveAt: entry?.early ? o.start + (o.finish - o.start) * (EARLY.at + rnd() * 0.07) : Infinity,
         ftp, goal: ftp * effort, reserve: 1, attackUntil: 0, d, before: d, joules: 0, finished: null,
       };
     });
@@ -160,14 +179,17 @@ export class RaceField {
   /** Power a racer puts in when nobody else is near. */
   private effort(r: Racer, grade: number): number {
     const left = this.o.finish - r.d;
-    if (this.expected < SPRINT.longest && left < SPRINT.length) return r.ftp * (1 + (SPRINT.power - 1) * Math.max(0, r.reserve));
+    if (this.expected < SPRINT.longest && left < SPRINT.length) return r.ftp * (1 + (r.style.sprint - 1) * Math.max(0, r.reserve));
     if (this.time < r.attackUntil) return r.goal * 1.45;
-    // Each rider tries about twice in a race.
-    if (left > 800 && this.time > 120 && r.reserve > 0.5 && this.rnd() < (2 * STEP) / this.expected) {
+    if (r.d > r.moveAt) {
+      r.moveAt = Infinity;
+      r.attackUntil = this.time + EARLY.seconds;
+      this.attacks.push(r.bot);
+    } else if (left > 800 && this.time > 120 && r.reserve > 0.5 && this.rnd() < (r.style.attacks * STEP) / this.expected) {
       r.attackUntil = this.time + 20 + this.rnd() * 40;
       this.attacks.push(r.bot);
     }
-    const hill = grade > 0.02 ? 1 + Math.min(0.15, grade * 2.5) : grade < -0.05 ? 0.2 : grade < -0.03 ? 0.6 : 1;
+    const hill = grade > 0.02 ? 1 + Math.min(0.15, grade * 2.5) * r.style.climbs : grade < -0.05 ? 0.2 : grade < -0.03 ? 0.6 : 1;
     const wave = 1 + 0.05 * Math.sin(this.time / 41 + r.bot.phase);
     return Math.min(r.goal * hill * wave, r.reserve > 0.05 ? Infinity : r.ftp * 0.92);
   }

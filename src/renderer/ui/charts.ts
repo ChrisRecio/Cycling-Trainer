@@ -125,6 +125,22 @@ export function drawMap(canvas: HTMLCanvasElement, course: Course, line: string,
   return at;
 }
 
+/** Marks a stretch of the course on a map from `drawMap`. */
+export function drawStretch(canvas: HTMLCanvasElement, course: Course, project: ReturnType<typeof drawMap>, from: number, to: number, line: string, width: number): void {
+  const g = canvas.getContext('2d')!;
+  g.strokeStyle = line;
+  g.lineWidth = width * unit();
+  g.beginPath();
+  const steps = Math.max(1, Math.ceil((to - from) / (course.step * 2)));
+  for (let i = 0; i <= steps; i++) {
+    // Just short of the end, because a lap's end wraps to its start.
+    const c = course.centre(from + ((to - 0.01 - from) * i) / steps);
+    const p = project(c.x, c.y);
+    if (i) g.lineTo(p.x, p.y); else g.moveTo(p.x, p.y);
+  }
+  g.stroke();
+}
+
 export function dot(g: CanvasRenderingContext2D, p: { x: number; y: number }, r: number, color: string, ring = '#10201d'): void {
   g.beginPath();
   g.arc(p.x, p.y, r * unit(), 0, Math.PI * 2);

@@ -198,7 +198,7 @@ export class World {
     }, this.paved);
     this.water = new Water(this.ground.lakes, t.ripples);
     this.moving.add(this.forest.near, this.grass.mesh, ...this.water.meshes.map((m) => m.mesh));
-    this.signs = buildArches(course, session.timer.segments);
+    this.signs = buildArches(course, session.timer.segments, { start: session.start, finish: session.line });
     for (const sign of this.signs) this.moving.add(sign.object);
 
     const rider = (look: CyclistLook) => {

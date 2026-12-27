@@ -27,7 +27,7 @@ This repository is private, so the app needs a key to see its releases:
 1. Plug in the ANT+ stick and close other cycling programs, because only one can use the stick at a time.
 2. Open **Trainer and sensors**, choose **Search ANT+**, turn the pedals and put on the heart rate strap. Pick your devices from the list. They are remembered. A power meter or a cadence sensor can be added there too, and is then used instead of the trainer's own numbers. **Calibrate** runs a spin-down after you have ridden for ten minutes. If your trainer does not answer it, use the maker's app: the trainer keeps the result.
 3. On the **Ride** page, check your weight, bike weight and FTP. Speed is only as accurate as these, so see [Matching outdoor riding](#matching-outdoor-riding).
-4. Pick a course and a start point, then choose **Ride**.
+4. Pick a course, then choose **Ride**. To ride [only a part of it](#riding-part-of-a-course), choose that first.
 
 The ride screen shows average speed and kilojoules as you go. Afterwards you get a summary with calories, charts and segment times, and **Past rides** can reopen it. That page also adds up your weeks and shows your best power, your time in power zones and how your fitness is moving. You can set a weekly goal there in hours, distance or rides. The **Ride** page suggests what to do today, from your training plan or from how hard the last weeks were, and shows your best time for the whole route. Calories are estimated from the work at the pedals, about one per kilojoule.
 
@@ -38,6 +38,10 @@ During a ride, `A` moves you on and off the aero bars if your bike has them, `U`
 **Pacing plan:** switch on **Show target watts** on the Ride page and choose an effort. The plan asks for more on climbs and less downhill, which is faster than even power for the same strain, and predicts your time with the same physics as the ride. The ride screen shows the target, the next change, and how far ahead of or behind the plan you are.
 
 **Races:** choose a field under **Race simulated riders** on the Ride page: weaker than you, about as strong, or stronger, measured by your FTP per kilogram. Everyone starts together and rides by the same physics as you. They pace themselves for the distance, push on climbs, attack now and then, and sprint for the line in races under about two and a half hours. They do not wait for you. With drafting switched on in Settings they shelter behind each other and form groups; with it off everyone rides alone, as in an Ironman. Your place shows as you ride, and the summary lists every result.
+
+**Rivals:** the riders you race are always the same 36, each a climber, sprinter, time trialist, attacker or all-rounder with a fixed weight and talent, so the route decides who is dangerous. Riders you have met turn up more often. One you beat comes back 1 percent stronger, up to 3 percent after three times in a row, and attacks before the finish the next time. One who keeps beating you takes it a little easier. The **Races** page shows how often each of you finished ahead. This is read from your past rides, so deleting a race makes them forget it. Rides without a trainer do not count.
+
+**Season:** on the **Races** page, six races on different routes of about 20 or 45 minutes each, always against the same field. The standings add up everyone's time, and the first time you finish a race is the one that counts.
 
 **After the finish** the ride goes on, so you can cool down: another lap of a loop, or back the way you came. Your time for the route is taken at the line. The ride ends and saves itself once you rest for a minute.
 
@@ -75,6 +79,12 @@ A ride is written to disk every few seconds. If the app or the PC stops, the rid
 | Whiteface Mountain Climb | Wilmington, New York | 12.9 km | 1,083 m |
 
 The list shows how long each lap takes at 70% of your FTP. Loops can be ridden for several laps; the climbs end at the top.
+
+### Riding part of a course
+
+Under **Ride**, choose the last 5 to 50 km of a course or one of its climbs, which come with a short run-up. For any other stretch, drag across the profile or move the **Start at** and **Finish at** sliders. The part gets its own start and finish arches, distance, climbing and time estimate, and races and the pacing plan run to its finish. Past that finish the road goes on, so you can cool down.
+
+Rides of the same part are ranked together. They never count as a time for the whole route, but climbs and sprints that you ride in full count as usual. You can race any past ride that passed your start point.
 
 ## Workouts and FTP
 
@@ -152,7 +162,9 @@ Work starts as a GitHub issue and is merged through a pull request once the chec
 
 1. Raise `version` in `package.json` and `package-lock.json` to the next free number.
 2. Run `npm run check` on Linux (needs `xvfb`), then on a Windows PC in a fresh clone. There it also builds the installer and tests the packaged app, in a temporary folder and without installing it. Note both results on the pull request.
-3. Merge. On Linux, check out `main` and run `npm run release -- --publish`. Installed apps find the new version from there.
+3. Merge, then publish. Installed apps find the new version from there. Either:
+   - On the Windows PC, use the installer the check just built, if the tested commit has the same files as `main`: `gh release create v<version> release/Cycling-Trainer-Setup-<version>.exe release/latest.yml --target <commit on main> --title "Cycling Trainer v<version>" --generate-notes --latest`.
+   - On Linux, check out `main` and run `npm run release -- --publish`. This needs a GitHub sign-in that may create releases, which Claude's cloud machines do not have.
 
 The same steps exist as a GitHub workflow, **Build and test**, which only runs when it is started by hand. It also tries an update from one installed version to the next.
 
