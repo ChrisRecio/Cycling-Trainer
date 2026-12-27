@@ -51,7 +51,7 @@ if __name__ == "__main__":
     print(len(files), "files", len(hits), "parts")
     with ThreadPoolExecutor(6) as pool:
         parts = list(pool.map(fr.read_group, hits))
-    for spec in chosen():
+    for spec in chosen(roads=True):
         area, path = spec["area"], COURSES / f"{spec['id']}.json"
         course = json.loads(path.read_text())
         line = LineString([p[:2] for p in course["points"]])

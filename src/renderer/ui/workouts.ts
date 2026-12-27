@@ -299,6 +299,7 @@ export class WorkoutsTab {
     const { ftp, riderKg, bikeKg, cda, crr } = this.host.settings();
     const blocks: Block[] = previewBlocks(w, ftp);
     const total = lengthOf(blocks);
+    if (c.endless) return true;
     const finish = c.lapLength * c.maxLaps;
     if (finish > total * 20) return true; // no one averages 72 km/h
     const key = JSON.stringify([c.file.id, w, ftp, riderKg, bikeKg, cda, crr]);

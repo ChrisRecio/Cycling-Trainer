@@ -19,6 +19,8 @@ const SPRINT_EVERY = 10000;
 
 /** Climbs and sprints on one lap, in riding order. The same course always gives the same list. */
 export function findSegments(course: Course): Segment[] {
+  const own = course.ownSegments();
+  if (own) return own;
   const climbs = findClimbs(course);
   return [...climbs, ...findSprints(course, climbs)].sort((a, b) => a.start - b.start);
 }
@@ -99,7 +101,14 @@ export class SegmentTimer {
   active: { segment: Segment; lap: number; startedAt: number } | null = null;
   readonly efforts: SegmentEffort[] = [];
 
-  constructor(private readonly course: Course, readonly segments: Segment[]) {}
+  constructor(private readonly course: Course, public segments: Segment[]) {}
+
+  /** The road ahead changed, and with it the climbs and sprints on it. */
+  renew(segments: Segment[]): void {
+    this.segments = segments;
+    const { active } = this;
+    if (active && !segments.some((s) => s.id === active.segment.id && Math.abs(s.start - active.segment.start) < 1)) this.active = null;
+  }
 
   /** Call after each move from `d0` to `d1`; `t` is ride time at `d1`. */
   update(d0: number, d1: number, t: number, dt: number): SegmentEffort | null {
@@ -135,7 +144,10 @@ export class SegmentTimer {
     let best: { segment: Segment; distance: number } | null = null;
     for (const segment of this.segments) {
       let at = Math.floor(d / L) * L + segment.start;
-      if (at < d) at += L;
+      if (at < d) {
+        if (this.course.endless) continue;
+        at += L;
+      }
       if (at + segment.end - segment.start > finish) continue;
       if (!best || at - d < best.distance) best = { segment, distance: at - d };
     }

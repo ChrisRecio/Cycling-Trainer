@@ -266,7 +266,7 @@ export class Village {
       if (!a.ok) continue;
       const qa = new THREE.Quaternion().setFromAxisAngle(up, a.turn);
       poles.push(new THREE.Matrix4().compose(a.p, qa, new THREE.Vector3(1, 1, 1)));
-      if (i + EVERY >= course.n || Math.floor((i + EVERY) / 160) !== block) continue;
+      if (i + EVERY > course.road(i)[1] || Math.floor((i + EVERY) / 160) !== block) continue;
       const b = spot(i + EVERY);
       if (!b.ok) continue;
       const qb = new THREE.Quaternion().setFromAxisAngle(up, b.turn);
@@ -324,8 +324,19 @@ function banner(text: string, bg: string, fg: string): THREE.Texture {
 
 export interface Sign { d: number; object: THREE.Group }
 
-/** Aluminium truss arches over the road for the start, finish and segments, read by riders coming towards them. */
-export function buildArches(course: Course, segments: Segment[], ride: Section): Sign[] {
+/** An arch over the road at distance `d` of a course. */
+export type ArchMaker = (course: Course, d: number, text: string, color: string) => Sign;
+
+const START = '#12343b';
+
+/** The two arches of a climb or sprint. */
+export const segmentArches = (s: Segment): { d: number; text: string; color: string }[] => {
+  const color = s.kind === 'climb' ? '#b03a24' : '#1c6f46';
+  return [{ d: s.start, text: s.name.toUpperCase(), color }, { d: s.end, text: s.kind === 'climb' ? 'SUMMIT' : 'SPRINT FINISH', color }];
+};
+
+/** Makes aluminium truss arches, read by riders coming towards them. */
+export function archMaker(): ArchMaker {
   const metal = new THREE.MeshStandardMaterial({ color: 0xc3c9cc, metalness: 0.9, roughness: 0.35 });
   const foot = new THREE.MeshStandardMaterial({ color: 0x24282b, roughness: 0.8 });
   const truss = (length: number) => {
@@ -348,7 +359,7 @@ export function buildArches(course: Course, segments: Segment[], ride: Section):
   };
   const legs = truss(6.6);
   const beam = truss(11.2).translate(0, -5.6, 0).rotateX(Math.PI / 2);
-  const arch = (d: number, text: string, bg: string, fg = '#ffffff'): Sign => {
+  return (course, d, text, color) => {
     const group = new THREE.Group();
     const p = course.centre(d);
     group.userData = { wx: p.x, wy: p.y };
@@ -367,7 +378,7 @@ export function buildArches(course: Course, segments: Segment[], ride: Section):
       add(new THREE.BoxGeometry(1.1, 0.45, 0.9), foot, 0, 0.15, z);
     }
     add(beam, metal, 0, 6.45, 0);
-    const cloth = new THREE.MeshStandardMaterial({ map: banner(text, bg, fg), roughness: 0.7 });
+    const cloth = new THREE.MeshStandardMaterial({ map: banner(text, color, '#ffffff'), roughness: 0.7 });
     const board = add(new THREE.PlaneGeometry(10.4, 1.3), cloth, -0.24, 5.55, 0);
     board.rotation.y = -Math.PI / 2;
     const back = add(new THREE.PlaneGeometry(10.4, 1.3), cloth, -0.2, 5.55, 0);
@@ -375,15 +386,26 @@ export function buildArches(course: Course, segments: Segment[], ride: Section):
     group.add(inner);
     return { d, object: group };
   };
-  const signs = [arch(Math.min(40, course.lapLength / 4), course.isLoop ? 'START  /  LAP' : 'START', '#12343b')];
-  if (!course.isLoop) signs.push(arch(course.lapLength - 5, 'FINISH', '#12343b'));
-  for (const s of segments) {
-    const bg = s.kind === 'climb' ? '#b03a24' : '#1c6f46';
-    signs.push(arch(s.start, s.name.toUpperCase(), bg), arch(s.end, s.kind === 'climb' ? 'SUMMIT' : 'SPRINT FINISH', bg));
-  }
+}
+
+/** Frees the lettering of an arch that is no longer needed. */
+export function dropArch({ object }: Sign): void {
+  object.traverse((o) => {
+    const { material } = o as THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>;
+    if (material?.map) { material.map.dispose(); material.dispose(); }
+  });
+}
+
+/** Arches for the start, the finish and the segments. */
+export function buildArches(course: Course, segments: Segment[], ride: Section): Sign[] {
+  const make = archMaker();
+  const arch = (d: number, text: string, color: string) => make(course, d, text, color);
+  const signs = [arch(Math.min(40, course.lapLength / 4), course.isLoop ? 'START  /  LAP' : 'START', START)];
+  if (!course.isLoop) signs.push(arch(course.lapLength - 5, 'FINISH', START));
+  for (const s of segments) for (const a of segmentArches(s)) signs.push(arch(a.d, a.text, a.color));
   // Riding only a part has its own start and finish, unless an arch stands there already.
   const free = (d: number) => signs.every((s) => Math.abs(course.lapDistance(d) - s.d) > 60);
-  if (ride.start > 0 && free(ride.start + 40)) signs.push(arch(course.lapDistance(ride.start + 40), 'START', '#12343b'));
-  if (free(ride.finish) && ride.finish % course.lapLength > 1) signs.push(arch(course.lapDistance(ride.finish), 'FINISH', '#12343b'));
+  if (ride.start > 0 && free(ride.start + 40)) signs.push(arch(course.lapDistance(ride.start + 40), 'START', START));
+  if (free(ride.finish) && ride.finish % course.lapLength > 1) signs.push(arch(course.lapDistance(ride.finish), 'FINISH', START));
   return signs;
 }

@@ -4,6 +4,7 @@ import { DEFAULT_LOOK, type RiderLook } from './riderLook';
 import type { CourseFile } from './course';
 import type { Leg, LonLat, Place } from './drawn';
 import type { GarminStatus } from './garmin';
+import type { Stretch } from './roads';
 import type { RemoteCommand, RemoteState, RemoteStatus } from './remote';
 import type { TrainerData, TrainerLoad } from './fec';
 import type { Season } from './season';
@@ -127,7 +128,7 @@ export interface Api {
   deleteRide(id: string): Promise<void>;
   /** Starts the crash-safe log for a ride. */
   beginRide(header: RideHeader): Promise<void>;
-  logRide(rows: RideSamples, efforts: SegmentEffort[], run?: RunState | null): Promise<void>;
+  logRide(rows: RideSamples, efforts: SegmentEffort[], run?: RunState | null, route?: Stretch[]): Promise<void>;
   /** Saves the finished ride and its FIT file; null when it was too short to keep. */
   endRide(ride: Ride): Promise<SavedRide | null>;
   /** The ride that was cut off last time and has since been saved. Answers once. */

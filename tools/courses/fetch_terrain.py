@@ -67,7 +67,7 @@ def cover(lon, lat, grid, w, h, road):
     return share(classes == 10), share(np.isin(classes, (60, 70, 100)))
 
 
-for spec in chosen():
+for spec in chosen(roads=True):
     name, source = spec["id"], spec["elevation"]
     pts = np.array(json.loads((ROOT / f"courses/{name}.json").read_text())["points"])
     lon0, lat0 = pts[0, :2]

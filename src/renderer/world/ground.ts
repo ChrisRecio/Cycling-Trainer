@@ -44,7 +44,7 @@ export class Ground {
   readonly lakes: Lake[] = [];
 
   constructor(private readonly course: Course, private readonly model: HeightModel | null = null) {
-    for (let i = 0; i < course.n - 1; i++) push(this.cells, key(course.x[i], course.y[i], CELL), i);
+    for (let i = 0; i < course.n - 1; i++) if (!course.gapAt(i)) push(this.cells, key(course.x[i], course.y[i], CELL), i);
     const every = Math.max(1, Math.round(60 / course.step));
     for (let i = 0; i < course.n; i += every) {
       push(this.coarse, key(course.x[i], course.y[i], COARSE), [course.x[i], course.y[i], course.z[i]]);

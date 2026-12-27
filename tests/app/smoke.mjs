@@ -465,6 +465,50 @@ try {
   assert.equal(await page.locator('.season-tables > div').nth(1).locator('tbody tr').count(), 15);
   assert.equal(await page.getByText(/^(You|They) lead 1 to 0$/).count(), 14);
   await shot(page, 'season');
+
+  // Set off from Keene on connected roads, choose a way at the first junction and end up on that road.
+  await page.getByRole('navigation').getByRole('button', { name: 'Ride', exact: true }).click();
+  await page.getByRole('button', { name: /^Lake Placid Roads/ }).click();
+  await page.getByLabel('Start in').selectOption({ label: 'Keene' });
+  await page.getByText(/^23\d\.\d km of roads, 43 junctions\. Choose/).waitFor();
+  await shot(page, 'roads');
+  await page.getByRole('button', { name: 'Try without a trainer' }).click({ timeout: 120000 });
+  await page.locator('section.ride canvas').first().waitFor({ timeout: 120000 });
+  const chosen = await page.evaluate(() => {
+    const ride = window.__ride;
+    const { session } = ride.o;
+    ride.hold();
+    const second = () => ride.step(1, { power: 250, cadence: 90, hr: 150 });
+    while (session.junction.distance > 150) second();
+    const { ways, picked } = session.junction;
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: picked ? 'ArrowLeft' : 'ArrowRight' }));
+    const now = session.junction.picked;
+    ride.drawOnce();
+    return { moved: now - picked, ways: ways.length, name: ways[now].name };
+  });
+  await drawn(page);
+  assert.ok(chosen.ways > 1 && Math.abs(chosen.moved) === 1, 'the arrow keys choose a way');
+  await page.locator('.turn-card .way.on', { hasText: chosen.name }).waitFor();
+  await shot(page, 'junction');
+  const onto = await page.evaluate(() => {
+    const ride = window.__ride;
+    const { session } = ride.o;
+    const until = session.distance + session.junction.distance + 60;
+    while (session.distance < until) ride.step(1, { power: 250, cadence: 90, hr: 150 });
+    ride.drawOnce();
+    return session.course.roadName(session.distance);
+  });
+  await drawn(page);
+  assert.equal(onto, chosen.name);
+  await page.keyboard.press('Escape');
+  await page.evaluate(() => { window.__ride.frame(); });
+  await drawn(page);
+  await page.getByRole('button', { name: 'End and save ride' }).click();
+  await page.getByText('Saved.').waitFor();
+  await shot(page, 'roads-summary');
+  const { route } = await page.evaluate(async () => (await window.api.rides()).find((r) => r.route));
+  assert.ok(route.length >= 2, 'the ride keeps the way it took');
+  await page.getByRole('button', { name: 'Done' }).click();
   assert.deepEqual(errors, []);
   console.log(`App check passed: ${Math.round(state.distance)} m ridden, ${fits[0]} saved.`);
 } catch (e) {

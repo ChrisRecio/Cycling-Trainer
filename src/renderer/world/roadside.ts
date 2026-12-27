@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { Course } from '../../shared/course';
+import { Roads } from '../../shared/roads';
 import type { Ground } from './ground';
 import { hash } from './noise';
 import { HALF } from './road';
@@ -10,12 +11,14 @@ import { canvas, type Spot } from './village';
 /** The small things beside a road: signs, driveways, mailboxes and fences. */
 
 export type SignKind = { kind: 'bend'; side: 1 | -1 } | { kind: 'hill'; percent: number } | { kind: 'street'; name: string } | { kind: 'distance'; km: number };
-export interface PlacedSign { d: number; sign: SignKind }
+/** `way` is -1 for a sign read by riders coming the other way along the course. */
+export interface PlacedSign { d: number; sign: SignKind; way?: 1 | -1 }
 
 const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
 
 /** Where the signs of a course stand, worked out from its real bends, hills and road names. */
 export function planSigns(course: Course): PlacedSign[] {
+  if (course instanceof Roads) return course.edges.flatMap((_, k) => ([1, -1] as const).flatMap((way) => signsAlong(course, k, way)));
   const out: PlacedSign[] = [];
   const free = (d: number, room: number) => d > 60 && d < course.lapLength - 30 && out.every((s) => Math.abs(s.d - d) > room);
   for (const r of course.file.roads ?? []) if (r.name && free(r.d + 25, 200)) out.push({ d: r.d + 25, sign: { kind: 'street', name: r.name } });
@@ -37,6 +40,14 @@ export function planSigns(course: Course): PlacedSign[] {
     }
   }
   return out.sort((a, b) => a.d - b.d);
+}
+
+/** The signs on one of many roads, for riders going one way: its name after the junction, then its bends and hills. */
+function signsAlong(roads: Roads, edge: number, way: 1 | -1): PlacedSign[] {
+  const { length } = roads.edges[edge];
+  const named: PlacedSign = { d: Math.min(45, length / 3), sign: { kind: 'street', name: roads.nameOf(edge, way) } };
+  return [named, ...planSigns(roads.alone(edge, way)).filter((s) => s.sign.kind !== 'distance' && s.d > named.d + 25)]
+    .map((s) => ({ ...s, way, d: roads.distanceOn(edge, way > 0 ? s.d : length - s.d) }));
 }
 
 /** What a sign's picture needs to be told apart from the others. */
@@ -140,13 +151,13 @@ export class Roadside {
   along(from: number, to: number, wx: number, wy: number, hidden: (i: number) => boolean): THREE.Object3D[] {
     const { course } = this;
     const out: THREE.Object3D[] = [];
-    for (const { d, sign } of this.signs) {
+    for (const { d, sign, way = 1 } of this.signs) {
       const i = Math.floor(d / course.step);
       if (i < from || i >= to || hidden(i)) continue;
-      const e = course.lane(d, HALF + 2);
+      const e = course.lane(d, way * (HALF + 2));
       const g = this.ground.sample(e.x, e.y);
       if (g.roadDistance < HALF + 1.2 || g.lake) continue;
-      const m = new THREE.Matrix4().makeRotationY(course.segmentHeading(d)).setPosition(e.x - wx, Math.max(g.height, e.z - 0.5), -(e.y - wy));
+      const m = new THREE.Matrix4().makeRotationY(course.segmentHeading(d) + (way < 0 ? Math.PI : 0)).setPosition(e.x - wx, Math.max(g.height, e.z - 0.5), -(e.y - wy));
       const key = signKey(sign);
       let front = this.faces.get(key);
       if (!front) {

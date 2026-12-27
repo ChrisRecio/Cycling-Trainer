@@ -3,11 +3,12 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { BIKES } from '../shared/bikes';
 import { DEFAULT_SETTINGS, RIDE_NUMBERS, type RecoveredRide, type RideWithEfforts, type SavedRide, type Settings } from '../shared/api';
-import { Course, type CourseFile } from '../shared/course';
+import type { CourseFile } from '../shared/course';
 import { encodeFit } from '../shared/fit';
 import { cleanProgress, type PlanProgress } from '../shared/plans';
 import { PACE_RANGE } from '../shared/pace';
 import { cleanLook } from '../shared/riderLook';
+import { asRidden, openCourse, type Stretch } from '../shared/roads';
 import { effortStats, emptySamples, rideTotals, SAMPLE_KEYS, summarize, type Ride, type RideHeader, type RideSamples } from '../shared/rides';
 import { cleanSeason } from '../shared/season';
 import type { SegmentEffort } from '../shared/segments';
@@ -143,9 +144,9 @@ export class Store {
     fs.writeFileSync(this.journal, `${JSON.stringify({ header })}\n`, { flush: true });
   }
 
-  logRide(rows: RideSamples, efforts: SegmentEffort[], run: RunState | null = null): void {
+  logRide(rows: RideSamples, efforts: SegmentEffort[], run: RunState | null = null, route?: Stretch[]): void {
     // Starts on a new line, in case the write before it was cut short.
-    fs.appendFileSync(this.journal, `\n${JSON.stringify({ rows, efforts, ...(run && { run }) })}\n`, { flush: true });
+    fs.appendFileSync(this.journal, `\n${JSON.stringify({ rows, efforts, ...(run && { run }), ...(route && { route }) })}\n`, { flush: true });
   }
 
   endRide(ride: Ride): SavedRide | null {
@@ -189,16 +190,17 @@ export class Store {
     let efforts: SegmentEffort[] = [];
     const samples = emptySamples();
     for (const line of patiently(() => fs.readFileSync(p, 'utf8')).split('\n').filter(Boolean)) {
-      let entry: { header?: RideHeader; rows?: RideSamples; efforts?: SegmentEffort[]; run?: RunState };
+      let entry: { header?: RideHeader; rows?: RideSamples; efforts?: SegmentEffort[]; run?: RunState; route?: Stretch[] };
       try { entry = JSON.parse(line); } catch { continue; } // the last line may be cut short
       if (entry.header) header = entry.header;
       if (entry.rows) for (const k of SAMPLE_KEYS) samples[k].push(...entry.rows[k]);
       if (entry.efforts) efforts = entry.efforts;
       if (entry.run) run = entry.run;
+      if (entry.route && header) header = { ...header, route: entry.route };
     }
     if (!header || samples.t.length < 2) return null;
     const file = this.courses().find((c) => c.id === header!.courseId);
-    const course = file && new Course(file);
+    const course = file && asRidden(openCourse(file), header);
     if (run) header = { ...header, workout: WorkoutRun.restore(run).record() };
     const ride = summarize(header, samples, efforts, (d) => course?.elevation(d) ?? 0, course && header.laps ? finishOf(course, header.laps, header.finishDistance) : Infinity);
     return { ride, run };
@@ -240,7 +242,7 @@ export class Store {
     if (!file) throw new Error('The course for this ride was deleted, so its FIT file cannot be made.');
     const p = this.fitName(ride);
     fs.mkdirSync(this.fitDir, { recursive: true });
-    fs.writeFileSync(p, encodeFit(ride, new Course(file)));
+    fs.writeFileSync(p, encodeFit(ride, asRidden(openCourse(file), ride)));
     return p;
   }
 }

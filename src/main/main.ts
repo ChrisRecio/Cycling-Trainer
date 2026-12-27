@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { DEVICE_KINDS, DEVICE_NAMES, type AntEvent, type RecoveredRide, type SavedDevice, type Settings } from '../shared/api';
 import type { TrainerData, TrainerLoad } from '../shared/fec';
+import type { Stretch } from '../shared/roads';
 import { drawnCourse, drawnPoints, type Leg, type LonLat } from '../shared/drawn';
 import { parseGpx } from '../shared/gpx';
 import type { Ride, RideHeader, RideSamples } from '../shared/rides';
@@ -265,7 +266,7 @@ function registerIpc(): void {
     awake ??= powerSaveBlocker.start('prevent-display-sleep');
     store.beginRide(h);
   });
-  handle('logRide', (rows: RideSamples, efforts: SegmentEffort[], run?: RunState | null) => store.logRide(rows, efforts, run));
+  handle('logRide', (rows: RideSamples, efforts: SegmentEffort[], run?: RunState | null, route?: Stretch[]) => store.logRide(rows, efforts, run, route));
   handle('endRide', (ride: Ride) => {
     rideOver();
     if (closing) setImmediate(() => win?.close());

@@ -18,11 +18,11 @@ import { Mirror } from './mirror';
 import { Leaves, Pollen, Spray } from './particles';
 import { Post } from './post';
 import { Rain } from './rain';
-import { HALF, Road, ROAD_CHUNK, vergeHeight } from './road';
+import { HALF, Road, vergeHeight } from './road';
 import { type Drive, pavedBy, Roadside } from './roadside';
 import { haze, installHaze, light, setWeather, Sky } from './sky';
 import { fitShadow, installSunlight, worldAt } from './sunlight';
-import { buildArches, type Sign, Village } from './village';
+import { archMaker, type ArchMaker, buildArches, dropArch, segmentArches, type Sign, Village } from './village';
 import { Water } from './water';
 
 const VIEW_TILES = 6;
@@ -31,6 +31,7 @@ const FAR_VIEW = 9000;
 const ROAD_AHEAD = 1500;
 /** Metres right of the centre line where you ride. */
 export const LANE = 1.6;
+const CLEAR = 25; // metres from a junction to the nearest arch
 const SHADOW_REACH = 85; // metres each side of a point ahead of the rider
 
 export type View = 'chase' | 'rider' | 'side' | 'high';
@@ -98,6 +99,8 @@ export class World {
   private readonly landFar: THREE.Material;
   private readonly environment: THREE.WebGLRenderTarget;
   private readonly signs: Sign[];
+  /** On connected roads arches are put up as the way ahead becomes known. */
+  private readonly arches: { make: ArchMaker; up: Map<string, Sign> } | null;
   private readonly tiles = new Map<string, Tile>();
   private readonly farTiles = new Map<string, THREE.Mesh>();
   private readonly roads = new Map<number, THREE.Group>();
@@ -126,6 +129,7 @@ export class World {
   private readonly eyeline = new Eyeline();
   private readonly resize: ResizeObserver;
 
+  /** `course` is the road the world is built around. The ride may take its own way over it. */
   constructor(private readonly course: Course, session: RideSession, private readonly host: HTMLElement, assets: WorldAssets, detail: Detail = 'full', mine: CyclistLook, weather: Weather = 'day') {
     setWeather(weather); // before anything that writes a shader
     installHaze();
@@ -181,7 +185,8 @@ export class World {
     }, this.paved);
     this.water = new Water(this.ground.lakes, t.ripples);
     this.moving.add(this.forest.near, this.grass.mesh, ...this.water.meshes.map((m) => m.mesh));
-    this.signs = buildArches(course, session.timer.segments, { start: session.start, finish: session.line });
+    this.arches = course.endless ? { make: archMaker(), up: new Map() } : null;
+    this.signs = this.arches ? [] : buildArches(course, session.timer.segments, { start: session.start, finish: session.line });
     for (const sign of this.signs) this.moving.add(sign.object);
 
     const rider = (look: CyclistLook) => {
@@ -250,31 +255,33 @@ export class World {
   }
 
   /** Build everything in view at once, for the start of a ride. */
-  preload(distance: number): void {
-    const p = this.course.centre(distance);
+  preload(session: RideSession): void {
+    const p = session.course.centre(session.distance);
     while (this.streamTiles(p.x, p.y, 1000)) { /* until nothing is missing */ }
     this.streamFar(p.x, p.y, Infinity);
-    this.streamRoad(distance, Infinity);
+    this.streamRoad(session, Infinity);
+    this.putUpArches(session);
   }
 
   /** Where a rider is, `lane` metres to their own right of the middle. `way` turns them round to the left. */
-  private place(d: number, lane: number, way = 1): Placed {
-    const a = this.course.lane(d - 0.6, lane * way);
-    const b = this.course.lane(d + 0.6, lane * way);
+  private place(course: Course, d: number, lane: number, way = 1): Placed {
+    const a = course.lane(d - 0.6, lane * way);
+    const b = course.lane(d + 0.6, lane * way);
+    for (const p of [a, b]) p.z = this.road.heightAt(p.x, p.y) ?? p.z;
     const run = Math.hypot(b.x - a.x, b.y - a.y);
     return {
       x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, z: (a.z + b.z) / 2 - 0.02,
-      heading: (run > 0.02 ? Math.atan2(b.y - a.y, b.x - a.x) : this.course.segmentHeading(d)) + (Math.PI * (1 - way)) / 2,
+      heading: (run > 0.02 ? Math.atan2(b.y - a.y, b.x - a.x) : course.segmentHeading(d)) + (Math.PI * (1 - way)) / 2,
       pitch: way * Math.atan2(b.z - a.z, Math.max(run, 0.8)),
     };
   }
 
   render(session: RideSession, dt: number): void {
-    const { distance } = session;
+    const { distance, course } = session;
     const running = session.running;
     this.way ??= session.dir;
     this.way += Math.max(-dt, Math.min(dt, session.dir - this.way)); // two seconds for the whole turn
-    const me = this.place(distance, LANE, this.way);
+    const me = this.place(course, distance, LANE, this.way);
     this.keepPace(dt);
     this.seconds += dt;
     for (const x of [this.forest, this.grass, this.water]) x.tick(this.seconds);
@@ -284,7 +291,8 @@ export class World {
     // Spread the building work out.
     if (this.frame % 4 === 0) this.streamTiles(me.x, me.y, 1);
     if (this.frame % 4 === 2) this.streamFar(me.x, me.y, 1);
-    if (this.frame % 4 === 3) this.streamRoad(distance, 1);
+    if (this.frame % 4 === 3) this.streamRoad(session, 1);
+    if (this.frame % 40 === 20) this.putUpArches(session);
     this.frame++;
     this.moveCamera(me, dt);
     this.aimEyeline(me);
@@ -294,8 +302,7 @@ export class World {
     for (const o of this.moving.children) {
       o.position.set(o.userData.wx - me.x, -me.z, -(o.userData.wy - me.y));
     }
-    for (const sign of this.signs) {
-      const o = sign.object;
+    for (const { object: o } of this.arches?.up.values() ?? this.signs) {
       o.visible = Math.hypot(o.position.x, o.position.z) < 900;
     }
 
@@ -303,15 +310,16 @@ export class World {
     this.player.group.visible = this.view !== 'rider';
     this.player.animate(running ? dt : 0, session.speed, session.input.cadence || (session.input.power > 0 ? 80 : 0), this.tuck);
     session.bots.bots.forEach((b, i) => {
-      const near = Math.abs(b.d - distance) < 700;
+      const own = b.on ?? course; // riders who took another way at a junction
+      const near = own === course ? Math.abs(b.d - distance) < 700 : Math.hypot(own.centre(b.d).x - me.x, own.centre(b.d).y - me.y) < 700;
       this.bots[i].group.visible = near;
       if (!near) return;
       // Move aside when level with you.
-      const level = b.dir === session.dir ? Math.max(0, 1 - Math.abs(b.d - distance) / 5) : 0;
+      const level = own === course && b.dir === session.dir ? Math.max(0, 1 - Math.abs(b.d - distance) / 5) : 0;
       const lane = b.offset + (b.offset < LANE ? -1 : 1) * Math.max(0, 0.9 - Math.abs(b.offset - LANE)) * level;
-      this.pose(this.bots[i], this.place(b.d, lane, b.dir), me);
+      this.pose(this.bots[i], this.place(own, b.d, lane, b.dir), me);
       this.bots[i].seenFrom(this.bots[i].group.position.distanceTo(this.camera.position));
-      this.bots[i].cruise(running ? dt : 0, b.speed, b.cadence, b.dir * this.course.gradeAt(b.d));
+      this.bots[i].cruise(running ? dt : 0, b.speed, b.cadence, b.dir * own.gradeAt(b.d));
     });
     if (this.ghost && !session.ghost) this.ghost.group.visible = false;
     if (this.ghost && session.ghost) {
@@ -319,9 +327,9 @@ export class World {
       const near = Math.abs(d - distance) < 700;
       this.ghost.group.visible = near;
       if (near) {
-        this.pose(this.ghost, this.place(d, 0.5), me);
+        this.pose(this.ghost, this.place(course, d, 0.5), me);
         this.ghost.seenFrom(this.ghost.group.position.distanceTo(this.camera.position));
-        this.ghost.cruise(running ? dt : 0, session.speed, 82, this.course.gradeAt(d));
+        this.ghost.cruise(running ? dt : 0, session.speed, 82, course.gradeAt(d));
       }
     }
     this.rain?.update(me, dt);
@@ -548,36 +556,77 @@ export class World {
     }
   }
 
-  private streamRoad(distance: number, budget: number): void {
+  private streamRoad(session: RideSession, budget: number): void {
     const { course } = this;
-    const span = ROAD_CHUNK * course.step;
-    const lap = course.lapDistance(distance);
-    const keep = new Set<number>();
-    // Nearby road counts even when it belongs to another part of the course.
-    const p = course.centre(distance);
+    const lap = course.lapDistance(session.distance);
+    const p = session.course.centre(session.distance);
+    // On one course the nearest pieces are those next along it; among connected roads, those nearest you.
+    const wanted = new Map<number, number>();
     for (let c = 0; c < this.road.count; c++) {
-      const mid = Math.min(course.n - 1, c * ROAD_CHUNK + ROAD_CHUNK / 2);
-      let ahead = c * span - lap;
+      const mid = this.road.middle(c);
+      const off = Math.hypot(mid.x - p.x, mid.y - p.y);
+      if (course.endless) {
+        if (off < ROAD_AHEAD) wanted.set(c, off);
+        continue;
+      }
+      const { from, to } = this.road.piece(c)!;
+      let ahead = from * course.step - lap;
+      const order = Math.abs(ahead);
       if (course.isLoop && ahead < -course.lapLength / 2) ahead += course.lapLength;
-      const near = Math.hypot(course.x[mid] - p.x, course.y[mid] - p.y) < ROAD_AHEAD;
-      if (near || (ahead > -span && ahead < 400)) keep.add(c);
+      // Nearby road counts even when it belongs to another part of the course.
+      if (off < ROAD_AHEAD || (ahead > -(to - from) * course.step && ahead < 400)) wanted.set(c, order);
     }
     for (const [c, g] of this.roads) {
-      if (keep.has(c)) continue;
+      if (wanted.has(c)) continue;
       this.moving.remove(g);
       release(g);
       this.roads.delete(c);
     }
-    const near = (c: number) => Math.abs(c * span - lap);
-    for (const c of [...keep].sort((a, b) => near(a) - near(b))) {
+    for (const [c] of [...wanted].sort((a, b) => a[1] - b[1])) {
       if (this.roads.has(c)) continue;
       if (budget-- <= 0) break;
       const g = this.road.chunk(c);
-      const from = c * ROAD_CHUNK;
-      for (const o of this.village.power(from, Math.min(course.n - 1, from + ROAD_CHUNK), g.userData.wx, g.userData.wy, (i) => this.road.isRepeated(i))) g.add(o);
-      for (const o of this.roadside.along(from, Math.min(course.n - 1, from + ROAD_CHUNK), g.userData.wx, g.userData.wy, (i) => this.road.isRepeated(i))) g.add(o);
+      const piece = this.road.piece(c);
+      const { wx, wy } = g.userData;
+      if (piece) {
+        const hidden = (i: number) => this.road.isRepeated(i);
+        for (const o of this.village.power(piece.from, piece.to, wx, wy, hidden)) g.add(o);
+        for (const o of this.roadside.along(piece.from, piece.to, wx, wy, hidden)) g.add(o);
+      }
+      // No grass through the tarmac of a junction.
+      for (const r of (g.userData.rim ?? []) as { x: number; y: number }[]) {
+        const steps = Math.ceil(Math.hypot(r.x - wx, r.y - wy) / 0.7);
+        for (const k of pavedBy(Array.from({ length: steps }, (_, i) => ({ x: wx + ((r.x - wx) * i) / steps, y: wy + ((r.y - wy) * i) / steps })))) this.paved.add(k);
+      }
+      if (!piece) this.grass.clear();
       this.roads.set(c, g);
       this.moving.add(g);
+    }
+  }
+
+  /** Arches for the climbs and sprints on the way ahead. Those behind come down once out of sight. */
+  private putUpArches({ course, trail, distance, timer }: RideSession): void {
+    if (!this.arches || !trail) return;
+    const { make, up } = this.arches;
+    const p = course.centre(distance);
+    for (const s of timer.segments) {
+      for (const [i, { d: line, text, color }] of segmentArches(s).entries()) {
+        // Never in the middle of a junction, where other roads would run into it.
+        const [near] = line < CLEAR ? [0] : trail.junctions(line - CLEAR, line + CLEAR);
+        const d = near === undefined ? line : near + (i ? -CLEAR : CLEAR);
+        const at = course.centre(d);
+        const key = `${s.id} ${text}`;
+        if (up.has(key) || Math.abs(d - distance) > 1500 || Math.hypot(at.x - p.x, at.y - p.y) > 950) continue;
+        const sign = make(course, d, text, color);
+        up.set(key, sign);
+        this.moving.add(sign.object);
+      }
+    }
+    for (const [key, sign] of up) {
+      if (Math.hypot(sign.object.userData.wx - p.x, sign.object.userData.wy - p.y) < 1200) continue;
+      this.moving.remove(sign.object);
+      dropArch(sign);
+      up.delete(key);
     }
   }
 
