@@ -16,6 +16,7 @@ import { dot, drawMap, drawProfile, drawSteps, drawTrace } from './ui/charts';
 import { WEATHERS, type WeatherChoice } from '../shared/weather';
 import { FTP_RANGE, onTarget, WorkoutRun, type StepResult, type Workout } from '../shared/workout';
 import { fmt, h, numberField, percentField, setUnits } from './ui/dom';
+import { garminPanel, garminRide, startGarmin } from './ui/garmin';
 import { RiderPreview } from './ui/riderPreview';
 import { RideScreen } from './ui/rideScreen';
 import { goalText, trainingView } from './ui/training';
@@ -520,7 +521,8 @@ function summary(ride: Ride, saved: boolean, note: string, close: () => void, re
             ? h('button', { onClick: () => showBoard(segment, board, ride.id) }, `${fmt.place(place)} of ${board.length}`) : '--'));
       }))) : null,
     ride.demo ? h('p', {}, 'This was a try-out without a trainer, so it does not count towards your best times.') : null,
-    note || saved ? h('p', {}, [note, saved && !ride.demo ? 'To add it to Garmin Connect, open connect.garmin.com, choose Import Data and drop in the FIT file.' : ''].filter(Boolean).join(' ')) : null,
+    note ? h('p', {}, note) : null,
+    saved ? garminRide(ride) : null,
     h('div', { class: 'row' },
       retry ? h('button', { class: 'primary', onClick: retry }, 'Try saving again') : null,
       h('button', { class: retry ? '' : 'primary', onClick: close }, 'Done'),
@@ -757,6 +759,7 @@ function historyTab(): HTMLElement {
       h('td', { class: 'row' },
         h('button', { onClick: () => void openPastRide(r.id) }, 'Summary'),
         h('button', { onClick: () => showFit(r.id) }, 'Show FIT file'),
+        garminRide(r, true),
         h('button', { class: 'danger', onClick: () => deleteRide(r, render) }, 'Delete')))))));
 }
 
@@ -866,7 +869,7 @@ function settingsTab(): HTMLElement {
           note('If the picture still stutters, the ride lowers its sharpness by itself.')),
         h('div', {}, h('button', { onClick: () => { window.api.showPhotos().catch(() => notice('The folder could not be opened.')); } }, 'Show my ride photos')),
         note('Press P during a ride to take one.')),
-      updatePanel()));
+      garminPanel(), updatePanel()));
 }
 
 /* ---------- start-up ---------- */
@@ -902,6 +905,7 @@ async function main(): Promise<void> {
     else renewLinks();
   });
   update = await window.api.updateStatus();
+  await startGarmin();
   window.api.onBleFound((list) => { bleFound = list; if (blePicking) render(); });
   window.reconnectBle = async (kind) => { await devices.connectBle(kind, () => devices.saved(kind)?.id ?? ''); };
   await loadCourses();

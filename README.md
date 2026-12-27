@@ -7,7 +7,7 @@ A single-player Windows game for riding real courses on a smart trainer. The roa
 - **On the road:** climb and sprint segments with a leaderboard of your own efforts, your own past rides as ghosts, simulated riders for company, and pace partners who hold the W/kg you choose.
 - **The view:** the real hills, mountains and lakes around every bundled course, with forests, grass, houses, road signs, riders and light drawn in detail. Choose your bike, jersey, helmet and rider in Settings. There is also a lighter option for slower PCs.
 - **Workouts:** a library with warm-ups, intervals and cool-downs, a builder for your own, and two FTP tests. The trainer holds the target power.
-- **Your data:** every ride is saved as a FIT file in `Documents\Cycling Trainer`, ready to import into Garmin Connect.
+- **Your data:** every ride is saved as a FIT file in `Documents\Cycling Trainer`, and can be sent to Garmin Connect by itself.
 
 ## Install
 
@@ -95,7 +95,11 @@ Drafting behind simulated riders is off unless you turn it on. Trainers read a l
 
 ## Adding a ride to Garmin Connect
 
-Open [connect.garmin.com](https://connect.garmin.com), choose **Import Data**, and drop in the FIT file. **Show FIT file** in the app opens its folder. Automatic upload is not built yet.
+Open **Settings**, choose **Sign in to Garmin** and sign in on Garmin's own page, which opens in a separate Microsoft Edge window. Tick **Remember me** there, or Garmin will ask again sooner. From then on each ride is sent after it is saved. A ride that could not be sent waits, and is tried again when the app next starts or when you choose **Try Garmin again**. Older rides have a **Send to Garmin** button under **Past rides**. Try-outs without a trainer are never sent.
+
+The app never sees your password. Edge keeps the session in a profile that only this app uses, encrypted as for any website, and **Sign out** deletes it. Without Edge, the app uses Chrome. Edge shows in the taskbar while a ride is being sent.
+
+This is unofficial. Garmin gives individuals no way to upload from their own programs, so the app uses Garmin Connect's website, and a change there can break it. Your rides and FIT files are safe either way: open [connect.garmin.com](https://connect.garmin.com), choose **Import Data**, and drop in the FIT file. **Show FIT file** in the app opens its folder.
 
 ## Development
 
@@ -107,6 +111,7 @@ npm start            # build and open the app
 npm test             # unit tests
 npm run test:app     # rides in the real app (run `npm run build` first)
 npm run test:recovery  # cuts rides off in the real app and checks that they survive
+npm run test:garmin    # sends rides to a stand-in for Garmin Connect
 npm run dist         # Windows installer, in release/
 ```
 

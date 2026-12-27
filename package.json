@@ -1,7 +1,7 @@
 {
   "name": "cycling-trainer",
   "productName": "Cycling Trainer",
-  "version": "0.14.0",
+  "version": "0.15.0",
   "description": "Ride real courses indoors on a smart trainer",
   "author": "ChrisRecio",
   "private": true,
@@ -17,6 +17,7 @@
     "test": "vitest run",
     "test:app": "node tests/app/smoke.mjs",
     "test:recovery": "node tests/app/recovery.mjs",
+    "test:garmin": "node tests/app/garmin.mjs",
     "dist": "npm run build && electron-builder --win --x64 --publish never"
   },
   "dependencies": {

@@ -24,8 +24,10 @@ jobs:
       - run: npm run typecheck
       - run: npm test
       - run: npm run build
-      - run: xvfb-run -a -s "-screen 0 1600x900x24" npm run test:app
-      - run: xvfb-run -a -s "-screen 0 1600x900x24" npm run test:recovery
+      # The screen restarts when its last window closes, unless told not to. A check that opens the app again would then find none.
+      - run: xvfb-run -a -s "-screen 0 1600x900x24 -noreset" npm run test:app
+      - run: xvfb-run -a -s "-screen 0 1600x900x24 -noreset" npm run test:recovery
+      - run: xvfb-run -a -s "-screen 0 1600x900x24 -noreset" npm run test:garmin
 
   windows:
     runs-on: windows-latest
@@ -46,14 +48,14 @@ jobs:
           if-no-files-found: error
 
   installed:
-    # The same installer, put through three checks at once.
+    # The same installer, put through four checks at once.
     name: installed (${{ matrix.check }})
     needs: windows
     runs-on: windows-latest
     timeout-minutes: 25
     strategy:
       fail-fast: false
-      matrix: { check: [ride, recovery, update] }
+      matrix: { check: [ride, recovery, garmin, update] }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -75,6 +77,9 @@ jobs:
       - if: matrix.check == 'recovery'
         shell: pwsh
         run: node tests/app/recovery.mjs $env:APP
+      - if: matrix.check == 'garmin'
+        shell: pwsh
+        run: node tests/app/garmin.mjs $env:APP
       - name: Build a newer version for the installed one to find
         if: matrix.check == 'update'
         shell: bash # PowerShell splits the -c options at their dots

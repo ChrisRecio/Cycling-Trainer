@@ -10,11 +10,13 @@ const api = {
   pickBle: (id: string) => ipcRenderer.send('ble-pick', id),
   onEndRide: (fn: () => void) => { ipcRenderer.on('end-ride', () => fn()); },
   onUpdate: (fn: Parameters<Api['onUpdate']>[0]) => { ipcRenderer.on('update', (_e, v) => fn(v)); },
+  onGarmin: (fn: Parameters<Api['onGarmin']>[0]) => { ipcRenderer.on('garmin', (_e, v) => fn(v)); },
   version: __APP_VERSION__,
   ...Object.fromEntries([
     'settings', 'saveSettings', 'courses', 'importGpx', 'deleteCourse', 'workouts', 'saveWorkout', 'deleteWorkout', 'importWorkouts', 'plan', 'savePlan',
     'rides', 'ride', 'deleteRide',
-    'beginRide', 'logRide', 'endRide', 'recovered', 'recoveredSeen', 'showFit', 'savePhoto', 'showPhotos', 'updateStatus', 'checkForUpdate', 'setUpdateKey', 'installUpdate', 'bleReconnect', 'antScan', 'antConnect', 'antStop', 'calibrateAnt',
+    'beginRide', 'logRide', 'endRide', 'recovered', 'recoveredSeen', 'showFit', 'savePhoto', 'showPhotos', 'updateStatus', 'checkForUpdate', 'setUpdateKey', 'installUpdate', 'bleReconnect',
+    'garminStatus', 'garminSignIn', 'garminSignOut', 'garminAuto', 'garminSend', 'garminSendWaiting', 'antScan', 'antConnect', 'antStop', 'calibrateAnt',
   ].map((name) => [name, call(name)])),
 };
 
