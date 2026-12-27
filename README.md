@@ -2,7 +2,7 @@
 
 A single-player Windows game for riding real courses on a smart trainer. The road follows each course's real path and elevation, the trainer gets harder and easier with the hills, and everything stays on your PC.
 
-- **Courses:** Ironman Lake Placid and Ironman Mont-Tremblant (two laps each), nine shorter routes, plus any GPX route you import.
+- **Courses:** Ironman Lake Placid and Ironman Mont-Tremblant (two laps each), nine shorter routes, plus any GPX route you import or route you draw on a map.
 - **Hardware:** ANT+ through a USB stick, or Bluetooth. Built for the Garmin Tacx Flux 2 and a standard heart rate monitor.
 - **On the road:** climb and sprint segments with a leaderboard of your own efforts, your own past rides as ghosts, simulated riders for company, and pace partners who hold the W/kg you choose.
 - **The view:** the real hills, mountains and lakes around every bundled course, with forests, grass, houses, road signs, riders and light drawn in detail. Choose your bike, jersey, helmet and rider in Settings. There is also a lighter option for slower PCs.
@@ -36,6 +36,8 @@ The ride screen shows average speed and kilojoules as you go. Afterwards you get
 During a ride, `A` moves you on and off the aero bars if your bike has them, `U` turns you around, `C` changes the camera, `P` saves a photo of the ride without the numbers to `Pictures\Cycling Trainer`, `H` hides the numbers, `F` shows the frame rate, `F11` fills the screen and `Esc` pauses. The pause menu lists these keys again, and changes the sound and how strongly the trainer imitates the hills. `L` makes the trainer hold the power you are riding at instead of following the hills: the up and down arrows change it by 5 W, and `L` again brings the hills back. **Try without a trainer** lets you look around, with the arrow keys setting your power. Choose which numbers the ride screen shows under **Settings**.
 
 **Turning around** works anywhere on a route. The hills, the trainer and the riders with you follow, and the ride ends at the start line if you go all the way back. A ride you turned around on does not count for whole-route times, and segments are only timed in their usual direction.
+
+**Draw a route:** press **Draw a route…** under the list of routes, click where you want to start and then click along the way. The line follows roads and paths unless you switch that off. **Close the loop** and **Same way back** bring you back to the start. The map, the place search and the roads come from OpenStreetMap services and the heights from the public Terrain Tiles, so those services see which places you look at. The heights are coarser than on the built-in routes: compared with the laser-measured heights of the two Ironman courses, the climbing came out within about 8 percent, but single steep ramps can be off by several percent of grade.
 
 **Phone remote:** switch it on under **Settings**, press **Pair a phone** and scan the code. The phone then shows your numbers and has buttons to pause, change the watts or a workout, skip a step, change the camera and end the ride. It is off until you switch it on. It answers only phones you paired, on your own network, and the connection is not encrypted. Windows asks once whether Cycling Trainer may use the network: allow private networks.
 
@@ -131,7 +133,7 @@ Work starts as a GitHub issue and is merged through a pull request once the chec
 
 ### How the courses were made
 
-The routes are listed in `tools/courses/routes.py`, and each script takes route ids to work on just those. `tools/courses` rebuilds them: `pip install -r requirements.txt`, then `python fetch_roads.py`, `python build_courses.py`, `python fetch_lakes.py` and `python fetch_terrain.py`. Building the courses drops their lakes, so always fetch the lakes again afterwards. The Ironman courses follow the published turn lists along OpenStreetMap roads (through Overture Maps), the shorter routes the roads they are named after. Heights are read every 15 metres from lidar-based government elevation models. The Ironman courses are not Ironman's own GPX files, and a race may change its course from year to year. The land heights and lakes around the courses are real. Trees, houses, fields and power lines are invented, and so are the hills around an imported GPX route.
+The routes are listed in `tools/courses/routes.py`, and each script takes route ids to work on just those. `tools/courses` rebuilds them: `pip install -r requirements.txt`, then `python fetch_roads.py`, `python build_courses.py`, `python fetch_lakes.py` and `python fetch_terrain.py`. Building the courses drops their lakes, so always fetch the lakes again afterwards. The Ironman courses follow the published turn lists along OpenStreetMap roads (through Overture Maps), the shorter routes the roads they are named after. Heights are read every 15 metres from lidar-based government elevation models. The Ironman courses are not Ironman's own GPX files, and a race may change its course from year to year. The land heights and lakes around the courses are real. Trees, houses, fields and power lines are invented, and so are the hills around an imported or drawn route.
 
 ### How the graphics were made
 

@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { DEVICE_KINDS, DEVICE_NAMES, type AntEvent, type RecoveredRide, type SavedDevice, type Settings } from '../shared/api';
 import type { TrainerData, TrainerLoad } from '../shared/fec';
+import { drawnCourse, drawnPoints, type Leg, type LonLat } from '../shared/drawn';
 import { parseGpx } from '../shared/gpx';
 import type { Ride, RideHeader, RideSamples } from '../shared/rides';
 import type { SegmentEffort } from '../shared/segments';
@@ -14,6 +15,7 @@ import { parseZwo } from '../shared/zwo';
 import { AntStick, type AntDevice } from './ant/stick';
 import { openStick } from './ant/usb';
 import { Garmin } from './garmin';
+import { Maps } from './maps';
 import { Remote } from './remote';
 import { Store } from './store';
 import { Updates } from './updates';
@@ -27,6 +29,7 @@ let store: Store;
 let updates: Updates;
 let garmin: Garmin;
 let remote: Remote;
+const maps = new Maps();
 /** The ride the last crash cut off, until the rider has answered. A screen that crashes before that asks again. */
 let recovered: RecoveredRide | null = null;
 let riding = false;
@@ -223,6 +226,15 @@ function registerIpc(): void {
     } catch (e) {
       return { error: (e as Error).message };
     }
+  });
+  handle('mapTile', (zoom: number, x: number, y: number) => maps.tile(zoom, x, y));
+  handle('findPlace', (words: string) => maps.find(words));
+  handle('mapRoute', (from: LonLat, to: LonLat) => maps.route(from, to));
+  handle('drawCourse', async (legs: Leg[], name: string, save: boolean) => {
+    const points = drawnPoints(legs);
+    const course = drawnCourse(points, await maps.heights(points), name, `drawn-${randomUUID()}`);
+    if (save) store.addCourse(course);
+    return course;
   });
   handle('deleteCourse', (id: string) => store.deleteCourse(id));
   handle('workouts', () => store.workouts());

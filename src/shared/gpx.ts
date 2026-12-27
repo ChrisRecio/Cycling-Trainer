@@ -1,12 +1,38 @@
 import { haversine, type CourseFile } from './course';
 
-const SPACING = 15; // metres between output points
+export const SPACING = 15; // metres between output points
 const SMOOTH_SIGMA = 3; // output points; recorded elevation is noisy
 
 function decode(s: string): string {
   return s.replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1')
     .replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"')
     .replace(/&apos;/g, "'").replace(/&amp;/g, '&').trim();
+}
+
+/** The same line with a point every 15 metres. */
+export function evenly(line: [number, number, number][]): [number, number, number][] {
+  const pts: [number, number, number][] = [];
+  const cum: number[] = [];
+  for (const p of line) {
+    const prev = pts[pts.length - 1];
+    const step = prev ? haversine(prev[0], prev[1], p[0], p[1]) : 0;
+    if (prev && step < 0.5) continue;
+    pts.push(p);
+    cum.push((cum[cum.length - 1] ?? 0) + step);
+  }
+  const total = cum[cum.length - 1] ?? 0;
+  if (total < 500) throw new Error('This route is shorter than 500 metres.');
+
+  const n = Math.round(total / SPACING) + 1;
+  const out: [number, number, number][] = [];
+  let j = 0;
+  for (let i = 0; i < n; i++) {
+    const d = (i / (n - 1)) * total;
+    while (j < pts.length - 2 && cum[j + 1] < d) j++;
+    const f = Math.min(1, Math.max(0, (d - cum[j]) / (cum[j + 1] - cum[j])));
+    out.push([0, 1, 2].map((k) => pts[j][k] + f * (pts[j + 1][k] - pts[j][k])) as [number, number, number]);
+  }
+  return out;
 }
 
 /** Turn a GPX track or route into a rideable course. */
@@ -27,30 +53,10 @@ export function parseGpx(xml: string, fallbackName: string, id: string): CourseF
     throw new Error('This GPX file has no elevation, so the trainer could not follow the hills. Export it again with elevation included.');
   }
 
-  const pts: [number, number, number][] = [];
-  const cum: number[] = [];
-  for (const p of withEle) {
-    const prev = pts[pts.length - 1];
-    const step = prev ? haversine(prev[0], prev[1], p[0], p[1]) : 0;
-    if (prev && step < 0.5) continue;
-    pts.push(p);
-    cum.push((cum[cum.length - 1] ?? 0) + step);
-  }
-  const total = cum[cum.length - 1] ?? 0;
-  if (total < 500) throw new Error('This GPX track is shorter than 500 metres.');
-
-  const n = Math.round(total / SPACING) + 1;
-  const out: [number, number, number][] = [];
-  let j = 0;
-  for (let i = 0; i < n; i++) {
-    const d = (i / (n - 1)) * total;
-    while (j < pts.length - 2 && cum[j + 1] < d) j++;
-    const f = Math.min(1, Math.max(0, (d - cum[j]) / (cum[j + 1] - cum[j])));
-    out.push([0, 1, 2].map((k) => pts[j][k] + f * (pts[j + 1][k] - pts[j][k])) as [number, number, number]);
-  }
-  const smooth = smoothElevation(out.map((p) => p[2]));
+  const out = evenly(withEle);
+  const height = smooth(out.map((p) => p[2]), SMOOTH_SIGMA);
   const points = out.map((p, i): [number, number, number] =>
-    [round(p[0], 6), round(p[1], 6), round(smooth[i], 2)]);
+    [round(p[0], 6), round(p[1], 6), round(height[i], 2)]);
 
   const name = /<(?:trk|rte|metadata)>[\s\S]*?<name>([\s\S]*?)<\/name>/i.exec(xml)?.[1];
   return {
@@ -59,14 +65,15 @@ export function parseGpx(xml: string, fallbackName: string, id: string): CourseF
   };
 }
 
-function round(v: number, digits: number): number {
+export function round(v: number, digits: number): number {
   const k = 10 ** digits;
   return Math.round(v * k) / k;
 }
 
-function smoothElevation(z: number[]): number[] {
-  const r = SMOOTH_SIGMA * 3;
-  const k = Array.from({ length: 2 * r + 1 }, (_, i) => Math.exp(-0.5 * ((i - r) / SMOOTH_SIGMA) ** 2));
+/** Heights averaged with a bell-shaped weight `sigma` points wide. */
+export function smooth(z: number[], sigma: number): number[] {
+  const r = sigma * 3;
+  const k = Array.from({ length: 2 * r + 1 }, (_, i) => Math.exp(-0.5 * ((i - r) / sigma) ** 2));
   return z.map((_, i) => {
     let sum = 0;
     let w = 0;

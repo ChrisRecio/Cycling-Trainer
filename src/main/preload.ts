@@ -16,7 +16,7 @@ const api = {
   remoteShow: (state: unknown) => ipcRenderer.send('remoteShow', state),
   version: __APP_VERSION__,
   ...Object.fromEntries([
-    'settings', 'saveSettings', 'courses', 'importGpx', 'deleteCourse', 'workouts', 'saveWorkout', 'deleteWorkout', 'importWorkouts', 'plan', 'savePlan',
+    'settings', 'saveSettings', 'courses', 'importGpx', 'mapTile', 'findPlace', 'mapRoute', 'drawCourse', 'deleteCourse', 'workouts', 'saveWorkout', 'deleteWorkout', 'importWorkouts', 'plan', 'savePlan',
     'rides', 'ride', 'deleteRide',
     'beginRide', 'logRide', 'endRide', 'recovered', 'recoveredSeen', 'showFit', 'savePhoto', 'showPhotos', 'updateStatus', 'checkForUpdate', 'setUpdateKey', 'installUpdate', 'bleReconnect',
     'garminStatus', 'garminSignIn', 'garminSignOut', 'garminAuto', 'garminSend', 'garminSendWaiting', 'remoteStatus', 'remoteSet', 'remotePair', 'remoteForget', 'antScan', 'antConnect', 'antStop', 'calibrateAnt',

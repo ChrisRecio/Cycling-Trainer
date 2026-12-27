@@ -17,6 +17,7 @@ import { WEATHERS, type WeatherChoice } from '../shared/weather';
 import { FTP_RANGE, onTarget, WorkoutRun, type StepResult, type Workout } from '../shared/workout';
 import { fmt, h, numberField, percentField, setUnits } from './ui/dom';
 import { garminPanel, garminRide, startGarmin } from './ui/garmin';
+import { RouteMap } from './ui/routeMap';
 import { remotePanel, startRemote } from './ui/remote';
 import { RiderPreview } from './ui/riderPreview';
 import { RideScreen } from './ui/rideScreen';
@@ -109,7 +110,7 @@ function render(): void {
   if (riding || loading || summaryOpen) return;
   stale = false;
   if (tab !== 'settings') preview.close();
-  const body = { ride: rideTab, workouts: () => workouts.view(), devices: devicesTab, history: historyTab, settings: settingsTab }[tab]();
+  const body = { ride: () => drawing?.el ?? rideTab(), workouts: () => workouts.view(), devices: devicesTab, history: historyTab, settings: settingsTab }[tab]();
   const scrolled = shownTab === tab ? root.querySelector('.course-list')?.scrollTop ?? 0 : 0;
   shownTab = tab;
   root.replaceChildren(
@@ -211,7 +212,7 @@ function estimateLap(c: Course): number {
   return t;
 }
 
-const GROUPS: [CourseKind | undefined, string][] = [['race', 'Race courses'], ['flat', 'Flat'], ['rolling', 'Rolling'], ['climb', 'Climbs'], [undefined, 'Imported']];
+const GROUPS: [CourseKind | undefined, string][] = [['race', 'Race courses'], ['flat', 'Flat'], ['rolling', 'Rolling'], ['climb', 'Climbs'], [undefined, 'Your own routes']];
 
 function rideTab(): HTMLElement {
   const c = course();
@@ -261,6 +262,7 @@ function rideTab(): HTMLElement {
         h('strong', {}, x.file.name), h('em', { title: `At ${Math.round(settings.ftp * 0.7)} W` }, fmt.about(estimateLap(x))), h('span', {}, x.file.location),
         h('span', {}, `${fmt.distU(x.lapLength)}${x.maxLaps > 1 ? ' a lap' : ''}, ${fmt.height(x.gainPerLap)} up`)))] : [];
       }),
+      h('button', { onClick: drawRoute }, 'Draw a route…'),
       h('button', { onClick: () => void importGpx() }, 'Import a GPX route…')),
     h('section', { class: 'course-view' },
       settings.profileSet ? null : profileCard(),
@@ -269,7 +271,7 @@ function rideTab(): HTMLElement {
         h('div', {}, h('h2', {}, c.file.name),
           h('p', {}, `${fmt.distU(finish)}, ${fmt.height(c.gainPerLap * choice.laps)} of climbing. About ${fmt.about(estimateLap(c) * choice.laps)} at ${Math.round(settings.ftp * 0.7)} W.`),
           bestRoute(c, choice.laps)),
-        c.file.id.startsWith('gpx-') ? h('button', {
+        !c.file.kind ? h('button', {
           class: 'danger', onClick: () => confirmDelete(`Remove "${c.file.name}"? Rides on it stay, but can no longer be raced or exported.`, 'Remove route', async () => {
             await window.api.deleteCourse(c.file.id);
             await loadCourses();
@@ -363,6 +365,25 @@ function offerToContinue({ ride, run }: RecoveredRide): void {
   });
   document.body.append(d);
   d.showModal();
+}
+
+let drawing: RouteMap | null = null;
+
+/** Opens the map near the route on screen. */
+function drawRoute(): void {
+  const [lon, lat] = course().file.points[0];
+  const leave = () => { drawing?.close(); drawing = null; render(); };
+  drawing = new RouteMap({
+    at: [lon, lat], onClose: leave,
+    onSaved: async (made) => {
+      await loadCourses();
+      const c = courses.find((x) => x.file.id === made.id);
+      if (c) { selectCourse(c); void save({ courseId: made.id }); }
+      leave();
+      root.querySelector('.course-list .on')?.scrollIntoView({ block: 'nearest' });
+    },
+  });
+  render();
 }
 
 async function importGpx(): Promise<void> {

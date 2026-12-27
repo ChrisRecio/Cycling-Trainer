@@ -7,11 +7,13 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { launch } from './launch.mjs';
+import { mapStandIn } from './mapStandIn.mjs';
 
 const packaged = process.argv[2];
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ct-app-'));
 const shots = process.env.SHOTS;
-const app = await launch(dir, packaged);
+const world = await mapStandIn();
+const app = await launch(dir, packaged, { CYCLING_TRAINER_TEST_MAP: world.url });
 const errors = [];
 const shot = async (page, name) => { if (shots) await page.screenshot({ path: path.join(shots, `${name}.png`) }); };
 /**
@@ -63,6 +65,32 @@ try {
   await shot(page, 'devices-trainer');
   await page.getByRole('button', { name: 'Forget' }).click();
   await page.getByText('Trainer 41234 over ANT+').waitFor({ state: 'detached' });
+
+  // Draw a route on the map, and find it among the routes.
+  await page.getByRole('navigation').getByRole('button', { name: 'Ride', exact: true }).click();
+  await page.getByRole('button', { name: 'Draw a route…' }).click();
+  await page.getByLabel('Find a place').fill('Lake Placid');
+  await page.getByRole('button', { name: 'Find', exact: true }).click();
+  await page.waitForTimeout(500);
+  const map = page.locator('.draw-map');
+  await map.click({ position: { x: 150, y: 400 } });
+  await page.getByText('Click where the route goes next.').waitFor();
+  await map.click({ position: { x: 600, y: 150 } });
+  await page.getByText(/^\d\.\d+ km, \d+ m of climbing$/).waitFor();
+  await page.getByRole('button', { name: 'Same way back' }).click();
+  await page.getByText(/a loop you can ride for several laps, \d+ m of climbing/).waitFor();
+  await page.getByRole('button', { name: 'Undo' }).click();
+  await page.getByRole('button', { name: 'Close the loop' }).click();
+  await page.getByText(/a loop you can ride for several laps, \d+ m of climbing/).waitFor();
+  await page.getByLabel('Name').fill('My Sunday loop');
+  await shot(page, 'draw');
+  await page.getByRole('button', { name: 'Save route' }).click();
+  await page.getByRole('heading', { name: 'My Sunday loop' }).waitFor();
+  await shot(page, 'drawn-route');
+  assert.ok(world.asked.length > 10 && world.asked.every((a) => /^CyclingTrainer\/[\d.]+$/.test(a.agent)), 'says who is asking');
+  await page.getByRole('button', { name: 'Remove', exact: true }).click();
+  await page.getByRole('button', { name: 'Remove route' }).click();
+  await page.getByRole('heading', { name: 'Ironman Lake Placid' }).waitFor();
 
   await page.getByRole('button', { name: 'Settings' }).click();
   await page.getByRole('checkbox', { name: 'Kilojoules' }).uncheck();
@@ -373,6 +401,7 @@ try {
   failed = true;
   console.error(e, errors);
 } finally {
+  world.close();
   // A failed check can leave a ride going, and closing would then wait for an answer.
   if (failed) {
     const gone = new Promise((done) => { app.process().once('exit', done); });

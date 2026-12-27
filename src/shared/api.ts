@@ -2,6 +2,7 @@ import type { BikeId } from './bikes';
 import { CDA, CRR } from './physics';
 import { DEFAULT_LOOK, type RiderLook } from './riderLook';
 import type { CourseFile } from './course';
+import type { Leg, LonLat, Place } from './drawn';
 import type { GarminStatus } from './garmin';
 import type { RemoteCommand, RemoteState, RemoteStatus } from './remote';
 import type { TrainerData, TrainerLoad } from './fec';
@@ -100,6 +101,13 @@ export interface Api {
   settings(): Promise<Settings>;
   saveSettings(s: Settings): Promise<Settings>;
   courses(): Promise<CourseFile[]>;
+  /** A picture of one square of the map. */
+  mapTile(zoom: number, x: number, y: number): Promise<Uint8Array>;
+  findPlace(words: string): Promise<Place[]>;
+  /** The way by bike along roads and paths. */
+  mapRoute(from: LonLat, to: LonLat): Promise<Leg>;
+  /** The drawn route with its real heights. `save` keeps it. */
+  drawCourse(legs: Leg[], name: string, save: boolean): Promise<CourseFile>;
   importGpx(): Promise<{ course?: CourseFile; error?: string }>;
   deleteCourse(id: string): Promise<void>;
   /** The rider's own workouts; the built-in ones are part of the app. */
