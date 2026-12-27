@@ -6,18 +6,22 @@ import { drawnLook, HAIRS, HELMETS, JERSEYS, SKINS } from '../../shared/riderLoo
 import type { RideSession } from '../../shared/session';
 import type { Weather } from '../../shared/weather';
 import { loadPack, loadTexture } from './assets';
-import { hasAeroBars } from './bike';
+import { hasAeroBars, WHEEL_R, WHEELS } from './bike';
 import { Cyclist, loadRiders, type CyclistLook, type RiderAssets } from './cyclist';
+import { Eyeline } from './eyeline';
 import { Forest, loadForest, type ForestAssets, type Tree } from './forest';
 import { Grass } from './grass';
 import { Ground, type HeightModel } from './ground';
 import { FAR_TILE, type HeightGrid, landGeometry, landMaterial, readGrid, THEMES, TILE } from './land';
 import { hash } from './noise';
+import { Mirror } from './mirror';
+import { Leaves, Pollen, Spray } from './particles';
 import { Post } from './post';
 import { Rain } from './rain';
 import { HALF, Road, ROAD_CHUNK, vergeHeight } from './road';
 import { type Drive, pavedBy, Roadside } from './roadside';
 import { haze, installHaze, light, setWeather, Sky } from './sky';
+import { fitShadow, installSunlight, worldAt } from './sunlight';
 import { buildArches, type Sign, Village } from './village';
 import { Water } from './water';
 
@@ -34,13 +38,13 @@ const VIEWS: View[] = ['chase', 'rider', 'side', 'high'];
 
 export type Detail = 'full' | 'light';
 const DETAIL = {
-  full: { samples: 4, contact: true, shadow: 4096, grass: 9, ratio: 2 },
-  light: { samples: 2, contact: false, shadow: 2048, grass: 3, ratio: 1 },
+  full: { samples: 4, soft: true, contact: true, mirror: true, air: true, shadow: 4096, grass: 9, ratio: 2 },
+  light: { samples: 2, soft: false, contact: false, mirror: false, air: false, shadow: 2048, grass: 3, ratio: 1 },
 };
 
 interface Placed { x: number; y: number; z: number; heading: number; pitch: number }
 
-const SURFACES = ['grass', 'grass-normal', 'litter', 'litter-normal', 'rock', 'rock-normal', 'asphalt', 'asphalt-normal', 'gravel', 'gravel-normal', 'roadwear', 'noise', 'ripples', 'clouds'] as const;
+const SURFACES = ['grass', 'grass-normal', 'litter', 'litter-normal', 'rock', 'rock-normal', 'asphalt', 'asphalt-normal', 'gravel', 'gravel-normal', 'roadwear', 'noise', 'ripples', 'rough', 'rough-road', 'clouds', 'clouds-low', 'clouds-grey'] as const;
 const PICTURES = new Set<string>(['grass', 'litter', 'rock', 'asphalt', 'gravel']); // colours; the rest are data
 
 export interface WorldAssets { riders: RiderAssets; forest: ForestAssets; surface: Record<(typeof SURFACES)[number], THREE.Texture>; land: HeightModel | null }
@@ -51,7 +55,7 @@ let shared: Promise<Omit<WorldAssets, 'land'>> | null = null;
 export async function loadWorld(course: Course): Promise<WorldAssets> {
   shared ??= Promise.all([
     loadRiders(), loadForest((n, color) => loadTexture(n, { color })),
-    Promise.all(SURFACES.map((n) => loadTexture(n, { color: PICTURES.has(n), repeat: n !== 'clouds', anisotropy: 12 }))),
+    Promise.all(SURFACES.map((n) => loadTexture(n, { color: PICTURES.has(n), repeat: !n.startsWith('clouds'), anisotropy: 12 }))),
   ]).then(([riders, forest, list]) => ({
     riders, forest, surface: Object.fromEntries(SURFACES.map((n, i) => [n, list[i]])) as WorldAssets['surface'],
   }));
@@ -89,6 +93,7 @@ export class World {
   private readonly water: Water;
   private readonly sky: Sky;
   private readonly post: Post;
+  private readonly mirror: Mirror | null;
   private readonly landNear: THREE.Material;
   private readonly landFar: THREE.Material;
   private readonly environment: THREE.WebGLRenderTarget;
@@ -104,31 +109,41 @@ export class World {
   private readonly ghost: Cyclist | null = null;
   private readonly sun = new THREE.DirectionalLight();
   private readonly rain: Rain | null;
+  private readonly spray: Spray | null;
+  private readonly pollen: Pollen | null;
+  private readonly leaves: Leaves | null;
   private readonly detail: (typeof DETAIL)[Detail];
   private ratio: number;
   private pace = 1 / 60;
   private paceAge = 0;
   private seconds = 0;
+  private woods = 0;
   private camHeading: number | null = null;
   /** 1 riding along the course and -1 riding back, with every value between during the turn. */
   private way: number | null = null;
   private camPitch = 0;
   private frame = 0;
+  private readonly eyeline = new Eyeline();
   private readonly resize: ResizeObserver;
 
   constructor(private readonly course: Course, session: RideSession, private readonly host: HTMLElement, assets: WorldAssets, detail: Detail = 'full', mine: CyclistLook, weather: Weather = 'day') {
     setWeather(weather); // before anything that writes a shader
     installHaze();
+    installSunlight(SHADOW_REACH, DETAIL[detail].soft);
     this.sun.color.copy(light.sunColor);
     this.sun.intensity = light.sunPower;
     this.rain = light.wet ? new Rain() : null;
-    if (this.rain) this.scene.add(this.rain.mesh);
     this.detail = DETAIL[detail];
+    const { air } = this.detail;
+    this.spray = air && light.wet ? new Spray(WHEELS, WHEEL_R) : null;
+    this.pollen = air && light.beams ? new Pollen() : null;
+    this.leaves = air ? new Leaves() : null;
+    for (const p of [this.rain, this.spray, this.pollen, this.leaves]) if (p) this.scene.add(p.mesh);
     this.renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'high-performance' });
     this.ratio = Math.min(this.detail.ratio, window.devicePixelRatio);
     this.renderer.setPixelRatio(this.ratio);
     this.renderer.shadowMap.enabled = true;
-    this.renderer.shadowMap.type = THREE.PCFShadowMap;
+    this.renderer.shadowMap.type = this.detail.soft ? THREE.BasicShadowMap : THREE.PCFShadowMap; // see sunlight.ts
     this.renderer.toneMapping = THREE.NoToneMapping; // post.ts does it
     this.renderer.info.autoReset = true;
     host.append(this.renderer.domElement);
@@ -136,18 +151,14 @@ export class World {
     this.scene.fog = haze();
     this.sun.castShadow = true;
     this.sun.shadow.mapSize.set(this.detail.shadow, this.detail.shadow);
-    const s = this.sun.shadow.camera;
-    s.left = s.bottom = -SHADOW_REACH;
-    s.right = s.top = SHADOW_REACH;
-    s.near = 10;
-    s.far = 520;
-    this.sun.shadow.bias = -0.0004;
+    fitShadow(this.sun.shadow.camera, SHADOW_REACH);
+    this.sun.shadow.bias = this.detail.soft ? 0 : -0.0004;
     this.sun.shadow.normalBias = 0.04;
     this.sun.shadow.radius = 1.6;
     this.scene.add(this.sun, this.sun.target, this.moving);
 
     const { surface: t } = assets;
-    this.sky = new Sky(t.clouds);
+    this.sky = new Sky(t[light.panorama.name]);
     this.scene.add(this.sky.mesh);
     this.environment = this.sky.environment(this.renderer);
     this.scene.environment = this.environment.texture;
@@ -155,10 +166,10 @@ export class World {
 
     const theme = THEMES[course.file.theme] ?? THEMES.adirondack;
     this.ground = new Ground(course, assets.land);
-    const textures = { grass: t.grass, grassN: t['grass-normal'], litter: t.litter, litterN: t['litter-normal'], rock: t.rock, rockN: t['rock-normal'], gravel: t.gravel, noise: t.noise };
+    const textures = { grass: t.grass, grassN: t['grass-normal'], litter: t.litter, litterN: t['litter-normal'], rock: t.rock, rockN: t['rock-normal'], rough: t.rough, gravel: t.gravel, noise: t.noise };
     this.landNear = landMaterial(textures, theme, false);
     this.landFar = landMaterial(textures, theme, true);
-    this.road = new Road(course, this.ground, { asphalt: t.asphalt, asphaltN: t['asphalt-normal'], wear: t.roadwear, gravel: t.gravel, gravelN: t['gravel-normal'], grass: t.grass, noise: t.noise }, theme.grass);
+    this.road = new Road(course, this.ground, { asphalt: t.asphalt, asphaltN: t['asphalt-normal'], wear: t.roadwear, gravel: t.gravel, gravelN: t['gravel-normal'], grass: t.grass, noise: t.noise, rough: t['rough-road'] }, theme.grass);
     this.forest = new Forest(assets.forest, this.ground, theme.conifers, this.renderer);
     this.village = new Village(course, this.ground);
     this.roadside = new Roadside(course, this.ground, t.gravel, t.noise);
@@ -192,6 +203,7 @@ export class World {
     });
     if (session.ghost) this.ghost = rider({ ...mine, ghost: true });
 
+    this.mirror = this.detail.mirror && this.ground.lakes.length ? new Mirror(this.renderer, this.water) : null;
     this.post = new Post(this.renderer, this.detail.samples, this.detail.contact, light.exposure);
     this.resize = new ResizeObserver(() => this.fit());
     this.resize.observe(host);
@@ -217,6 +229,7 @@ export class World {
     this.renderer.setPixelRatio(this.ratio);
     this.renderer.setSize(w, h);
     this.post.resize();
+    this.mirror?.resize();
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
   }
@@ -266,14 +279,17 @@ export class World {
     this.seconds += dt;
     for (const x of [this.forest, this.grass, this.water]) x.tick(this.seconds);
     this.sky.update(this.seconds);
+    Object.assign(worldAt, { x: me.x, y: -me.y, z: this.seconds });
 
     // Spread the building work out.
     if (this.frame % 4 === 0) this.streamTiles(me.x, me.y, 1);
     if (this.frame % 4 === 2) this.streamFar(me.x, me.y, 1);
     if (this.frame % 4 === 3) this.streamRoad(distance, 1);
     this.frame++;
-    this.forest.gather(me.x, me.y, this.nearTrees(me.x, me.y), this.view === 'high');
-    this.grass.gather(me.x, me.y);
+    this.moveCamera(me, dt);
+    this.aimEyeline(me);
+    this.forest.gather(me.x, me.y, this.nearTrees(me.x, me.y), this.eyeline, this.view === 'high');
+    this.grass.gather(me.x, me.y, this.eyeline);
     this.water.show(me.x, me.y);
     for (const o of this.moving.children) {
       o.position.set(o.userData.wx - me.x, -me.z, -(o.userData.wy - me.y));
@@ -294,6 +310,7 @@ export class World {
       const level = b.dir === session.dir ? Math.max(0, 1 - Math.abs(b.d - distance) / 5) : 0;
       const lane = b.offset + (b.offset < LANE ? -1 : 1) * Math.max(0, 0.9 - Math.abs(b.offset - LANE)) * level;
       this.pose(this.bots[i], this.place(b.d, lane, b.dir), me);
+      this.bots[i].seenFrom(this.bots[i].group.position.distanceTo(this.camera.position));
       this.bots[i].cruise(running ? dt : 0, b.speed, b.cadence, b.dir * this.course.gradeAt(b.d));
     });
     if (this.ghost && !session.ghost) this.ghost.group.visible = false;
@@ -303,13 +320,24 @@ export class World {
       this.ghost.group.visible = near;
       if (near) {
         this.pose(this.ghost, this.place(d, 0.5), me);
+        this.ghost.seenFrom(this.ghost.group.position.distanceTo(this.camera.position));
         this.ghost.cruise(running ? dt : 0, session.speed, 82, this.course.gradeAt(d));
       }
     }
-    this.moveCamera(me, dt);
     this.rain?.update(me, dt);
+    this.pollen?.update(me, dt, this.seconds);
+    if (this.leaves) {
+      if (this.frame % 30 === 1) this.woods = this.ground.forest(me.x, me.y, this.ground.sample(me.x, me.y).roadDistance + 15);
+      this.leaves.update(me, dt, this.seconds, this.woods * 0.5);
+    }
+    this.spray?.update([
+      ...(this.player.group.visible ? [{ group: this.player.group, speed: session.speed }] : []),
+      ...session.bots.bots.map((b, i) => ({ group: this.bots[i].group, speed: b.speed })).filter((b) => b.group.visible)
+        .sort((a, b) => a.group.position.lengthSq() - b.group.position.lengthSq()),
+    ], this.seconds);
     this.aimSun(me);
-    this.drawn = this.post.render(this.scene, this.camera);
+    this.mirror?.render(this.scene, this.camera, [this.grass.mesh, ...[this.rain, this.spray, this.pollen, this.leaves].flatMap((p) => (p ? [p.mesh] : [])), ...this.bots.map((b) => b.group), this.player.group]);
+    this.drawn = this.post.render(this.scene, this.camera, this.sun);
   }
 
   /** The ride as it looks now, without the numbers over it. */
@@ -335,6 +363,15 @@ export class World {
     }
     this.sun.target.position.copy(at);
     this.sun.position.copy(at).addScaledVector(light.sun, 260);
+  }
+
+  /** Works out which of the land around the rider the camera can see. */
+  private aimEyeline(me: Placed): void {
+    const { camera } = this;
+    const f = camera.getWorldDirection(new THREE.Vector3());
+    // Looking down widens the view on the ground.
+    const half = Math.atan(Math.tan((camera.fov * Math.PI) / 360) * camera.aspect / Math.max(0.5, Math.hypot(f.x, f.z)));
+    this.eyeline.aim(me.x + camera.position.x, me.y - camera.position.z, Math.atan2(-f.z, f.x), half);
   }
 
   private pose(c: Cyclist, p: Placed, me: Placed): void {
@@ -552,8 +589,9 @@ export class World {
     for (const c of [this.player, ...this.bots, ...(this.ghost ? [this.ghost] : [])]) c.dispose();
     this.forest.dispose();
     this.grass.dispose();
-    this.rain?.dispose();
+    for (const p of [this.rain, this.spray, this.pollen, this.leaves]) p?.dispose();
     this.post.dispose();
+    this.mirror?.dispose();
     this.environment.dispose();
     this.renderer.dispose();
     this.renderer.forceContextLoss();

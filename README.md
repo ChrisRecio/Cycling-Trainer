@@ -144,7 +144,9 @@ The routes are listed in `tools/courses/routes.py`, and each script takes route 
 - **Weather:** five kinds of light, defined in `src/renderer/world/sky.ts` and chosen before each ride. They change only what you see and hear.
 - **Bikes:** drawn by `src/renderer/world/bike.ts`. Their shapes follow well-known bikes, without brand names or logos on them, and they change nothing about your speed, and neither do the aero bars. This project is not affiliated with any bike maker.
 - **Trees:** `build_trees.mjs` grows them with [EZ-Tree](https://github.com/dgreenheck/ez-tree) by Dan Greenheck (MIT).
-- **Surfaces and sky:** `build_textures.py` uses the pictures that come with EZ-Tree (bark from texturecan.com and Poly Haven) and a rock surface from the aframe-enviropacks package (MIT). It computes the asphalt, clouds, road wear and ripples.
+- **Surfaces and sky:** `build_textures.py` uses the pictures that come with EZ-Tree (bark from texturecan.com and Poly Haven) and a rock surface from the aframe-enviropacks package (MIT). It computes the asphalt, clouds, road wear, ripples and how matt each surface is. There are three skies: scattered clouds, low sun and overcast.
+- **Light and air:** `sunlight.ts` softens shadows with distance and shades the land under passing clouds, `post.ts` adds contact shadows, sunbeams and the colour grade, `mirror.ts` draws the reflections in lakes, and `particles.ts` the pollen, falling leaves and wheel spray. The colour grade of each weather is in `sky.ts`. The lighter graphics option in Settings leaves out all of these but the grade.
+- **Speed:** only trees and grass in view are drawn (`eyeline.ts`), and distant riders and bikes get lighter shapes (`simplify.ts`).
 
 Licence notices are in `src/renderer/public/world/LICENSES.txt`.
 

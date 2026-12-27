@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { Adrift, specks } from './adrift';
 
 const DROPS = 5200;
 const BOX = new THREE.Vector3(26, 13, 26); // metres of air around the camera that hold them
@@ -8,17 +9,10 @@ const FALL = 8.5; // m/s
 export class Rain {
   readonly mesh: THREE.Mesh;
   private readonly uniforms = { drift: { value: new THREE.Vector3() }, slant: { value: new THREE.Vector3() } };
-  private readonly moved = new THREE.Vector3();
-  private last: { x: number; y: number; z: number } | null = null;
+  private readonly air = new Adrift(BOX, this.uniforms.drift.value);
 
   constructor() {
-    const g = new THREE.InstancedBufferGeometry();
-    g.setAttribute('position', new THREE.Float32BufferAttribute([-1, 0, 0, 1, 0, 0, -1, 1, 0, 1, 1, 0], 3));
-    g.setIndex([0, 1, 2, 1, 3, 2]);
-    const seeds = new Float32Array(DROPS * 4);
-    for (let i = 0; i < seeds.length; i++) seeds[i] = Math.random();
-    g.setAttribute('seed', new THREE.InstancedBufferAttribute(seeds, 4));
-    g.instanceCount = DROPS;
+    const g = specks(DROPS, [-1, 0, 0, 1, 0, 0, -1, 1, 0, 1, 1, 0]);
     const box = `vec3(${BOX.toArray().map((v) => v.toFixed(1)).join(', ')})`;
     this.mesh = new THREE.Mesh(g, new THREE.ShaderMaterial({
       uniforms: this.uniforms, transparent: true, depthWrite: false, fog: false, side: THREE.DoubleSide,
@@ -46,18 +40,7 @@ export class Rain {
 
   /** `at` is where the rider is in the world, in metres: east, north and up. */
   update(at: { x: number; y: number; z: number }, dt: number): void {
-    const v = new THREE.Vector3(1.2, -FALL, 0.4); // a light wind
-    this.moved.addScaledVector(v, dt);
-    if (this.last && dt > 0) {
-      const ride = new THREE.Vector3(at.x - this.last.x, at.z - this.last.z, -(at.y - this.last.y));
-      if (ride.length() < 60 * dt + 1) { this.moved.sub(ride); v.addScaledVector(ride, -1 / dt); }
-    }
-    this.last = { ...at };
-    const d = this.uniforms.drift.value;
-    for (const k of ['x', 'y', 'z'] as const) {
-      this.moved[k] = ((this.moved[k] % BOX[k]) + BOX[k]) % BOX[k];
-      d[k] = this.moved[k] / BOX[k];
-    }
+    const v = this.air.move(at, dt, new THREE.Vector3(1.2, -FALL, 0.4)); // a light wind
     this.uniforms.slant.value.copy(v).multiplyScalar(-1 / 40); // as long as a camera's blur would draw them
   }
 

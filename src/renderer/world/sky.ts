@@ -26,17 +26,38 @@ export interface Light {
   exposure: number;
   /** 0 for dry ground, 1 for rain. */
   wet: number;
+  /** Metres that a shadow's edge blurs for each metre between it and what throws it. */
+  sunSize: number;
+  /** How much of the land lies in the shade of passing clouds, 0 to 1. */
+  clouds: number;
+  /** How brightly the air itself shows sunbeams. */
+  beams: number;
+  /** Which picture of clouds fills the sky, and which way its light comes from. */
+  panorama: { name: 'clouds' | 'clouds-low' | 'clouds-grey'; from: number };
+  grade: Grade;
+}
+
+/** The last word on colour, as for a film: each weather has its own. */
+export interface Grade {
+  /** Colour added to the darkest and multiplied into the brightest parts. */
+  shadows: THREE.Color;
+  highlights: THREE.Color;
+  contrast: number;
+  saturation: number;
 }
 
 const from = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z).normalize();
 const c = (r: number, g: number, b: number) => new THREE.Color(r, g, b);
-const CLOUDS_LIT_FROM = Math.atan2(0.48, -0.62); // where the light comes from in clouds.webp
 
+const LOW: Light['panorama'] = { name: 'clouds-low', from: Math.atan2(0.2, -0.93) };
+const GREY: Light['panorama'] = { name: 'clouds-grey', from: Math.atan2(0.32, -0.4) };
 const DAY: Light = {
   sun: from(-0.62, 0.62, 0.48), sunColor: c(1, 0.89, 0.72), sunPower: 5.6,
   haze: c(0.55, 0.7, 0.88), hazeLength: 4200, hazeSun: c(1, 0.88, 0.68),
   zenith: c(0.06, 0.2, 0.6), rim: c(0.86, 0.88, 0.88), glow: c(1, 0.85, 0.62),
-  cloudLit: c(2.8, 2.576, 2.24), cloudShade: c(0.68, 0.78, 0.92), cover: 0, sky: 1.25, exposure: 1.06, wet: 0,
+  cloudLit: c(2.8, 2.576, 2.24), cloudShade: c(0.68, 0.78, 0.92), cover: 0, sky: 1.2, exposure: 1.06, wet: 0,
+  sunSize: 0.0075, clouds: 0.4, beams: 0.12, panorama: { name: 'clouds', from: Math.atan2(0.48, -0.62) },
+  grade: { shadows: c(-0.002, 0.001, 0.006), highlights: c(1.03, 1.0, 0.95), contrast: 1.07, saturation: 1.14 },
 };
 const LIGHTS: Record<Weather, Light> = {
   day: DAY,
@@ -45,24 +66,32 @@ const LIGHTS: Record<Weather, Light> = {
     haze: c(0.66, 0.7, 0.76), hazeLength: 950, hazeSun: c(1.25, 0.98, 0.7),
     zenith: c(0.12, 0.25, 0.52), rim: c(0.98, 0.86, 0.72), glow: c(1, 0.78, 0.5),
     cloudLit: c(2.5, 2.05, 1.65), cloudShade: c(0.46, 0.5, 0.6), sky: 1.25,
+    clouds: 0, beams: 0.32, panorama: LOW,
+    grade: { shadows: c(0.004, 0.006, 0.016), highlights: c(1.05, 0.99, 0.9), contrast: 1.0, saturation: 1.06 },
   },
   evening: {
     ...DAY, sun: from(-0.93, 0.29, 0.2), sunColor: c(1, 0.62, 0.32), sunPower: 4.7,
-    haze: c(0.72, 0.6, 0.58), hazeLength: 3000, hazeSun: c(1.35, 0.78, 0.4),
+    haze: c(0.74, 0.64, 0.56), hazeLength: 3000, hazeSun: c(1.35, 0.78, 0.4),
     zenith: c(0.08, 0.16, 0.4), rim: c(1.05, 0.72, 0.48), glow: c(1.1, 0.62, 0.28),
-    cloudLit: c(2.7, 1.62, 0.95), cloudShade: c(0.46, 0.42, 0.5), sky: 1.6, exposure: 1.15,
+    cloudLit: c(2.7, 1.62, 0.95), cloudShade: c(0.46, 0.43, 0.46), sky: 1.6, exposure: 1.15,
+    clouds: 0, beams: 0.38, panorama: LOW,
+    grade: { shadows: c(0.004, 0.001, 0.007), highlights: c(1.08, 0.98, 0.84), contrast: 1.08, saturation: 1.16 },
   },
   overcast: {
     ...DAY, sun: from(-0.4, 0.85, 0.32), sunColor: c(1, 0.98, 0.95), sunPower: 0.7,
     haze: c(0.6, 0.64, 0.68), hazeLength: 2600, hazeSun: c(0.64, 0.67, 0.7),
     zenith: c(0.44, 0.48, 0.53), rim: c(0.72, 0.74, 0.76), glow: c(0.12, 0.12, 0.11),
     cloudLit: c(1.1, 1.12, 1.15), cloudShade: c(0.42, 0.46, 0.52), cover: 1, sky: 1.35, exposure: 1.05,
+    sunSize: 0.13, clouds: 0, beams: 0, panorama: GREY,
+    grade: { shadows: c(0.0, 0.002, 0.006), highlights: c(0.99, 1.0, 1.02), contrast: 1.06, saturation: 1.08 },
   },
   rain: {
     ...DAY, sun: from(-0.4, 0.85, 0.32), sunColor: c(0.95, 0.98, 1), sunPower: 0.3,
     haze: c(0.42, 0.46, 0.5), hazeLength: 1100, hazeSun: c(0.44, 0.48, 0.52),
     zenith: c(0.27, 0.3, 0.34), rim: c(0.5, 0.53, 0.56), glow: c(0.04, 0.04, 0.04),
     cloudLit: c(0.7, 0.73, 0.77), cloudShade: c(0.25, 0.28, 0.32), cover: 1, sky: 1.35, exposure: 1.15, wet: 1,
+    sunSize: 0.13, clouds: 0, beams: 0, panorama: GREY,
+    grade: { shadows: c(0.0, 0.004, 0.012), highlights: c(0.95, 1.0, 1.05), contrast: 1.08, saturation: 0.98 },
   },
 };
 
@@ -93,7 +122,7 @@ export class Sky {
   private readonly uniforms;
 
   constructor(clouds: THREE.Texture) {
-    const turn = (CLOUDS_LIT_FROM - Math.atan2(light.sun.z, light.sun.x)) / (Math.PI * 2);
+    const turn = (light.panorama.from - Math.atan2(light.sun.z, light.sun.x)) / (Math.PI * 2);
     clouds.generateMipmaps = false;
     clouds.minFilter = THREE.LinearFilter;
     clouds.wrapS = THREE.RepeatWrapping;

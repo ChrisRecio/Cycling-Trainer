@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import { glow } from './forest';
+import type { Eyeline } from './eyeline';
 import { type HeightGrid, readGrid } from './land';
 import { hash, noise } from './noise';
 import { vergeHeight } from './road';
@@ -7,20 +9,34 @@ import { paveKey } from './roadside';
 const CELL = 8;
 const REACH = 46;
 const BLADES = 12;
+const BENT = 19; // metres within which blades are drawn bent; farther ones are single triangles
 
 /** Blades of grass and wild flowers around the rider, bending in the wind. */
 export class Grass {
-  readonly mesh: THREE.Mesh;
+  readonly mesh = new THREE.Group();
   private readonly time = { value: 0 };
   private readonly cells = new Map<number, Float32Array>();
-  private readonly spots: THREE.InstancedBufferAttribute;
-  private readonly geometry = new THREE.InstancedBufferGeometry();
-  private at = { x: Infinity, y: Infinity };
-  private readonly capacity: number;
+  private readonly near: THREE.InstancedBufferGeometry;
+  private readonly far: THREE.InstancedBufferGeometry;
+  private readonly material: THREE.Material;
+  private slice = -1;
 
   constructor(private readonly perMetre: number, tint: THREE.Color, dry: THREE.Color,
     private readonly gridAt: (x: number, y: number) => { grid: HeightGrid; ox: number; oy: number } | null, private readonly paved: Set<number>) {
-    this.capacity = Math.ceil((2 * (REACH + CELL)) ** 2 * perMetre);
+    this.near = this.tuft(true, BENT + CELL * 2);
+    this.far = this.tuft(false, REACH + CELL);
+    const m = this.material = this.blades(tint, dry);
+    for (const g of [this.near, this.far]) {
+      const mesh = new THREE.Mesh(g, m);
+      mesh.frustumCulled = false;
+      mesh.receiveShadow = true;
+      this.mesh.add(mesh);
+    }
+    this.mesh.userData = { wx: 0, wy: 0 };
+  }
+
+  private tuft(bent: boolean, reach: number): THREE.InstancedBufferGeometry {
+    const geometry = new THREE.InstancedBufferGeometry();
     const pos: number[] = [];
     const nor: number[] = [];
     const tip: number[] = [];
@@ -35,7 +51,7 @@ export class Grass {
       const x = Math.cos(a) * r;
       const z = Math.sin(a) * r;
       const base = pos.length / 3;
-      for (const [t, k] of [[0, 1], [0.5, 0.8], [1, 0]]) {
+      for (const [t, k] of bent ? [[0, 1], [0.5, 0.8], [1, 0]] : [[0, 1.4], [1, 0]]) {
         const bend = lean * t * t * h;
         for (const s of k ? [-1, 1] : [0]) {
           pos.push(x + Math.cos(face) * w * k * s - Math.sin(face) * bend, t * h, z + Math.sin(face) * w * k * s + Math.cos(face) * bend);
@@ -43,16 +59,21 @@ export class Grass {
           tip.push(t);
         }
       }
-      index.push(base, base + 1, base + 2, base + 1, base + 3, base + 2, base + 2, base + 3, base + 4);
+      index.push(base, base + 1, base + 2);
+      if (bent) index.push(base + 1, base + 3, base + 2, base + 2, base + 3, base + 4);
     }
-    this.geometry.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-    this.geometry.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
-    this.geometry.setAttribute('tip', new THREE.Float32BufferAttribute(tip, 1));
-    this.geometry.setIndex(index);
-    this.spots = new THREE.InstancedBufferAttribute(new Float32Array(this.capacity * 4), 4);
-    this.spots.setUsage(THREE.DynamicDrawUsage);
-    this.geometry.setAttribute('spot', this.spots);
-    this.geometry.instanceCount = 0;
+    geometry.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    geometry.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
+    geometry.setAttribute('tip', new THREE.Float32BufferAttribute(tip, 1));
+    geometry.setIndex(index);
+    const spots = new THREE.InstancedBufferAttribute(new Float32Array(Math.ceil((2 * reach) ** 2 * this.perMetre) * 4), 4);
+    spots.setUsage(THREE.DynamicDrawUsage);
+    geometry.setAttribute('spot', spots);
+    geometry.instanceCount = 0;
+    return geometry;
+  }
+
+  private blades(tint: THREE.Color, dry: THREE.Color): THREE.Material {
     const m = new THREE.MeshStandardMaterial({ roughness: 0.75, side: THREE.DoubleSide });
     m.onBeforeCompile = (s) => {
       Object.assign(s.uniforms, { time: this.time, cGrass: { value: tint }, cDry: { value: dry } });
@@ -76,7 +97,7 @@ export class Grass {
           vTip = tip;
           vKind = vec3(r2, r1, tall);`);
       s.fragmentShader = s.fragmentShader
-        .replace('#include <common>', '#include <common>\nvarying float vTip; varying vec3 vKind; uniform vec3 cGrass, cDry;')
+        .replace('#include <common>', '#include <common>\nfloat leafLight; varying float vTip; varying vec3 vKind; uniform vec3 cGrass, cDry;')
         .replace('#include <map_fragment>', `
           vec3 blade = mix(vec3(0.085, 0.112, 0.034), vec3(0.2, 0.25, 0.08), vTip * 0.85 + 0.15);
           blade *= mix(cGrass, cDry, smoothstep(0.5, 1.0, vKind.x)) * 1.18;
@@ -86,18 +107,16 @@ export class Grass {
           blade = mix(blade, vKind.x < 0.45 ? vec3(0.85, 0.85, 0.8) : vKind.x < 0.75 ? vec3(0.8, 0.55, 0.04) : vec3(0.35, 0.2, 0.62), bloom);
           diffuseColor.rgb = blade;`)
         .replace('#include <normal_fragment_begin>', 'vec3 normal = normalize(vNormal); vec3 nonPerturbedNormal = normal; float faceDirection = 1.0;')
-        .replace('#include <aomap_fragment>', 'float deep = 0.58 + 0.42 * vTip; reflectedLight.indirectDiffuse *= deep; reflectedLight.indirectSpecular *= 0.3 * deep; reflectedLight.directDiffuse *= deep; reflectedLight.directSpecular *= 0.35;');
+        .replace('#include <aomap_fragment>', 'float deep = 0.58 + 0.42 * vTip; reflectedLight.indirectDiffuse *= deep; reflectedLight.indirectSpecular *= 0.3 * deep; reflectedLight.directDiffuse *= deep; reflectedLight.directSpecular *= 0.35; leafLight = vTip;')
+        .replace('#include <opaque_fragment>', `${glow(0.35)}\n#include <opaque_fragment>`);
     };
-    this.mesh = new THREE.Mesh(this.geometry, m);
-    this.mesh.frustumCulled = false;
-    this.mesh.receiveShadow = true;
-    this.mesh.userData = { wx: 0, wy: 0 };
+    return m;
   }
 
   tick(seconds: number): void { this.time.value = seconds; }
 
   /** Forget planted cells, after the land under them was redrawn. */
-  clear(): void { this.cells.clear(); this.at = { x: Infinity, y: Infinity }; }
+  clear(): void { this.cells.clear(); this.slice = -1; }
 
   private cell(i: number, j: number): Float32Array | null {
     const id = i * 1000003 + j;
@@ -131,35 +150,44 @@ export class Grass {
     return made;
   }
 
-  gather(x: number, y: number): void {
-    if (Math.hypot(x - this.at.x, y - this.at.y) < 3) return;
-    this.at = { x, y };
+  /** Lays out the tufts in view around x, y. */
+  gather(x: number, y: number, eye: Eyeline): void {
+    if (this.slice === eye.version) return;
+    this.slice = eye.version;
     this.mesh.userData.wx = x;
     this.mesh.userData.wy = y;
-    const data = this.spots.array as Float32Array;
-    let k = 0;
+    const pools = [this.near, this.far].map((g) => ({ g, spots: g.attributes.spot as THREE.InstancedBufferAttribute, k: 0 }));
     const ci = Math.floor(x / CELL);
     const cj = Math.floor(y / CELL);
     const span = Math.ceil(REACH / CELL);
     for (let i = ci - span; i <= ci + span; i++) {
       for (let j = cj - span; j <= cj + span; j++) {
-        if (Math.hypot((i + 0.5) * CELL - x, (j + 0.5) * CELL - y) > REACH + CELL * 0.7) continue;
+        const mx = (i + 0.5) * CELL;
+        const my = (j + 0.5) * CELL;
+        const away = Math.hypot(mx - x, my - y);
+        if (away > REACH + CELL * 0.7 || !eye.sees(mx, my, CELL * 0.71)) continue;
         const c = this.cell(i, j);
         if (!c) continue;
-        for (let t = 0; t < c.length && k < this.capacity; t += 4, k++) {
-          data[k * 4] = c[t] - x;
-          data[k * 4 + 1] = c[t + 1];
-          data[k * 4 + 2] = -(c[t + 2] - y);
-          data[k * 4 + 3] = c[t + 3];
+        const pool = pools[away < BENT + CELL / 2 ? 0 : 1];
+        const data = pool.spots.array as Float32Array;
+        for (let t = 0; t < c.length && pool.k < pool.spots.count; t += 4, pool.k++) {
+          data[pool.k * 4] = c[t] - x;
+          data[pool.k * 4 + 1] = c[t + 1];
+          data[pool.k * 4 + 2] = -(c[t + 2] - y);
+          data[pool.k * 4 + 3] = c[t + 3];
         }
       }
     }
-    this.spots.needsUpdate = true;
-    this.geometry.instanceCount = k;
+    for (const { g, spots, k } of pools) {
+      spots.clearUpdateRanges();
+      spots.addUpdateRange(0, k * 4);
+      spots.needsUpdate = true;
+      g.instanceCount = k;
+    }
     if (this.cells.size > 900) {
       for (const id of [...this.cells.keys()].slice(0, 400)) this.cells.delete(id);
     }
   }
 
-  dispose(): void { this.geometry.dispose(); (this.mesh.material as THREE.Material).dispose(); }
+  dispose(): void { for (const x of [this.near, this.far, this.material]) x.dispose(); }
 }

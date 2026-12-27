@@ -3,6 +3,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { loadPack, loadTexture } from './assets';
 import { ridesTucked, type BikeId } from '../../shared/bikes';
 import { HELMETS, JERSEYS, type HelmetId, type JerseyId } from '../../shared/riderLook';
+import { atLevel } from './simplify';
 import { BB, bikeGeometry, CRANK_R, hasAeroBars, partsMaterial, PEDAL_Z, WHEEL_R, WHEELS } from './bike';
 
 /** A rider and road bike facing +X. The body comes from tools/graphics/build_riders.py. */
@@ -230,9 +231,24 @@ function kitMaterial(body: Body, look: CyclistLook): THREE.MeshStandardMaterial 
         float dyed = kit.r + kit.g;
         ${DESIGNS}
         diffuseColor.rgb *= mix(vec3(1.0), mix(jersey, accent, trim), min(1.0, dyed * 1.15)) * mix(vec3(1.0), skinTone, kit.b);`)
-      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = mix(0.72, 0.5, bareSkin);')
+      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = mix(0.72, 0.5 - 0.16 * smoothstep(0.35, 0.8, sin(vWorn.x * 41.0 + vWorn.y * 23.0) * sin(vWorn.y * 57.0 - vWorn.z * 31.0)), bareSkin); // sweat shines in patches')
+      // The knit of the cloth, close up.
+      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+        vec2 knit = vec2(vWorn.x + vWorn.y * 0.6, vWorn.z * 1.4 + vWorn.y * 0.8) * 1400.0;
+        float fine = 1.0 - smoothstep(0.6, 2.2, max(fwidth(knit.x), fwidth(knit.y)));
+        normal = normalize(normal + (viewMatrix * vec4(sin(knit.x + sin(knit.y)), 0.0, sin(knit.y), 0.0)).xyz * 0.16 * fine * (1.0 - bareSkin));`)
       // Light passes a little way into skin, which softens the edge of its shadows.
-      .replace('#include <opaque_fragment>', `outgoingLight += bareSkin * diffuseColor.rgb * vec3(0.10, 0.03, 0.015) * reflectedLight.directDiffuse;
+      .replace('#include <opaque_fragment>', `
+        #if NUM_DIR_LIGHTS > 0
+          float faces = dot(normal, directLight.direction);
+          float lit = 0.3 + 0.7 * clamp(dot(directLight.color, vec3(1.0)) / max(0.001, dot(directionalLights[0].color, vec3(1.0))), 0.0, 1.0);
+          // Red goes deepest, so it comes out furthest past the edge of the light.
+          vec3 bled = clamp((faces + vec3(0.3, 0.17, 0.11)) / (1.0 + vec3(0.3, 0.17, 0.11)), 0.0, 1.0);
+          outgoingLight += bareSkin * diffuseColor.rgb * RECIPROCAL_PI * directionalLights[0].color * lit * max(vec3(0.0), bled * bled - max(0.0, faces)) * vec3(0.8, 0.7, 0.62);
+          // Thin edges, such as ears and fingers, glow with the sun behind them.
+          float rim = pow(1.0 - max(0.0, dot(normal, geometryViewDir)), 3.0) * pow(max(0.0, -dot(geometryViewDir, directLight.direction)), 2.0);
+          outgoingLight += bareSkin * diffuseColor.rgb * directionalLights[0].color * lit * rim * vec3(0.22, 0.08, 0.045);
+        #endif
         #include <opaque_fragment>`);
   };
   m.customProgramCacheKey = () => 'kit';
@@ -255,6 +271,8 @@ export class Cyclist {
   /** Helmet, glasses and hair, which move with the head. */
   private readonly headwear: THREE.Mesh[] = [];
   readonly canTuck: boolean;
+  private readonly shapes: { mesh: THREE.Mesh; full: THREE.BufferGeometry }[] = [];
+  private level = 0;
   private pedal: number;
   private roll = 0;
   /** 0 with hands on the hoods or grips, 1 tucked on the aero bars. */
@@ -319,7 +337,17 @@ export class Cyclist {
     const skeleton = this.keep(new THREE.Skeleton(this.bones, inverses));
     rider.bind(skeleton, new THREE.Matrix4());
     this.body = rider;
+    this.lean.traverse((o) => { if (o instanceof THREE.Mesh) this.shapes.push({ mesh: o, full: o.geometry }); });
     this.animate(0, 0, 0);
+  }
+
+  /** Draws a lighter model when the rider is `away` metres from the camera. The steps are too small to see from there. */
+  seenFrom(away: number): void {
+    const edge = (at: number, from: number) => away > at * (this.level >= from ? 0.9 : 1); // no flicker at the edge
+    const level = edge(48, 2) ? 2 : edge(15, 1) ? 1 : 0;
+    if (level === this.level) return;
+    this.level = level;
+    for (const { mesh, full } of this.shapes) mesh.geometry = atLevel(full, level);
   }
 
   private keep<T extends { dispose(): void }>(x: T): T { this.own.push(x); return x; }

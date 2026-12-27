@@ -4,6 +4,7 @@ import type { Course } from '../../shared/course';
 import type { Ground } from './ground';
 import { hash } from './noise';
 import { HALF } from './road';
+import { grain } from './relief';
 import { canvas, type Spot } from './village';
 
 /** The small things beside a road: signs, driveways, mailboxes and fences. */
@@ -107,7 +108,7 @@ export class Roadside {
   readonly signs: PlacedSign[];
   private readonly faces = new Map<string, THREE.MeshStandardMaterial>();
   private readonly metal = new THREE.MeshStandardMaterial({ color: 0x8d9396, metalness: 0.7, roughness: 0.5, side: THREE.DoubleSide });
-  private readonly timber = new THREE.MeshStandardMaterial({ color: 0x83786a, roughness: 0.95 });
+  private readonly timber = new THREE.MeshStandardMaterial({ color: 0x83786a, roughness: 1, ...grain('x') });
   private readonly paint = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.55 });
   private readonly gravel: THREE.MeshStandardMaterial;
   private readonly post = new THREE.BoxGeometry(0.06, 3.1, 0.05).translate(0.03, 0.95, 0);
