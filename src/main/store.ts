@@ -10,6 +10,7 @@ import { PACE_RANGE } from '../shared/pace';
 import { cleanLook } from '../shared/riderLook';
 import { effortStats, emptySamples, rideTotals, SAMPLE_KEYS, summarize, type Ride, type RideHeader, type RideSamples } from '../shared/rides';
 import type { SegmentEffort } from '../shared/segments';
+import { finishOf } from '../shared/session';
 import { VOLUMES, type Volumes } from '../shared/sounds';
 import { GOAL_MAX, rideStats, type WeeklyGoal } from '../shared/training';
 import { isWeather } from '../shared/weather';
@@ -198,7 +199,7 @@ export class Store {
     const file = this.courses().find((c) => c.id === header!.courseId);
     const course = file && new Course(file);
     if (run) header = { ...header, workout: WorkoutRun.restore(run).record() };
-    const ride = summarize(header, samples, efforts, (d) => course?.elevation(d) ?? 0, false);
+    const ride = summarize(header, samples, efforts, (d) => course?.elevation(d) ?? 0, course && header.laps ? finishOf(course, header.laps) : Infinity);
     return { ride, run };
   }
 

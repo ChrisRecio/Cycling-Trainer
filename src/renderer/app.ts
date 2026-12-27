@@ -297,7 +297,7 @@ function rideTab(): HTMLElement {
           h('select', { disabled: !past.length, onChange: (e: Event) => { choice.ghostId = (e.target as HTMLSelectElement).value; } },
             h('option', { value: '' }, past.length ? 'No' : 'None from this start point yet'),
             ...past.map((r) => h('option', { value: r.id, selected: r.id === choice.ghostId },
-              `${fmt.date(r.startedAt)}, ${fmt.distU(r.distance)} in ${fmt.time(r.seconds)}`)))),
+              `${fmt.date(r.startedAt)}, ${r.finish ? `finished in ${fmt.time(r.finish.seconds)}` : `${fmt.distU(r.distance)} in ${fmt.time(r.seconds)}`}`)))),
         h('label', {}, 'Pace partners',
           h('select', { onChange: (e: Event) => void save({ paceWkg: Number((e.target as HTMLSelectElement).value) }) },
             h('option', { value: 0 }, 'None'),
@@ -576,9 +576,10 @@ function routeResult(ride: Ride, c: Course | undefined): HTMLElement | null {
   const [laps] = mine;
   const board = routeTimes(rides, { id: c.file.id, lapLength: c.lapLength }).get(laps) ?? [];
   const before = board.filter((e) => e.startedAt < ride.startedAt);
-  const gap = before.length ? ride.seconds - before[0].seconds : 0;
+  const { seconds } = mine[1][0];
+  const gap = before.length ? seconds - before[0].seconds : 0;
   return h('div', { class: 'workout-result' },
-    h('strong', {}, `Whole route${c.maxLaps > 1 ? `, ${lapsText(laps)}` : ''}: ${fmt.time(ride.seconds)}`),
+    h('strong', {}, `Whole route${c.maxLaps > 1 ? `, ${lapsText(laps)}` : ''}: ${fmt.time(seconds)}`),
     h('p', {}, !before.length ? 'Your first time for this route.' : gap < 0 ? `A new best, by ${fmt.time(-gap)}.` : `${fmt.time(gap)} off your best at the time.`),
     board.length ? h('button', { onClick: () => showRoute(c, laps, board, ride.id) }, 'All your times') : null);
 }
