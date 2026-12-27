@@ -35,6 +35,8 @@ The ride screen shows average speed and kilojoules as you go. Afterwards you get
 
 During a ride, `A` moves you on and off the aero bars if your bike has them, `U` turns you around, `C` changes the camera, `P` saves a photo of the ride without the numbers to `Pictures\Cycling Trainer`, `H` hides the numbers, `F` shows the frame rate, `F11` fills the screen and `Esc` pauses. The pause menu lists these keys again, and changes the sound and how strongly the trainer imitates the hills. `L` makes the trainer hold the power you are riding at instead of following the hills: the up and down arrows change it by 5 W, and `L` again brings the hills back. **Try without a trainer** lets you look around, with the arrow keys setting your power. Choose which numbers the ride screen shows under **Settings**.
 
+**Voice:** a voice says what comes next, so you do not have to read the screen: workout steps, climbs and sprints, your place and the gaps in a race, the last kilometre and junctions. It uses the voices installed with Windows, so it works without the internet. Choose the speaker, the loudness and what is spoken under **Settings**, or turn it down in the pause menu.
+
 **Pacing plan:** switch on **Show target watts** on the Ride page and choose an effort. The plan asks for more on climbs and less downhill, which is faster than even power for the same strain, and predicts your time with the same physics as the ride. The ride screen shows the target, the next change, and how far ahead of or behind the plan you are.
 
 **Races:** choose a field under **Race simulated riders** on the Ride page: weaker than you, about as strong, or stronger, measured by your FTP per kilogram. Everyone starts together and rides by the same physics as you. They pace themselves for the distance, push on climbs, attack now and then, and sprint for the line in races under about two and a half hours. They do not wait for you. With drafting switched on in Settings they shelter behind each other and form groups; with it off everyone rides alone, as in an Ironman. Your place shows as you ride, and the summary lists every result.
@@ -188,6 +190,7 @@ The routes are listed in `tools/courses/routes.py`, and each script takes route 
 
 - **Riders:** `build_riders.py` poses [MakeHuman](http://www.makehumancommunity.org) bodies (CC0) on the bike and dresses them.
 - **Sounds:** made while you ride by `src/renderer/ui/sound.ts`, from noise and clicks. There are no recordings, so nothing to license. Settings has a loudness for each kind.
+- **Voice:** `src/shared/cues.ts` decides what to say and when, and `src/renderer/ui/voice.ts` says it with Windows' own voices. A new kind of cue needs a line in `CUES`, which gives it a checkbox in Settings, and a call to `voice.say`.
 - **Weather:** five kinds of light, defined in `src/renderer/world/sky.ts` and chosen before each ride. They change only what you see and hear.
 - **Bikes:** drawn by `src/renderer/world/bike.ts`. Their shapes follow well-known bikes, without brand names or logos on them, and they change nothing about your speed, and neither do the aero bars. This project is not affiliated with any bike maker.
 - **Trees:** `build_trees.mjs` grows them with [EZ-Tree](https://github.com/dgreenheck/ez-tree) by Dan Greenheck (MIT).

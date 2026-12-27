@@ -16,6 +16,7 @@ import { asRidden, openCourse, Roads, Trail } from '../shared/roads';
 import { suggestRide } from '../shared/suggest';
 import { ftpShown, rideStats } from '../shared/training';
 import { LIBRARY } from '../shared/workoutLibrary';
+import { CUES } from '../shared/cues';
 import { VOLUMES } from '../shared/sounds';
 import { Devices, type Link } from './devices';
 import { dot, drawMap, drawNetwork, drawStretch, drawProfile, drawSteps, drawTrace } from './ui/charts';
@@ -30,6 +31,7 @@ import { RiderPreview } from './ui/riderPreview';
 import { RideScreen } from './ui/rideScreen';
 import { rideCurve } from './ui/powerCurve';
 import { goalText, trainingView } from './ui/training';
+import { localVoices, onVoices, pickVoice, Voice } from './ui/voice';
 import { WorkoutsTab } from './ui/workouts';
 import { loadWorld, type WorldAssets } from './world/world';
 
@@ -1150,6 +1152,23 @@ function lookFields(): HTMLElement[] {
   ];
 }
 
+/** The voice for spoken cues, with a button to hear it. */
+function voicePanel(): HTMLElement {
+  const { voice } = settings;
+  const set = (patch: Partial<Settings['voice']>) => save({ voice: { ...settings.voice, ...patch } });
+  const voices = localVoices();
+  const now = pickVoice(voices, voice.name);
+  return h('section', { class: 'panel settings-form' }, h('h2', {}, 'Voice'),
+    h('span', { class: 'small' }, now ? 'Tells you what comes next, so you do not have to read it. Set the loudness to 0% for no voice.'
+      : 'Windows has no English voice installed, so nothing is spoken. Add one in the Windows settings, under Time and language, Speech.'),
+    percentField('Voice loudness', voice.loudness, (v) => void set({ loudness: v })),
+    now ? h('label', {}, 'Speaker', h('select', { onChange: (e: Event) => void set({ name: (e.target as HTMLSelectElement).value }) },
+      ...voices.map((v) => h('option', { value: v.name, selected: v === now }, v.name)))) : null,
+    ...CUES.map(({ id, name }) => h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: !voice.off.includes(id),
+      onChange: (e: Event) => void set({ off: (e.target as HTMLInputElement).checked ? settings.voice.off.filter((x) => x !== id) : [...settings.voice.off, id] }) }), name)),
+    now ? h('div', {}, h('button', { onClick: () => new Voice({ ...settings.voice, off: [] }, settings.loudness).say({ kind: 'climbs', text: 'Climb in 300 metres. 2.4 kilometres at 6 percent.' }) }, 'Hear the voice')) : null);
+}
+
 function settingsTab(): HTMLElement {
   const group = (title: string, ...fields: HTMLElement[]) => h('section', { class: 'panel settings-form' }, h('h2', {}, title), ...fields);
   const note = (text: string) => h('span', { class: 'small' }, text);
@@ -1178,6 +1197,7 @@ function settingsTab(): HTMLElement {
         ...VOLUMES.map(({ id, name }) => percentField(name, settings.volumes[id], (v) => void save({ volumes: { ...settings.volumes, [id]: v } }))),
         h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: settings.sound,
           onChange: (e: Event) => void save({ sound: (e.target as HTMLInputElement).checked }) }), 'Play a chime for segments and workout steps')),
+      voicePanel(),
       group('Picture',
         h('label', {}, 'Graphics', h('select', { onChange: (e: Event) => void save({ graphics: (e.target as HTMLSelectElement).value as Settings['graphics'] }) },
           h('option', { value: 'full', selected: settings.graphics === 'full' }, 'Full detail'),
@@ -1226,6 +1246,7 @@ async function main(): Promise<void> {
   await startRemote();
   window.api.onBleFound((list) => { bleFound = list; if (blePicking) render(); });
   window.reconnectBle = async (kind) => { await devices.connectBle(kind, () => devices.saved(kind)?.id ?? ''); };
+  onVoices(() => { if (tab === 'settings') refresh(); });
   await loadCourses();
   await workouts.load();
   rides = await window.api.rides();

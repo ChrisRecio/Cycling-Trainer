@@ -13,6 +13,7 @@ import { effortStats, emptySamples, rideTotals, SAMPLE_KEYS, summarize, type Rid
 import { cleanSeason } from '../shared/season';
 import type { SegmentEffort } from '../shared/segments';
 import { finishOf } from '../shared/session';
+import { cleanVoice } from '../shared/cues';
 import { VOLUMES, type Volumes } from '../shared/sounds';
 import { GOAL_MAX, rideStats, type WeeklyGoal } from '../shared/training';
 import { isWeather } from '../shared/weather';
@@ -39,7 +40,7 @@ export class Store {
 
   settings(): Settings {
     const saved = readJson<Partial<Settings>>(path.join(this.dataDir, 'settings.json')) ?? {};
-    return { ...DEFAULT_SETTINGS, ...saved, volumes: { ...DEFAULT_SETTINGS.volumes, ...saved.volumes }, look: cleanLook(saved.look) };
+    return { ...DEFAULT_SETTINGS, ...saved, volumes: { ...DEFAULT_SETTINGS.volumes, ...saved.volumes }, voice: cleanVoice(saved.voice), look: cleanLook(saved.look) };
   }
 
   saveSettings(s: Settings): Settings {
@@ -53,7 +54,7 @@ export class Store {
       trainerFeel: num(s.trainerFeel, 0, 1, 1), bots: Math.round(num(s.bots, 0, 40, D.bots)),
       paceWkg: s.paceWkg ? num(s.paceWkg, PACE_RANGE.min, PACE_RANGE.max, 0) : 0,
       sound: !!s.sound, loudness: num(s.loudness, 0, 1, D.loudness),
-      volumes: Object.fromEntries(VOLUMES.map(({ id }) => [id, num(s.volumes?.[id], 0, 1, D.volumes[id])])) as Volumes,
+      volumes: Object.fromEntries(VOLUMES.map(({ id }) => [id, num(s.volumes?.[id], 0, 1, D.volumes[id])])) as Volumes, voice: cleanVoice(s.voice),
       graphics: s.graphics === 'light' ? 'light' : 'full', weather: isWeather(s.weather) ? s.weather : D.weather,
       bike: BIKES.some((b) => b.id === s.bike) ? s.bike : D.bike, bikeColor: /^#[0-9a-f]{6}$/i.test(s.bikeColor) ? s.bikeColor : D.bikeColor, look: cleanLook(s.look),
       devices: Array.isArray(s.devices) ? s.devices : [],
