@@ -9,6 +9,7 @@ import { raceEffort, RACE_LEVELS, type RaceLevel, type RaceRecord, type RaceSetu
 import { rivalOf, startList } from '../shared/rivals';
 import { seasonEntries } from '../shared/season';
 import { HAIRS, HELMETS, JERSEYS, SKINS, type RiderLook } from '../shared/riderLook';
+import type { PictureRecord } from '../shared/frames';
 import { caloriesFor, Ghost, leaderboards, placeOf, interpolate, routeTimes, rideTotals, ridden, sectionTimes, type BoardEntry, type Ride } from '../shared/rides';
 import { sectionBetween, sectionChoices, SHORTEST, type Section } from '../shared/section';
 import { finishOf, RideSession } from '../shared/session';
@@ -804,6 +805,7 @@ function summary(ride: Ride, saved: boolean, note: string, close: () => void, re
       }))) : null,
     ride.demo ? h('p', {}, 'This was a try-out without a trainer, so it does not count towards your best times.') : null,
     note ? h('p', {}, note) : null,
+    ride.picture ? h('p', { class: 'small' }, pictureText(ride.picture)) : null,
     saved ? garminRide(ride) : null,
     h('div', { class: 'row' },
       retry ? h('button', { class: 'primary', onClick: retry }, 'Try saving again') : null,
@@ -820,6 +822,10 @@ function summary(ride: Ride, saved: boolean, note: string, close: () => void, re
   new ResizeObserver(() => { for (const [canvas, draw] of charts) draw(canvas); }).observe(el);
   return el;
 }
+
+/** How smoothly the ride was drawn, and what that took. */
+const pictureText = ({ fps, low, busy, sharpness }: PictureRecord): string =>
+  `Picture: ${Math.round(fps)} frames a second${low < fps * 0.8 ? `, and ${Math.round(low)} at its slowest` : ''}${busy === undefined ? '' : `. The graphics card was busy ${Math.round(busy * 100)}% of the time`}${sharpness > 0.985 ? '' : `, at ${Math.round(sharpness * 100)}% sharpness`}.`;
 
 /** Where you came in the race, and everyone's time. */
 function raceResult({ level, riders, results, entries, season }: RaceRecord, demo: boolean): HTMLElement {
@@ -1167,6 +1173,7 @@ function voicePanel(): HTMLElement {
 function settingsTab(): HTMLElement {
   const group = (title: string, ...fields: HTMLElement[]) => h('section', { class: 'panel settings-form' }, h('h2', {}, title), ...fields);
   const note = (text: string) => h('span', { class: 'small' }, text);
+  const lastPicture = rides.find((r) => r.picture)?.picture;
   return h('div', { class: 'settings-layout' },
     h('div', {},
       group('You and your bike', ...bodyFields()),
@@ -1197,7 +1204,8 @@ function settingsTab(): HTMLElement {
         h('label', {}, 'Graphics', h('select', { onChange: (e: Event) => void save({ graphics: (e.target as HTMLSelectElement).value as Settings['graphics'] }) },
           h('option', { value: 'full', selected: settings.graphics === 'full' }, 'Full detail'),
           h('option', { value: 'light', selected: settings.graphics === 'light' }, 'Lighter, for slower PCs')),
-          note('If the picture still stutters, the ride lowers its sharpness by itself.')),
+          note('The ride draws less by itself when your graphics card gets too busy, and more again when it has room.'),
+          lastPicture ? note(`Last ride. ${pictureText(lastPicture)}`) : null),
         h('div', {}, h('button', { onClick: () => { window.api.showPhotos().catch(() => notice('The folder could not be opened.')); } }, 'Show my ride photos')),
         note('Press P during a ride to take one.')),
       garminPanel(), updatePanel()));

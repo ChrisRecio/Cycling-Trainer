@@ -131,6 +131,12 @@ export function installHaze(): void {
 
 export const haze = () => new THREE.FogExp2(light.haze, 1 / light.hazeLength);
 
+/**
+ * What is drawn first hides what comes after it, and hidden land and leaves then cost nothing.
+ * So the picture is drawn from near to far, with the dearest surfaces last.
+ */
+export const ORDER = { road: 1, near: 2, pictures: 3, land: 4, farLand: 5, sky: 10 };
+
 export class Sky {
   readonly mesh: THREE.Mesh;
   private readonly uniforms;
@@ -169,7 +175,7 @@ export class Sky {
     });
     this.mesh = new THREE.Mesh(new THREE.SphereGeometry(10, 48, 32), material);
     this.mesh.frustumCulled = false;
-    this.mesh.renderOrder = 10; // after the land, so hidden sky costs nothing
+    this.mesh.renderOrder = ORDER.sky;
   }
 
   /** The sky as light for everything under it. */

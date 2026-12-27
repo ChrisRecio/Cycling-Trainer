@@ -16,14 +16,16 @@ import { Ground, type HeightModel } from './ground';
 import { FAR_TILE, type GridSpot, type HeightGrid, landGeometry, landMaterial, readGrid, THEMES, TILE } from './land';
 import { type LandmarkData, Landmarks } from './landmarks';
 import { hash } from './noise';
+import { GpuClock } from './gpuClock';
 import { Mirror } from './mirror';
+import { Pace, type Quality, STEPS } from './pace';
 import { Leaves, Pollen, Snow, Spray } from './particles';
 import { Post } from './post';
 import { Rain } from './rain';
 import { HALF, Road, vergeHeight } from './road';
 import { type Drive, pavedBy, Roadside } from './roadside';
 import { installSnow, look, setSeason } from './season';
-import { haze, installHaze, light, setWeather, Sky } from './sky';
+import { haze, installHaze, light, ORDER, setWeather, Sky } from './sky';
 import { fitShadow, installSunlight, worldAt } from './sunlight';
 import { archMaker, type ArchMaker, buildArches, dropArch, segmentArches, type Sign, Village } from './village';
 import { Water } from './water';
@@ -123,9 +125,12 @@ export class World {
   private readonly snow: Snow | null;
   private readonly landmarks: Landmarks | null;
   private readonly detail: (typeof DETAIL)[Detail];
-  private ratio: number;
-  private pace = 1 / 60;
-  private paceAge = 0;
+  private readonly best: number;
+  private readonly pace = new Pace();
+  private quality: Quality = STEPS[0];
+  private readonly clock: GpuClock;
+  /** Milliseconds the graphics card spent on the frames that were finished since the last one. */
+  cardTimes: number[] = [];
   private seconds = 0;
   private woods = 0;
   private camHeading: number | null = null;
@@ -154,8 +159,9 @@ export class World {
     this.snow = light.snowing ? new Snow() : null;
     for (const p of [this.rain, this.spray, this.pollen, this.leaves, this.snow]) if (p) this.scene.add(p.mesh);
     this.renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'high-performance' });
-    this.ratio = Math.min(this.detail.ratio, window.devicePixelRatio);
-    this.renderer.setPixelRatio(this.ratio);
+    this.clock = new GpuClock(this.renderer.getContext() as WebGL2RenderingContext);
+    this.best = Math.min(this.detail.ratio, window.devicePixelRatio);
+    this.renderer.setPixelRatio(this.best);
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = this.detail.soft ? THREE.BasicShadowMap : THREE.PCFShadowMap; // see sunlight.ts
     this.renderer.toneMapping = THREE.NoToneMapping; // post.ts does it
@@ -235,9 +241,20 @@ export class World {
   /** What the weather sounds like: snow falls in silence. */
   get heard(): { weather: Weather; birds: number } { return { weather: light.snowing ? 'overcast' : this.weather, birds: look.birds }; }
 
+  /** What the last timed frame cost the graphics card, in milliseconds. 0 when it can't be timed. */
+  cardMs = 0;
+  /** How far the detail has been lowered, in steps, as `1 of 7` for all of it. */
+  get detailStep(): string { return `${this.pace.step + 1} of ${STEPS.length}`; }
+
   /** Share of full resolution being drawn, 0 to 1. */
-  get sharpness(): number {
-    return this.ratio / Math.min(this.detail.ratio, window.devicePixelRatio);
+  get sharpness(): number { return this.quality.sharpness; }
+
+  /** The picture's size in pixels at full sharpness, and the graphics card that draws it. */
+  get screen(): { width: number; height: number; card?: string } {
+    const gl = this.renderer.getContext();
+    const info = gl.getExtension('WEBGL_debug_renderer_info');
+    const card = info && String(gl.getParameter(info.UNMASKED_RENDERER_WEBGL));
+    return { width: Math.round(this.host.clientWidth * this.best), height: Math.round(this.host.clientHeight * this.best), ...(card && { card }) };
   }
 
   /** Whether your bike has aero bars. */
@@ -251,7 +268,7 @@ export class World {
   private fit(): void {
     const w = Math.max(1, this.host.clientWidth);
     const h = Math.max(1, this.host.clientHeight);
-    this.renderer.setPixelRatio(this.ratio);
+    this.renderer.setPixelRatio(this.best * this.quality.sharpness);
     this.renderer.setSize(w, h);
     this.post.resize();
     this.mirror?.resize();
@@ -259,19 +276,28 @@ export class World {
     this.camera.updateProjectionMatrix();
   }
 
-  /** Draws fewer pixels when the graphics card falls behind, and more again when it catches up. */
+  /** Draws less when the graphics card gets too busy, and more again when it has room. */
   private keepPace(dt: number): void {
-    if (dt <= 0 || dt > 0.25) return;
-    this.pace += (dt - this.pace) * 0.04;
-    this.paceAge += dt;
-    if (this.paceAge < 4) return;
-    const best = Math.min(this.detail.ratio, window.devicePixelRatio);
-    const next = this.pace > 1 / 42 ? Math.max(0.55, this.ratio * 0.85) : this.pace < 1 / 57 ? Math.min(best, this.ratio * 1.1) : this.ratio;
-    this.paceAge = 0;
-    if (Math.abs(next - this.ratio) < 0.01) return;
-    if (next > this.ratio) this.paceAge = -25; // do not hunt up and down
-    this.ratio = next;
-    this.fit();
+    this.cardTimes = this.clock.read();
+    this.cardMs = this.cardTimes.at(-1) ?? this.cardMs;
+    if (this.pace.tick(dt, this.cardTimes)) this.draw(STEPS[this.pace.step]);
+  }
+
+  private draw(q: Quality): void {
+    const { detail } = this;
+    const before = this.quality;
+    this.quality = q;
+    this.grass.thin(q.grass);
+    this.post.smooth(Math.min(detail.samples, q.samples));
+    const size = Math.min(detail.shadow, q.shadow);
+    const { shadow } = this.sun;
+    if (size !== shadow.mapSize.x) {
+      shadow.mapSize.set(size, size);
+      shadow.map?.depthTexture?.dispose();
+      shadow.map?.dispose();
+      shadow.map = null; // made again with the next frame
+    }
+    if (q.sharpness !== before.sharpness) this.fit();
   }
 
   /** Build everything in view at once, for the start of a ride. */
@@ -366,8 +392,10 @@ export class World {
         .sort((a, b) => a.group.position.lengthSq() - b.group.position.lengthSq()),
     ], this.seconds);
     this.aimSun(me);
+    this.clock.begin();
     this.mirror?.render(this.scene, this.camera, [this.grass.mesh, ...[this.rain, this.spray, this.pollen, this.leaves, this.snow].flatMap((p) => (p ? [p.mesh] : [])), ...this.bots.map((b) => b.group), this.player.group]);
     this.drawn = this.post.render(this.scene, this.camera, this.sun);
+    this.clock.end();
   }
 
   /** The ride as it looks now, without the numbers over it. */
@@ -386,7 +414,7 @@ export class World {
     const right = new THREE.Vector3(0, 1, 0).cross(light.sun).normalize();
     const up = light.sun.clone().cross(right);
     const world = new THREE.Vector3(me.x % 4096, me.z % 4096, -(me.y % 4096)).add(at);
-    const texel = (2 * SHADOW_REACH) / this.detail.shadow;
+    const texel = (2 * SHADOW_REACH) / this.sun.shadow.mapSize.x;
     for (const axis of [right, up]) {
       const along = world.dot(axis);
       at.addScaledVector(axis, Math.round(along / texel) * texel - along);
@@ -483,6 +511,7 @@ export class World {
       const oy = w.ty * TILE;
       const { geometry, grid } = landGeometry(this.ground, ox, oy, TILE, w.cells);
       const land = new THREE.Mesh(geometry, this.landNear);
+      land.renderOrder = ORDER.land;
       land.receiveShadow = true;
       land.userData.own = true;
       if (have) {
@@ -572,6 +601,7 @@ export class World {
       const ox = w.tx * FAR_TILE;
       const oy = w.ty * FAR_TILE;
       const m = new THREE.Mesh(landGeometry(this.ground, ox, oy, FAR_TILE, w.dist < 5200 ? 24 : 12, 3).geometry, this.landFar);
+      m.renderOrder = ORDER.farLand;
       m.userData = { wx: ox, wy: oy };
       this.farTiles.set(w.id, m);
       this.moving.add(m);
@@ -662,6 +692,7 @@ export class World {
     this.forest.dispose();
     this.grass.dispose();
     for (const p of [this.rain, this.spray, this.pollen, this.leaves, this.snow]) p?.dispose();
+    this.clock.dispose();
     this.post.dispose();
     this.mirror?.dispose();
     this.environment.dispose();

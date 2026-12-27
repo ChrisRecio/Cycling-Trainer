@@ -1,4 +1,5 @@
 import type { Course } from './course';
+import type { PictureRecord } from './frames';
 import type { PacingRecord } from './pacing';
 import type { RaceRecord } from './race';
 import type { Stretch } from './roads';
@@ -51,6 +52,8 @@ export interface RideSummary {
   route?: Stretch[];
   /** FTP on the day of the ride. */
   ftp?: number;
+  /** How smoothly the ride was drawn. Missing in rides saved before version 0.20. */
+  picture?: PictureRecord;
 }
 
 export interface Ride extends RideSummary {

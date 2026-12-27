@@ -30,7 +30,8 @@ export const worldAt = { x: 0, y: 0, z: 0, w: 0 };
 
 /**
  * A shadow is sharp where it starts and blurs with the distance to what throws it, because the sun is a disc.
- * First look how far up the shade comes from, then blur by that much.
+ * First look how far up the shade comes from, then blur by that much. Leaves and grass are too small and restless to show
+ * the difference, and there are many layers of them, so materials with DAPPLED defined take only a few looks.
  */
 const softShadow = (reach: number) => {
   const metre = 1 / (2 * reach); // of ground, in the shadow picture
@@ -41,13 +42,19 @@ const softShadow = (reach: number) => {
         const float WIDEST = ${Math.min(1.6, light.sunSize * 40).toFixed(3)};
         float phi = dotNoise(gl_FragCoord.xy) * PI2;
         float start = shadowCoord.z - ${(0.05 * deep).toFixed(8)};
+        #ifdef DAPPLED
+        float dim = 0.0;
+        for (int i = 0; i < 4; i++) dim += step(textureLod(shadowMap, shadowCoord.xy + discTap(i, 4, phi) * ${(0.14 * metre).toFixed(8)}, 0.0).r, start - ${(0.14 * slope * deep).toFixed(8)});
+        shadow = 1.0 - dim / 4.0;
+        #else
         float above = 0.0, blockers = 0.0;
         for (int i = 0; i < 8; i++) {
           vec2 tap = discTap(i, 8, phi) * WIDEST;
           float d = textureLod(shadowMap, shadowCoord.xy + tap * ${metre.toFixed(8)}, 0.0).r;
           if (d < start - length(tap) * ${(slope * deep).toFixed(8)}) { above += shadowCoord.z - d; blockers += 1.0; }
         }
-        if (blockers > 0.0) {
+        if (blockers > 7.5) shadow = 0.0; // deep in the shade
+        else if (blockers > 0.0) {
           float blur = clamp(above / blockers * ${(1 / deep).toFixed(1)} * SUN_SIZE, ${(3.2 * reach).toFixed(1)} / shadowMapSize.x, WIDEST);
           float hidden = 0.0;
           for (int i = 0; i < 18; i++) {
@@ -55,7 +62,8 @@ const softShadow = (reach: number) => {
             hidden += step(textureLod(shadowMap, shadowCoord.xy + tap * ${metre.toFixed(8)}, 0.0).r, start - length(tap) * ${(slope * deep).toFixed(8)});
           }
           shadow = 1.0 - hidden / 18.0;
-        }`;
+        }
+        #endif`;
 };
 
 const DISC = `

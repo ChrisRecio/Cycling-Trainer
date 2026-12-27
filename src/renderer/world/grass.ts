@@ -6,6 +6,7 @@ import { hash, noise } from './noise';
 import { vergeHeight } from './road';
 import { paveKey } from './roadside';
 import { look, snowAt, snowy } from './season';
+import { ORDER } from './sky';
 
 const CELL = 8;
 const REACH = 46;
@@ -21,6 +22,7 @@ export class Grass {
   private readonly far: THREE.InstancedBufferGeometry;
   private readonly material: THREE.Material;
   private slice = -1;
+  private share = 1;
 
   constructor(private readonly perMetre: number, tint: THREE.Color, dry: THREE.Color,
     private readonly gridAt: (x: number, y: number) => { grid: HeightGrid; ox: number; oy: number } | null, private readonly paved: Set<number>) {
@@ -31,6 +33,7 @@ export class Grass {
       const mesh = new THREE.Mesh(g, m);
       mesh.frustumCulled = false;
       mesh.receiveShadow = true;
+      mesh.renderOrder = ORDER.near;
       this.mesh.add(mesh);
     }
     this.mesh.userData = { wx: 0, wy: 0 };
@@ -76,6 +79,7 @@ export class Grass {
 
   private blades(tint: THREE.Color, dry: THREE.Color): THREE.Material {
     const m = new THREE.MeshStandardMaterial({ roughness: 0.75, side: THREE.DoubleSide });
+    m.defines = { ...m.defines, DAPPLED: '' };
     m.onBeforeCompile = (s) => {
       Object.assign(s.uniforms, { time: this.time, cGrass: { value: tint.clone().multiply(look.grass) }, cDry: { value: dry.clone().multiply(look.dry) } });
       s.vertexShader = s.vertexShader
@@ -115,6 +119,13 @@ export class Grass {
   }
 
   tick(seconds: number): void { this.time.value = seconds; }
+
+  /** Draws only this share of the grass, from 0 to 1. */
+  thin(share: number): void {
+    if (share === this.share) return;
+    this.share = share;
+    this.slice = -1;
+  }
 
   /** Forget planted cells, after the land under them was redrawn. */
   clear(): void { this.cells.clear(); this.slice = -1; }
@@ -164,22 +175,27 @@ export class Grass {
     const ci = Math.floor(x / CELL);
     const cj = Math.floor(y / CELL);
     const span = Math.ceil(REACH / CELL);
+    const inView: { away: number; i: number; j: number }[] = [];
     for (let i = ci - span; i <= ci + span; i++) {
       for (let j = cj - span; j <= cj + span; j++) {
         const mx = (i + 0.5) * CELL;
         const my = (j + 0.5) * CELL;
         const away = Math.hypot(mx - x, my - y);
-        if (away > REACH + CELL * 0.7 || !eye.sees(mx, my, CELL * 0.71)) continue;
-        const c = this.cell(i, j);
-        if (!c) continue;
-        const pool = pools[away < BENT + CELL / 2 ? 0 : 1];
-        const data = pool.spots.array as Float32Array;
-        for (let t = 0; t < c.length && pool.k < pool.spots.count; t += 4, pool.k++) {
-          data[pool.k * 4] = c[t] - x;
-          data[pool.k * 4 + 1] = c[t + 1];
-          data[pool.k * 4 + 2] = -(c[t + 2] - y);
-          data[pool.k * 4 + 3] = c[t + 3];
-        }
+        if (away <= REACH + CELL * 0.7 && eye.sees(mx, my, CELL * 0.71)) inView.push({ away, i, j });
+      }
+    }
+    // The nearest first, so they hide the others.
+    for (const { away, i, j } of inView.sort((a, b) => a.away - b.away)) {
+      const c = this.cell(i, j);
+      if (!c) continue;
+      const pool = pools[away < BENT + CELL / 2 ? 0 : 1];
+      const data = pool.spots.array as Float32Array;
+      const end = Math.floor((c.length / 4) * this.share) * 4; // they lie about at random, so any part of them is spread evenly
+      for (let t = 0; t < end && pool.k < pool.spots.count; t += 4, pool.k++) {
+        data[pool.k * 4] = c[t] - x;
+        data[pool.k * 4 + 1] = c[t + 1];
+        data[pool.k * 4 + 2] = -(c[t + 2] - y);
+        data[pool.k * 4 + 3] = c[t + 3];
       }
     }
     for (const { g, spots, k } of pools) {

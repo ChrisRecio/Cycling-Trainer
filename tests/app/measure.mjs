@@ -81,8 +81,10 @@ try {
       session.bots.bots.forEach((b, i) => { b.d = at + 6 + i * 9 - 40; });
       ride.step(1, { power: 230, cadence: 88, hr: 150 });
       w.camHeading = null;
-      w.ratio = window.devicePixelRatio;
-      w.fit();
+      // Everything at its best, whatever the ride had lowered it to.
+      const best = w.quality;
+      if (best) w.draw({ sharpness: 1, samples: 4, shadow: 4096, grass: 1 });
+      else { w.ratio = window.devicePixelRatio; w.fit(); }
       ride.drawOnce('chase');
       const gl = w.renderer.getContext();
       const ext = gl.getExtension('EXT_disjoint_timer_query_webgl2');
@@ -115,7 +117,13 @@ try {
       const all = (...f) => () => { const undo = f.map((x) => x()); return () => undo.forEach((u) => u()); };
       const samples = (n) => () => { const old = post.scene.samples; const set = (v) => { post.scene.samples = v; post.scene.dispose(); }; set(n); return () => set(old); };
       const mapSize = (n) => () => { const old = sun.shadow.mapSize.x; const set = (v) => { sun.shadow.mapSize.set(v, v); sun.shadow.map?.depthTexture?.dispose(); sun.shadow.map?.dispose(); sun.shadow.map = null; }; set(n); return () => set(old); };
-      const sharp = (k) => () => { const old = w.ratio; w.ratio = old * k; w.fit(); return () => { w.ratio = old; w.fit(); }; };
+      const sharp = (k) => () => {
+        const { ratio } = w;
+        const quality = best && { sharpness: 1, samples: 4, shadow: 4096, grass: 1 };
+        const set = (x) => { if (quality) w.draw({ ...quality, sharpness: x }); else { w.ratio = ratio * x; w.fit(); } };
+        set(k);
+        return () => set(1);
+      };
       const riders = () => { const old = w.bots.map((b) => b.group); const parents = old.map((g) => g.parent); old.forEach((g) => g.removeFromParent()); return () => old.forEach((g, i) => parents[i].add(g)); };
       const gone = (o) => () => { const p = o.parent; o.removeFromParent(); return () => p.add(o); };
       const cases = {
@@ -135,6 +143,7 @@ try {
         'no far land': flag(w.landFar, 'visible', false),
         'no road': all(...[...w.roads.values()].map((g) => gone(g))),
         'no sky': gone(w.sky.mesh),
+        ...(best && { 'lightest step': () => { w.draw({ sharpness: 0.55, samples: 2, shadow: 2048, grass: 0.3 }); return () => w.draw({ sharpness: 1, samples: 4, shadow: 4096, grass: 1 }); } }),
         '75% sharp': sharp(0.75),
         '50% sharp': sharp(0.5),
       };

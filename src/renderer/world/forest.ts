@@ -4,7 +4,7 @@ import type { Eyeline } from './eyeline';
 import type { Ground } from './ground';
 import { hash, noise, smoothstep } from './noise';
 import { leafColour, look, snowcapped } from './season';
-import { glsl, light } from './sky';
+import { glsl, light, ORDER } from './sky';
 
 /** Trees: full models near the road, lighter models behind them, and pictures of themselves far away. */
 
@@ -119,6 +119,7 @@ export class Forest {
             im.onBeforeRender = () => { im.count = im.userData.seen as number; };
           }
           im.receiveShadow = true;
+          im.renderOrder = ORDER.near;
           im.setColorAt(0, new THREE.Color(1, 1, 1));
           this.near.add(im);
           return im;
@@ -172,6 +173,7 @@ export class Forest {
           reflectedLight.directDiffuse *= 0.45 + 0.55 * vShade; reflectedLight.directSpecular *= 0.45;`)
         .replace('#include <opaque_fragment>', `${glow(0.85)}\n#include <opaque_fragment>`);
     };
+    m.defines = { ...m.defines, DAPPLED: '' };
     m.customProgramCacheKey = () => `leaf${from}${turned}`;
     return snowcapped(m, 0.8, 0.22);
   }
@@ -314,6 +316,7 @@ export class Forest {
     g.boundingSphere = new THREE.Sphere(mid, Math.hypot(tile * 0.75, (hi - lo) / 2));
     const mesh = new THREE.Mesh(g, this.picture);
     mesh.receiveShadow = false;
+    mesh.renderOrder = ORDER.pictures;
     return mesh;
   }
 
@@ -390,19 +393,22 @@ export class Forest {
       pool.leaves.setColorAt(n, c);
       counts[t.kind][level] = n + 1;
     };
+    const around: { t: Tree; d: number }[] = [];
     for (const trees of tiles) {
       for (const t of trees) {
-        const d2 = (t.x - x) ** 2 + (t.y - y) ** 2;
-        if (d2 > (MIDDLE + slack) ** 2) continue;
-        const d = Math.sqrt(d2);
-        const { height, radius } = this.a.models[t.kind];
-        const wide = radius * t.scale;
-        const tall = height * t.scale * t.tall;
-        const seen = eye.sees(t.x, t.y, wide);
-        if (seen && d < NEAR + slack) put(t, 'near');
-        if (seen && d > NEAR - BLEND - slack) put(t, 'far');
-        else if (seen || eye.seesShadow(t.x, t.y, lean.x * tall, lean.y * tall, wide)) hidden.push(t);
+        const d = Math.hypot(t.x - x, t.y - y);
+        if (d <= MIDDLE + slack) around.push({ t, d });
       }
+    }
+    // The nearest first, so they hide the others.
+    for (const { t, d } of around.sort((a, b) => a.d - b.d)) {
+      const { height, radius } = this.a.models[t.kind];
+      const wide = radius * t.scale;
+      const tall = height * t.scale * t.tall;
+      const seen = eye.sees(t.x, t.y, wide);
+      if (seen && d < NEAR + slack) put(t, 'near');
+      if (seen && d > NEAR - BLEND - slack) put(t, 'far');
+      else if (seen || eye.seesShadow(t.x, t.y, lean.x * tall, lean.y * tall, wide)) hidden.push(t);
     }
     const seen = counts.map((n) => n.far);
     for (const t of hidden) put(t, 'far');
