@@ -1,9 +1,13 @@
 import type { Course } from './course';
+import type { PictureRecord } from './frames';
 import type { PacingRecord } from './pacing';
+import type { RiderBody } from './physics';
 import type { RaceRecord } from './race';
 import type { Stretch } from './roads';
 import type { Section } from './section';
 import type { SegmentEffort } from './segments';
+import type { Season } from './timeOfYear';
+import type { Weather } from './weather';
 import type { WorkoutRecord } from './workout';
 
 /** One second of riding. Columns are parallel arrays to keep ride files small. */
@@ -51,14 +55,20 @@ export interface RideSummary {
   route?: Stretch[];
   /** FTP on the day of the ride. */
   ftp?: number;
+  /** How smoothly the ride was drawn. Missing in rides saved before version 0.20. */
+  picture?: PictureRecord;
+  /** What a replay needs to look as the ride did. Missing in rides saved before version 0.20. */
+  scene?: RideScene;
 }
+
+export interface RideScene { weather: Weather; season: Season; body: RiderBody; drafting: boolean }
 
 export interface Ride extends RideSummary {
   samples: RideSamples;
   efforts: SegmentEffort[];
 }
 
-export type RideHeader = Pick<Ride, 'id' | 'courseId' | 'courseName' | 'startedAt' | 'startDistance' | 'finishDistance' | 'demo' | 'workout' | 'race' | 'pacing' | 'laps' | 'route' | 'ftp'>;
+export type RideHeader = Pick<Ride, 'id' | 'courseId' | 'courseName' | 'startedAt' | 'startDistance' | 'finishDistance' | 'demo' | 'workout' | 'race' | 'pacing' | 'laps' | 'route' | 'ftp' | 'scene'>;
 
 export function emptySamples(): RideSamples {
   return { t: [], wall: [], d: [], power: [], hr: [], cadence: [], speed: [] };
@@ -212,17 +222,21 @@ export class Ghost {
   readonly finalDistance: number;
 
   constructor(readonly ride: Pick<Ride, 'samples' | 'startedAt'>, startDistance: number) {
-    // Up to where the rider turned round to cool down.
-    const back = ride.samples.d.findIndex((x, i, d) => i > 0 && x < d[i - 1]);
-    const d = this.d = back < 0 ? ride.samples.d : ride.samples.d.slice(0, back);
+    const d = this.d = Ghost.wayOut(ride);
     const t = this.t = ride.samples.t.slice(0, d.length);
     if (!Ghost.covers(ride, startDistance)) throw new Error('That ride does not pass your start point.');
     this.t0 = interpolate(d, t, startDistance);
     this.finalDistance = d[d.length - 1];
   }
 
+  /** Up to where the rider turned round to cool down. */
+  private static wayOut({ samples: { d } }: Pick<Ride, 'samples'>): number[] {
+    const back = d.findIndex((x, i) => i > 0 && x < d[i - 1]);
+    return back < 0 ? d : d.slice(0, back);
+  }
+
   static covers(ride: Pick<Ride, 'samples'>, startDistance: number): boolean {
-    const { d } = ride.samples;
+    const d = Ghost.wayOut(ride);
     return d.length > 1 && d[0] <= startDistance + 20 && d[d.length - 1] > startDistance + 20;
   }
 

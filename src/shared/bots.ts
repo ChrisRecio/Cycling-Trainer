@@ -17,6 +17,8 @@ export interface Bot {
   offset: number;
   color: number;
   phase: number;
+  /** Over the finish line of a race, and only riding on. */
+  finished?: boolean;
   /** The road this rider is on when you took another one. */
   on?: Trail;
 }

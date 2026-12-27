@@ -48,4 +48,11 @@ describe('ride photos', () => {
   it('refuses anything that is not a JPEG', () => {
     expect(() => newStore().store.savePhoto(new Uint8Array([1, 2, 3]), 'x')).toThrow('not a picture');
   });
+
+  it('have clips of replays beside them, in a folder of their own', () => {
+    const { dir, store } = newStore();
+    const clip = new Uint8Array([0, 0, 0, 8, 0x66, 0x74, 0x79, 0x70]);
+    expect(path.relative(dir, store.saveClip(clip, 'Hill', new Date(2026, 11, 27, 9, 5, 7)))).toBe(path.join('data', 'clips', '2026-12-27 090507 Hill.mp4'));
+    expect(() => store.saveClip(picture, 'Hill')).toThrow('not a video');
+  });
 });

@@ -3,6 +3,7 @@ import type { RideNumber, Settings } from '../../shared/api';
 import type { Course } from '../../shared/course';
 import { Announcer, JUNCTION_SEEN, type Cue } from '../../shared/cues';
 import { LOCK_STEP, PowerLock } from '../../shared/powerHold';
+import { FrameLog } from '../../shared/frames';
 import { placeOf, SAMPLE_KEYS, type Ride, type RideSamples } from '../../shared/rides';
 import { FuelReminders, reminderText, type Fuel, type Reminder } from '../../shared/rehearsal';
 import type { PaceState } from '../../shared/pace';
@@ -31,6 +32,8 @@ const REMINDER_FOR = 60; // seconds of riding that a reminder stays on the plan'
 const HINTS_FOR = 40; // seconds of riding before the list of keys goes away
 /** Shortest time between drawn frames, ms. A 60 Hz screen draws every frame; a 144 Hz one every second frame, so the graphics card can rest. */
 const FRAME_GAP = 13;
+/** The same while paused, when nothing moves. */
+const PAUSED_GAP = 500;
 
 export interface RideScreenOptions {
   session: RideSession;
@@ -60,6 +63,8 @@ export class RideScreen {
   private drawnAt = 0;
   /** When recent frames were drawn, for the frame rate display. */
   private frames: number[] = [];
+  private readonly frameLog = new FrameLog();
+  private wasPaused = true;
   private readonly rate = h('span', { hidden: true });
   private readonly hints = h('span', {});
   private readonly keys = h('ul', { class: 'keys' });
@@ -180,12 +185,19 @@ export class RideScreen {
 
   private frame = (now = performance.now()): void => {
     this.raf = requestAnimationFrame(this.frame);
-    if (now - this.drawnAt < FRAME_GAP) return;
+    const { paused } = this.o.session;
+    const gap = now - this.drawnAt;
+    if (gap < (paused ? PAUSED_GAP : FRAME_GAP)) return;
     this.drawnAt = now;
     this.frames.push(now);
     const dt = this.advance();
     if (this.ended) return;
-    this.world.render(this.o.session, dt);
+    this.world.render(this.o.session, paused ? 0 : dt);
+    if (!paused && !this.wasPaused) {
+      this.frameLog.add(gap, this.world.sharpness);
+      for (const ms of this.world.cardTimes) this.frameLog.addCard(ms);
+    }
+    this.wasPaused = paused;
     if (performance.now() - this.hudAt > 200) { this.hudAt = performance.now(); this.drawHud(); this.showRate(now); }
   };
 
@@ -194,7 +206,7 @@ export class RideScreen {
     this.frames = this.frames.filter((t) => t > now - 1000);
     if (this.rate.hidden) return;
     const longest = this.frames.reduce((most, t, i) => (i ? Math.max(most, t - this.frames[i - 1]) : 0), 0);
-    this.rate.textContent = `${this.frames.length} fps, slowest frame ${Math.round(longest)} ms, sharpness ${Math.round(this.world.sharpness * 100)}%`;
+    this.rate.textContent = `${this.frames.length} fps, slowest frame ${Math.round(longest)} ms, sharpness ${Math.round(this.world.sharpness * 100)}%${this.world.cardMs ? `, graphics card ${this.world.cardMs.toFixed(1)} ms a frame, detail ${this.world.detailStep}` : ''}`;
   }
 
   private input(): RiderInput {
@@ -416,6 +428,7 @@ export class RideScreen {
 
   /** Do what a key stands for. True when it means something. */
   private press(e: Pick<KeyboardEvent, 'key' | 'repeat' | 'ctrlKey'>): boolean {
+    this.drawnAt = 0; // show what it did at once, also while paused
     if (e.key === 'Escape') this.togglePause();
     else if (!this.o.session.paused && !e.ctrlKey && this.o.session.workout?.adjustable && ['arrowup', 'arrowdown', 'm', 'n', 't'].includes(e.key.toLowerCase())) {
       if (!e.repeat) this.workoutKey(e.key.toLowerCase());
@@ -507,6 +520,7 @@ export class RideScreen {
   private togglePause(): void {
     const { session } = this.o;
     session.paused = !session.paused;
+    this.drawnAt = 0;
     this.pauseMenu.hidden = !session.paused;
     this.endTest.hidden = !session.workout?.inRamp;
     this.feel.hidden = this.o.demo || this.inWorkout;
@@ -730,14 +744,14 @@ export class RideScreen {
     const { race } = session;
     if (!race) return;
     const of = race.bots.length + 1;
-    const ahead = race.bots.filter((b) => b.d > distance).sort((p, q) => p.d - q.d).at(0);
+    const ahead = race.bots.filter((b) => !b.finished && b.d > distance).sort((p, q) => p.d - q.d).at(0);
     const style = ahead && race.o.entries && rivalOf(ahead.name)?.style.name.toLowerCase();
     for (const b of race.attacks.splice(0)) if (session.racing && Math.abs(b.d - distance) < ATTACK_SEEN) {
       this.toast(`${b.name} attacks`);
       this.voice.say({ kind: 'race', text: `${b.name} attacks.` });
     }
     this.raceCard.replaceChildren(h('strong', {}, `Race: ${fmt.place(session.place!)} of ${of}`),
-      h('span', {}, session.crossed ? 'You have finished' : ahead ? `${ahead.name}${style ? `, ${style},` : ''} ${fmt.near(ahead.d - distance)} ahead` : 'You are in the lead'));
+      h('span', {}, session.crossed ? 'You have finished' : ahead ? `${ahead.name}${style ? `, ${style},` : ''} ${fmt.near(ahead.d - distance)} ahead` : session.place === 1 ? 'You are in the lead' : 'Everyone ahead of you has finished'));
   }
 
   private drawPace(distance: number): void {
@@ -782,7 +796,8 @@ export class RideScreen {
     if (this.ended) return;
     this.ended = true;
     this.o.devices.setLoad({ grade: 0 });
-    const ride = this.o.session.toRide();
+    const picture = this.frameLog.record(this.world.screen);
+    const ride = { ...this.o.session.toRide(), ...(picture && { picture }) };
     cancelAnimationFrame(this.raf);
     clearInterval(this.background);
     clearInterval(this.forPhones);

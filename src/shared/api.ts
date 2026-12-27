@@ -15,6 +15,7 @@ import type { SegmentEffort } from './segments';
 import type { PlanProgress } from './plans';
 import { DEFAULT_VOICE, type VoiceSettings } from './cues';
 import type { Volumes } from './sounds';
+import type { DriftReading } from './drift';
 import type { RideStats, WeeklyGoal } from './training';
 import type { SeasonChoice } from './timeOfYear';
 import type { WeatherChoice } from './weather';
@@ -106,7 +107,7 @@ export type UpdateStatus =
 /** What became of a finished ride. The ride itself is safe even when its FIT file could not be written. */
 export interface SavedRide { fitPath: string | null; fitError?: string }
 
-export type RideWithEfforts = RideSummary & { efforts: EffortStats[]; kilojoules: number; stats: RideStats };
+export type RideWithEfforts = RideSummary & { efforts: EffortStats[]; kilojoules: number; stats: RideStats; drift: DriftReading };
 
 /** A ride that was cut off, with the place it had reached in its workout. */
 export interface RecoveredRide { ride: Ride; run: RunState | null }
@@ -145,7 +146,7 @@ export interface Api {
   /** The ride that was cut off last time and has since been saved. Answers once. */
   recovered(): Promise<RecoveredRide | null>;
   /** The rider has answered, so it is not offered again. */
-  recoveredSeen(): Promise<void>;
+  recoveredSeen(carryOn: boolean): Promise<void>;
   /** The window is closing and the rider chose to end the ride. */
   onEndRide(fn: () => void): void;
   updateStatus(): Promise<UpdateStatus>;
@@ -176,6 +177,10 @@ export interface Api {
   savePhoto(jpeg: Uint8Array, courseName: string): Promise<string>;
   /** Opens the folder with the photos of rides. */
   showPhotos(): Promise<void>;
+  /** Saves an MP4 clip of a replay and answers where it went. */
+  saveClip(mp4: Uint8Array, courseName: string): Promise<string>;
+  /** Opens the folder with the clips. */
+  showClips(): Promise<void>;
   antScan(): Promise<void>;
   antConnect(): Promise<void>;
   antStop(): Promise<void>;

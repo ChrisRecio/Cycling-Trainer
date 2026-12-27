@@ -16,18 +16,21 @@ import { Ground, type HeightModel } from './ground';
 import { FAR_TILE, type GridSpot, type HeightGrid, landGeometry, landMaterial, readGrid, THEMES, TILE } from './land';
 import { type LandmarkData, Landmarks } from './landmarks';
 import { hash } from './noise';
+import { GpuClock } from './gpuClock';
 import { Mirror } from './mirror';
+import { Pace, type Quality, STEPS } from './pace';
 import { Leaves, Pollen, Snow, Spray } from './particles';
 import { Post } from './post';
 import { Rain } from './rain';
 import { HALF, Road, vergeHeight } from './road';
 import { type Drive, pavedBy, Roadside } from './roadside';
 import { installSnow, look, setSeason } from './season';
-import { haze, installHaze, light, setWeather, Sky } from './sky';
+import { haze, installHaze, light, ORDER, setWeather, Sky } from './sky';
 import { fitShadow, installSunlight, worldAt } from './sunlight';
 import { archMaker, type ArchMaker, buildArches, dropArch, segmentArches, type Sign, Village } from './village';
 import { Water } from './water';
 
+const FOV = 55; // degrees, up and down
 const VIEW_TILES = 6;
 const VIEW = 1650;
 const FAR_VIEW = 9000;
@@ -35,6 +38,7 @@ const ROAD_AHEAD = 1500;
 /** Metres right of the centre line where you ride. */
 export const LANE = 1.6;
 const CLEAR = 25; // metres from a junction to the nearest arch
+const TREE = 2.2; // metres from its trunk that a tree's branches mostly reach
 const SHADOW_REACH = 85; // metres each side of a point ahead of the rider
 
 export type View = 'chase' | 'rider' | 'side' | 'high';
@@ -46,7 +50,16 @@ const DETAIL = {
   light: { samples: 2, soft: false, contact: false, mirror: false, air: false, shadow: 2048, grass: 3, ratio: 1 },
 };
 
-interface Placed { x: number; y: number; z: number; heading: number; pitch: number }
+/** What the world needs to know of a ride. A replay has this too. */
+export type Shown = Pick<RideSession, 'course' | 'trail' | 'distance' | 'dir' | 'speed' | 'time' | 'running' | 'start' | 'line'>
+  & { input: Pick<RideSession['input'], 'power' | 'cadence'>; timer: Pick<RideSession['timer'], 'segments'>; bots: RideSession['bots']; ghost: RideSession['ghost'] };
+
+export interface Placed { x: number; y: number; z: number; heading: number; pitch: number }
+
+/** Where a camera stands and what it looks at, in metres from the rider: east, up and south. */
+export interface Shot { eye: THREE.Vector3; look: THREE.Vector3; fov: number }
+/** Films a replay. It answers with a shot of its own, or with one of the usual views. */
+export interface Director { aim(rider: Placed, world: World): Shot | View }
 
 const SURFACES = ['grass', 'grass-normal', 'litter', 'litter-normal', 'rock', 'rock-normal', 'asphalt', 'asphalt-normal', 'gravel', 'gravel-normal', 'roadwear', 'noise', 'ripples', 'rough', 'rough-road', 'clouds', 'clouds-low', 'clouds-grey'] as const;
 const PICTURES = new Set<string>(['grass', 'litter', 'rock', 'asphalt', 'gravel']); // colours; the rest are data
@@ -86,8 +99,12 @@ export class World {
   readonly renderer: THREE.WebGLRenderer;
   /** What the last frame drew, for the automated checks. */
   drawn = { triangles: 0, calls: 0 };
+  /** Takes over the camera. */
+  director: Director | null = null;
+  private away: Shot | null = null;
+  private exact: { width: number; height: number } | null = null;
   private readonly scene = new THREE.Scene();
-  private readonly camera = new THREE.PerspectiveCamera(55, 1, 0.15, 14000);
+  private readonly camera = new THREE.PerspectiveCamera(FOV, 1, 0.15, 14000);
   private readonly moving = new THREE.Group(); // everything placed by world coordinates
   private readonly ground: Ground;
   private readonly road: Road;
@@ -123,9 +140,12 @@ export class World {
   private readonly snow: Snow | null;
   private readonly landmarks: Landmarks | null;
   private readonly detail: (typeof DETAIL)[Detail];
-  private ratio: number;
-  private pace = 1 / 60;
-  private paceAge = 0;
+  private readonly best: number;
+  private readonly pace = new Pace();
+  private quality: Quality = STEPS[0];
+  private readonly clock: GpuClock;
+  /** Milliseconds the graphics card spent on the frames that were finished since the last one. */
+  cardTimes: number[] = [];
   private seconds = 0;
   private woods = 0;
   private camHeading: number | null = null;
@@ -137,7 +157,7 @@ export class World {
   private readonly resize: ResizeObserver;
 
   /** `course` is the road the world is built around. The ride may take its own way over it. */
-  constructor(private readonly course: Course, session: RideSession, private readonly host: HTMLElement, assets: WorldAssets, detail: Detail = 'full', mine: CyclistLook, private readonly weather: Weather = 'day', season: Season = 'summer') {
+  constructor(private readonly course: Course, session: Shown, private readonly host: HTMLElement, assets: WorldAssets, detail: Detail = 'full', mine: CyclistLook, private readonly weather: Weather = 'day', season: Season = 'summer') {
     setSeason(course.file.theme, season); // both before anything that writes a shader
     setWeather(weather);
     installHaze();
@@ -154,8 +174,9 @@ export class World {
     this.snow = light.snowing ? new Snow() : null;
     for (const p of [this.rain, this.spray, this.pollen, this.leaves, this.snow]) if (p) this.scene.add(p.mesh);
     this.renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'high-performance' });
-    this.ratio = Math.min(this.detail.ratio, window.devicePixelRatio);
-    this.renderer.setPixelRatio(this.ratio);
+    this.clock = new GpuClock(this.renderer.getContext() as WebGL2RenderingContext);
+    this.best = Math.min(this.detail.ratio, window.devicePixelRatio);
+    this.renderer.setPixelRatio(this.best);
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = this.detail.soft ? THREE.BasicShadowMap : THREE.PCFShadowMap; // see sunlight.ts
     this.renderer.toneMapping = THREE.NoToneMapping; // post.ts does it
@@ -235,9 +256,20 @@ export class World {
   /** What the weather sounds like: snow falls in silence. */
   get heard(): { weather: Weather; birds: number } { return { weather: light.snowing ? 'overcast' : this.weather, birds: look.birds }; }
 
+  /** What the last timed frame cost the graphics card, in milliseconds. 0 when it can't be timed. */
+  cardMs = 0;
+  /** How far the detail has been lowered, in steps, as `1 of 7` for all of it. */
+  get detailStep(): string { return `${this.pace.step + 1} of ${STEPS.length}`; }
+
   /** Share of full resolution being drawn, 0 to 1. */
-  get sharpness(): number {
-    return this.ratio / Math.min(this.detail.ratio, window.devicePixelRatio);
+  get sharpness(): number { return this.quality.sharpness; }
+
+  /** The picture's size in pixels at full sharpness, and the graphics card that draws it. */
+  get screen(): { width: number; height: number; card?: string } {
+    const gl = this.renderer.getContext();
+    const info = gl.getExtension('WEBGL_debug_renderer_info');
+    const card = info && String(gl.getParameter(info.UNMASKED_RENDERER_WEBGL));
+    return { width: Math.round(this.host.clientWidth * this.best), height: Math.round(this.host.clientHeight * this.best), ...(card && { card }) };
   }
 
   /** Whether your bike has aero bars. */
@@ -248,39 +280,80 @@ export class World {
     return this.view;
   }
 
+  /** Draws at exactly this many pixels, whatever the window's size and however long it takes. Null goes back to filling the window. */
+  setPicture(size: { width: number; height: number } | null): void {
+    this.exact = size;
+    this.renderer.domElement.style.objectFit = size ? 'contain' : '';
+    this.draw(size ? STEPS[0] : STEPS[this.pace.step]); // a clip gets every detail
+    this.fit();
+  }
+
   private fit(): void {
-    const w = Math.max(1, this.host.clientWidth);
-    const h = Math.max(1, this.host.clientHeight);
-    this.renderer.setPixelRatio(this.ratio);
+    const w = this.exact?.width ?? Math.max(1, this.host.clientWidth);
+    const h = this.exact?.height ?? Math.max(1, this.host.clientHeight);
+    this.renderer.setPixelRatio(this.exact ? 1 : this.best * this.quality.sharpness);
     this.renderer.setSize(w, h);
+    if (this.exact) Object.assign(this.renderer.domElement.style, { width: '100%', height: '100%' });
     this.post.resize();
     this.mirror?.resize();
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
   }
 
-  /** Draws fewer pixels when the graphics card falls behind, and more again when it catches up. */
+  /** Draws less when the graphics card gets too busy, and more again when it has room. */
   private keepPace(dt: number): void {
-    if (dt <= 0 || dt > 0.25) return;
-    this.pace += (dt - this.pace) * 0.04;
-    this.paceAge += dt;
-    if (this.paceAge < 4) return;
-    const best = Math.min(this.detail.ratio, window.devicePixelRatio);
-    const next = this.pace > 1 / 42 ? Math.max(0.55, this.ratio * 0.85) : this.pace < 1 / 57 ? Math.min(best, this.ratio * 1.1) : this.ratio;
-    this.paceAge = 0;
-    if (Math.abs(next - this.ratio) < 0.01) return;
-    if (next > this.ratio) this.paceAge = -25; // do not hunt up and down
-    this.ratio = next;
-    this.fit();
+    this.cardTimes = this.clock.read();
+    this.cardMs = this.cardTimes.at(-1) ?? this.cardMs;
+    if (!this.exact && this.pace.tick(dt, this.cardTimes)) this.draw(STEPS[this.pace.step]);
+  }
+
+  private draw(q: Quality): void {
+    const { detail } = this;
+    const before = this.quality;
+    this.quality = q;
+    this.grass.thin(q.grass);
+    this.post.smooth(Math.min(detail.samples, q.samples));
+    const size = Math.min(detail.shadow, q.shadow);
+    const { shadow } = this.sun;
+    if (size !== shadow.mapSize.x) {
+      shadow.mapSize.set(size, size);
+      shadow.map?.depthTexture?.dispose();
+      shadow.map?.dispose();
+      shadow.map = null; // made again with the next frame
+    }
+    if (q.sharpness !== before.sharpness) this.fit();
   }
 
   /** Build everything in view at once, for the start of a ride. */
-  preload(session: RideSession): void {
+  preload(session: Shown): void {
     const p = session.course.centre(session.distance);
     while (this.streamTiles(p.x, p.y, 1000)) { /* until nothing is missing */ }
     this.streamFar(p.x, p.y, Infinity);
     this.streamRoad(session, Infinity);
     this.putUpArches(session);
+  }
+
+  /** For a jump to another moment: nothing swings over from where it was. */
+  cut(): void { this.camHeading = null; this.way = null; }
+
+  /** Height of the ground as drawn, also beside the road. */
+  groundAt(x: number, y: number): number {
+    const g = this.ground.sample(x, y);
+    return Math.max(g.height, this.road.heightAt(x, y) ?? -1e4, g.roadDistance < HALF + 5 ? vergeHeight(g.roadHeight, Math.max(HALF, g.roadDistance)) : -1e4);
+  }
+
+  /** Whether trees stand between two places near the rider. Heights are above sea level. */
+  hidden(from: { x: number; y: number; z: number }, to: { x: number; y: number; z: number }): boolean {
+    const [dx, dy] = [to.x - from.x, to.y - from.y];
+    const long = dx * dx + dy * dy || 1;
+    for (const trees of this.nearTrees(to.x, to.y)) {
+      for (const t of trees) {
+        const f = ((t.x - from.x) * dx + (t.y - from.y) * dy) / long;
+        if (f < 0 || f > 1 || Math.hypot(from.x + f * dx - t.x, from.y + f * dy - t.y) > TREE * t.scale) continue;
+        if (from.z + f * (to.z - from.z) < t.z + 14 * t.scale * t.tall) return true;
+      }
+    }
+    return false;
   }
 
   /** Where a rider is, `lane` metres to their own right of the middle. `way` turns them round to the left. */
@@ -296,13 +369,14 @@ export class World {
     };
   }
 
-  render(session: RideSession, dt: number): void {
+  /** `real` is the time since the last frame, where the ride does not run at its own pace. */
+  render(session: Shown, dt: number, real = dt): void {
     const { distance, course } = session;
     const running = session.running;
     this.way ??= session.dir;
     this.way += Math.max(-dt, Math.min(dt, session.dir - this.way)); // two seconds for the whole turn
     const me = this.place(course, distance, LANE, this.way);
-    this.keepPace(dt);
+    this.keepPace(real);
     this.seconds += dt;
     for (const x of [this.forest, this.grass, this.water]) x.tick(this.seconds);
     this.sky.update(this.seconds);
@@ -314,10 +388,15 @@ export class World {
     if (this.frame % 4 === 3) this.streamRoad(session, 1);
     if (this.frame % 40 === 20) this.putUpArches(session);
     this.frame++;
+    const shot = this.director?.aim(me, this) ?? null;
+    this.away = typeof shot === 'string' ? null : shot;
+    if (typeof shot === 'string') this.view = shot;
     this.moveCamera(me, dt);
     this.aimEyeline(me);
-    this.forest.gather(me.x, me.y, this.nearTrees(me.x, me.y), this.eyeline, this.view === 'high');
-    this.grass.gather(me.x, me.y, this.eyeline);
+    // What is drawn only close by goes around the rider, or around a camera that stands somewhere else.
+    const near = this.away ? { x: me.x + this.camera.position.x, y: me.y - this.camera.position.z, z: me.z + this.camera.position.y } : me;
+    this.forest.gather(near.x, near.y, this.nearTrees(near.x, near.y), this.eyeline, !this.away && this.view === 'high');
+    this.grass.gather(near.x, near.y, this.eyeline);
     this.water.show(me.x, me.y);
     this.landmarks?.show(me);
     for (const o of this.moving.children) {
@@ -328,7 +407,7 @@ export class World {
     }
 
     this.pose(this.player, me, me);
-    this.player.group.visible = this.view !== 'rider';
+    this.player.group.visible = !!this.away || this.view !== 'rider';
     this.player.animate(running ? dt : 0, session.speed, session.input.cadence || (session.input.power > 0 ? 80 : 0), this.tuck);
     session.bots.bots.forEach((b, i) => {
       const own = b.on ?? course; // riders who took another way at a junction
@@ -353,12 +432,12 @@ export class World {
         this.ghost.cruise(running ? dt : 0, session.speed, 82, course.gradeAt(d));
       }
     }
-    this.rain?.update(me, dt);
-    this.pollen?.update(me, dt, this.seconds);
-    this.snow?.update(me, dt, this.seconds);
+    this.rain?.update(near, dt);
+    this.pollen?.update(near, dt, this.seconds);
+    this.snow?.update(near, dt, this.seconds);
     if (this.leaves) {
       if (this.frame % 30 === 1) this.woods = this.ground.forest(me.x, me.y, this.ground.sample(me.x, me.y).roadDistance + 15);
-      this.leaves.update(me, dt, this.seconds, Math.min(1, this.woods * 0.5 * look.falling));
+      this.leaves.update(near, dt, this.seconds, Math.min(1, this.woods * 0.5 * look.falling));
     }
     this.spray?.update([
       ...(this.player.group.visible ? [{ group: this.player.group, speed: session.speed }] : []),
@@ -366,12 +445,14 @@ export class World {
         .sort((a, b) => a.group.position.lengthSq() - b.group.position.lengthSq()),
     ], this.seconds);
     this.aimSun(me);
+    this.clock.begin();
     this.mirror?.render(this.scene, this.camera, [this.grass.mesh, ...[this.rain, this.spray, this.pollen, this.leaves, this.snow].flatMap((p) => (p ? [p.mesh] : [])), ...this.bots.map((b) => b.group), this.player.group]);
     this.drawn = this.post.render(this.scene, this.camera, this.sun);
+    this.clock.end();
   }
 
   /** The ride as it looks now, without the numbers over it. */
-  photo(session: RideSession): Promise<Blob> {
+  photo(session: Shown): Promise<Blob> {
     this.render(session, 0); // the canvas keeps its picture only until the browser has shown it
     return new Promise((resolve, reject) => {
       this.renderer.domElement.toBlob((b) => (b ? resolve(b) : reject(new Error('The picture could not be made.'))), 'image/jpeg', 0.95);
@@ -381,12 +462,12 @@ export class World {
   /** Centres the shadows ahead of the camera, in whole texels so their edges hold still. */
   private aimSun(me: Placed): void {
     const h = this.camHeading ?? me.heading;
-    const ahead = this.view === 'side' ? 10 : SHADOW_REACH * 0.62;
+    const ahead = this.away ? 0 : this.view === 'side' ? 10 : SHADOW_REACH * 0.62;
     const at = new THREE.Vector3(Math.cos(h) * ahead, 0, -Math.sin(h) * ahead);
     const right = new THREE.Vector3(0, 1, 0).cross(light.sun).normalize();
     const up = light.sun.clone().cross(right);
     const world = new THREE.Vector3(me.x % 4096, me.z % 4096, -(me.y % 4096)).add(at);
-    const texel = (2 * SHADOW_REACH) / this.detail.shadow;
+    const texel = (2 * SHADOW_REACH) / this.sun.shadow.mapSize.x;
     for (const axis of [right, up]) {
       const along = world.dot(axis);
       at.addScaledVector(axis, Math.round(along / texel) * texel - along);
@@ -438,8 +519,12 @@ export class World {
         eye.copy(f).multiplyScalar(-4.7).addScaledVector(right, -0.55).setY(2.05 - rise * 4.7);
         look.copy(f).multiplyScalar(12).setY(1.05 + rise * 12);
     }
-    this.camera.position.copy(eye);
-    this.camera.lookAt(look);
+    this.camera.position.copy(this.away?.eye ?? eye);
+    this.camera.lookAt(this.away?.look ?? look);
+    const fov = this.away?.fov ?? FOV;
+    if (this.camera.fov === fov) return;
+    this.camera.fov = fov;
+    this.camera.updateProjectionMatrix();
   }
 
   /* ---------- streaming ---------- */
@@ -483,6 +568,7 @@ export class World {
       const oy = w.ty * TILE;
       const { geometry, grid } = landGeometry(this.ground, ox, oy, TILE, w.cells);
       const land = new THREE.Mesh(geometry, this.landNear);
+      land.renderOrder = ORDER.land;
       land.receiveShadow = true;
       land.userData.own = true;
       if (have) {
@@ -572,13 +658,14 @@ export class World {
       const ox = w.tx * FAR_TILE;
       const oy = w.ty * FAR_TILE;
       const m = new THREE.Mesh(landGeometry(this.ground, ox, oy, FAR_TILE, w.dist < 5200 ? 24 : 12, 3).geometry, this.landFar);
+      m.renderOrder = ORDER.farLand;
       m.userData = { wx: ox, wy: oy };
       this.farTiles.set(w.id, m);
       this.moving.add(m);
     }
   }
 
-  private streamRoad(session: RideSession, budget: number): void {
+  private streamRoad(session: Shown, budget: number): void {
     const { course } = this;
     const lap = course.lapDistance(session.distance);
     const p = session.course.centre(session.distance);
@@ -627,7 +714,7 @@ export class World {
   }
 
   /** Arches for the climbs and sprints on the way ahead. Those behind come down once out of sight. */
-  private putUpArches({ course, trail, distance, timer }: RideSession): void {
+  private putUpArches({ course, trail, distance, timer }: Shown): void {
     if (!this.arches || !trail) return;
     const { make, up } = this.arches;
     const p = course.centre(distance);
@@ -662,6 +749,7 @@ export class World {
     this.forest.dispose();
     this.grass.dispose();
     for (const p of [this.rain, this.spray, this.pollen, this.leaves, this.snow]) p?.dispose();
+    this.clock.dispose();
     this.post.dispose();
     this.mirror?.dispose();
     this.environment.dispose();

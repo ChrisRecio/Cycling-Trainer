@@ -22,7 +22,7 @@ h3 { font-size: 1rem; }
 b, td, output, .gap { font-variant-numeric: tabular-nums; }
 .small { font-size: .85rem; color: var(--soft); }
 
-button, select, input[type=number], input[type=text], input[type=password] {
+button, select, input[type=number], input[type=text], input[type=password], input[type=date] {
   font: inherit; color: var(--text); background: var(--raised); border: 1px solid var(--line);
   border-radius: 6px; padding: .5rem .9rem;
 }
@@ -320,6 +320,24 @@ section.ride { position: fixed; inset: 0; overflow: hidden; }
 .numbers { display: grid; grid-template-columns: 1fr 1fr; gap: .5rem 1rem; }
 .ride.bare :is(.left-column, .hud-top, .hud-right, .hud-bottom, .segment-card, .hints) { display: none; }
 
+section.replay { position: fixed; inset: 0; display: grid; grid-template-rows: minmax(0, 1fr) auto; background: var(--ground); z-index: 5; }
+section.replay.loading { grid-template-rows: 1fr; place-items: center; font-size: 1.25rem; color: var(--soft); }
+.replay .picture { position: relative; overflow: hidden; background: #000; }
+.numbers-over { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.replay-bar { display: grid; gap: .6rem; padding: .7rem 1.1rem .9rem; border-top: 1px solid var(--line); }
+.replay.bare .replay-bar { display: none; }
+.replay-line { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 1.2rem; align-items: end; }
+.replay-line > div { display: grid; }
+.replay-profile { width: 100%; height: 3.2rem; background: var(--panel); border-radius: 6px; }
+.replay-line input { margin: .2rem 0 0; }
+.replay-bar .row { align-items: center; gap: .5rem .9rem; }
+.replay-bar .cameras { gap: .3rem; }
+.replay-bar .cameras .on { background: var(--raised); border-color: var(--gold); }
+.replay-bar .cameras button:not(.on) { background: none; }
+.replay-bar label { display: flex; align-items: center; gap: .45rem; }
+.replay-bar select { max-width: 11.5rem; padding: .5rem .6rem; }
+.replay-bar progress { flex: 1; accent-color: var(--gold); }
+
 .course-list details { display: grid; }
 .course-list summary { display: flex; justify-content: space-between; gap: .6rem; padding: .5rem .9rem; cursor: pointer; border-radius: 6px; list-style: none; }
 .course-list summary::before { content: '›'; color: var(--soft); transition: transform .12s; }
@@ -353,3 +371,17 @@ section.ride { position: fixed; inset: 0; overflow: hidden; }
 .curve .level { position: absolute; right: 100%; padding-right: .6rem; transform: translateY(-50%); white-space: nowrap; color: var(--soft); font-size: .8rem; }
 .curve .marks { height: 1.3rem; color: var(--soft); font-size: .8rem; }
 .curve .marks span { position: absolute; white-space: nowrap; }
+.drift-plot { position: relative; height: 150px; margin: .6rem .5rem .6rem 3.4rem; }
+.drift-plot .level { position: absolute; left: -.5rem; right: -.5rem; border-top: 1px solid var(--line); }
+.drift-plot .level.mark { border-top: 1px dashed var(--soft); }
+.drift-plot .level span { position: absolute; right: 100%; padding-right: .6rem; transform: translateY(-50%); color: var(--soft); font-size: .8rem; }
+.drift-plot i { position: absolute; width: 24px; height: 24px; margin: -12px; border-radius: 50%; }
+.drift-plot i::before { content: ""; position: absolute; inset: 7px; border-radius: 50%; background: #ff8f77; box-shadow: 0 0 0 2px var(--panel); }
+.drift-plot i:hover::before, .drift-plot i:focus-visible::before { inset: 5px; }
+.heart-drift .ends { margin-left: 3.4rem; }
+.heart-drift summary { cursor: pointer; }
+input[type=date] { color-scheme: dark; }
+.today { display: grid; gap: .6rem; }
+.adjustment { display: grid; gap: .6rem; justify-items: start; border: 1px solid var(--gold); padding: .9rem 1rem; }
+.adjustment ul { margin: 0; padding-left: 1.2rem; }
+.day .race-day { color: #1d1a08; background: var(--gold); border-radius: 6px; padding: .4rem .5rem; font-size: .92rem; }

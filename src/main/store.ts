@@ -4,9 +4,11 @@ import path from 'node:path';
 import { BIKES } from '../shared/bikes';
 import { DEFAULT_SETTINGS, RIDE_NUMBERS, type RecoveredRide, type RideWithEfforts, type SavedRide, type Settings } from '../shared/api';
 import type { CourseFile } from '../shared/course';
+import { heartDrift } from '../shared/drift';
 import { encodeFit } from '../shared/fit';
 import { cleanProgress, type PlanProgress } from '../shared/plans';
 import { PACE_RANGE } from '../shared/pace';
+import { RaceField } from '../shared/race';
 import { cleanConditions } from '../shared/raceDay';
 import { cleanFuel } from '../shared/rehearsal';
 import { cleanLook } from '../shared/riderLook';
@@ -31,7 +33,7 @@ export class Store {
   private readonly workoutDir: string;
   private readonly journal: string;
 
-  constructor(private readonly dataDir: string, private readonly bundledCourses: string, private readonly fitDir: string, private readonly photoDir = path.join(dataDir, 'photos')) {
+  constructor(private readonly dataDir: string, private readonly bundledCourses: string, private readonly fitDir: string, private readonly photoDir = path.join(dataDir, 'photos'), private readonly clipDir = path.join(dataDir, 'clips')) {
     this.rideDir = path.join(dataDir, 'rides');
     this.courseDir = path.join(dataDir, 'courses');
     this.workoutDir = path.join(dataDir, 'workouts');
@@ -127,7 +129,7 @@ export class Store {
     let row: RideWithEfforts | null = null;
     if (ride) {
       const { samples, efforts, ...summary } = ride;
-      row = { ...summary, efforts: effortStats({ samples, efforts }), kilojoules: rideTotals(samples).kilojoules, stats: rideStats(samples) };
+      row = { ...summary, efforts: effortStats({ samples, efforts }), kilojoules: rideTotals(samples).kilojoules, stats: rideStats(samples), drift: heartDrift(ride) };
     }
     this.rows.set(p, { stamp, row });
     return row;
@@ -180,7 +182,8 @@ export class Store {
         const ride = cutOff?.ride;
         // A ride that was carried on may already be saved with more in it than its new log.
         const known = ride ? this.ride(ride.id)?.samples.t.length ?? 0 : 0;
-        if (ride && ride.samples.t.length > known && this.saveRide(ride)) found.push(cutOff!);
+        // With nothing new it was cut off again before it got going, and can still be carried on.
+        if (ride && ride.samples.t.length >= known && (ride.samples.t.length === known || this.saveRide(ride))) found.push(cutOff!);
         patiently(() => fs.rmSync(p, { force: true }));
       } catch (e) {
         console.error(`Could not recover ${f}, so it stays for the next start:`, e);
@@ -207,7 +210,14 @@ export class Store {
     const file = this.courses().find((c) => c.id === header!.courseId);
     const course = file && asRidden(openCourse(file), header);
     if (run) header = { ...header, workout: WorkoutRun.restore(run).record() };
-    const ride = summarize(header, samples, efforts, (d) => course?.elevation(d) ?? 0, course && header.laps ? finishOf(course, header.laps, header.finishDistance) : Infinity);
+    const finish = course && header.laps ? finishOf(course, header.laps, header.finishDistance) : Infinity;
+    const ride = summarize(header, samples, efforts, (d) => course?.elevation(d) ?? 0, finish);
+    if (course && ride.race && ride.finish) {
+      // The same riders again, because nobody may come back to this ride.
+      const { riderKg, bikeKg, cda, crr, ftp, drafting } = this.settings();
+      const field = new RaceField({ ...ride.race, course, start: ride.startDistance, finish, body: { riderKg, bikeKg, cda, crr }, ftp: ride.ftp ?? ftp, drafting });
+      ride.race = { ...ride.race, results: field.results(ride.finish) };
+    }
     return { ride, run };
   }
 
@@ -226,14 +236,19 @@ export class Store {
   /** Keeps a picture of the ride. Two in the same second get different names. */
   savePhoto(jpeg: Uint8Array, courseName: string, now = new Date()): string {
     if (jpeg[0] !== 0xff || jpeg[1] !== 0xd8) throw new Error('That is not a picture.');
-    const dir = this.photos();
-    const name = fileName(now, courseName);
-    for (let n = 1; ; n++) {
-      const p = path.join(dir, `${name}${n > 1 ? ` ${n}` : ''}.jpg`);
-      if (fs.existsSync(p)) continue;
-      fs.writeFileSync(p, jpeg);
-      return p;
-    }
+    return keep(this.photos(), fileName(now, courseName), 'jpg', jpeg);
+  }
+
+  /** Keeps a clip of a replay. */
+  saveClip(mp4: Uint8Array, courseName: string, now = new Date()): string {
+    if (String.fromCharCode(...mp4.subarray(4, 8)) !== 'ftyp') throw new Error('That is not a video.');
+    return keep(this.clips(), fileName(now, courseName), 'mp4', mp4);
+  }
+
+  /** The folder for clips, made when it is first needed. */
+  clips(): string {
+    fs.mkdirSync(this.clipDir, { recursive: true });
+    return this.clipDir;
   }
 
   /** The folder for photos, made when it is first needed. */
@@ -248,6 +263,16 @@ export class Store {
     const p = this.fitName(ride);
     fs.mkdirSync(this.fitDir, { recursive: true });
     fs.writeFileSync(p, encodeFit(ride, asRidden(openCourse(file), ride)));
+    return p;
+  }
+}
+
+/** Writes a new file, never over one that is there. */
+function keep(dir: string, name: string, ending: string, data: Uint8Array): string {
+  for (let n = 1; ; n++) {
+    const p = path.join(dir, `${name}${n > 1 ? ` ${n}` : ''}.${ending}`);
+    if (fs.existsSync(p)) continue;
+    fs.writeFileSync(p, data);
     return p;
   }
 }

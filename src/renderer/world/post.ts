@@ -147,6 +147,13 @@ export class Post {
     this.stage.add(this.quad);
   }
 
+  /** Looks per pixel that smooth the edges. */
+  smooth(samples: number): void {
+    if (samples === this.scene.samples) return;
+    this.scene.samples = samples;
+    this.scene.dispose(); // made again with the next frame
+  }
+
   resize(): void {
     const s = this.renderer.getDrawingBufferSize(new THREE.Vector2());
     this.scene.setSize(s.x, s.y);

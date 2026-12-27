@@ -7,7 +7,7 @@ import { hash, smoothstep } from './noise';
 import { HALF, PROFILE } from './profile';
 import { grain } from './relief';
 import { look, snowcapped, snowy } from './season';
-import { glsl, light } from './sky';
+import { glsl, light, ORDER } from './sky';
 
 export { HALF };
 const ROAD_CHUNK = 20; // samples per piece of road
@@ -237,6 +237,7 @@ export class Road {
     g.addGroup(0, top.length, 0);
     g.addGroup(top.length, side.length, 1);
     const m = new THREE.Mesh(g, [this.surface, this.verge]);
+    m.renderOrder = ORDER.road;
     m.receiveShadow = true;
     return m;
   }

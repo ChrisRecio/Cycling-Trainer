@@ -2,8 +2,8 @@ import { app, BrowserWindow, dialog, ipcMain, Menu, powerSaveBlocker, shell } fr
 import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { DEVICE_KINDS, DEVICE_NAMES, type AntEvent, type RecoveredRide, type SavedDevice, type Settings } from '../shared/api';
-import type { TrainerData, TrainerLoad } from '../shared/fec';
+import type { RecoveredRide, SavedDevice, Settings } from '../shared/api';
+import type { TrainerLoad } from '../shared/fec';
 import type { Stretch } from '../shared/roads';
 import { drawnCourse, drawnPoints, type Leg, type LonLat } from '../shared/drawn';
 import { parseGpx } from '../shared/gpx';
@@ -13,7 +13,7 @@ import type { PlanProgress } from '../shared/plans';
 import type { RemoteState } from '../shared/remote';
 import type { RunState, Workout } from '../shared/workout';
 import { parseWorkoutFile, WORKOUT_FILES } from '../shared/workoutFiles';
-import { AntStick, type AntDevice } from './ant/stick';
+import { AntLink } from './ant/link';
 import { openStick } from './ant/usb';
 import { Garmin } from './garmin';
 import { Maps } from './maps';
@@ -38,66 +38,7 @@ let awake: number | null = null;
 
 /* ---------- ANT+ ---------- */
 
-let stick: AntStick | null = null;
-let wanted: 'off' | 'scan' | 'connect' = 'off';
-let retry: ReturnType<typeof setTimeout> | null = null;
-let queue: Promise<void> = Promise.resolve();
-
-const send = (e: AntEvent) => { if (win && !win.isDestroyed()) win.webContents.send('ant', e); };
-const label = (d: AntDevice) => `${DEVICE_NAMES[d.kind]} ${d.id}`;
-
-/** Requests run one at a time, because the stick can only follow one conversation. */
-function antMode(mode: typeof wanted): Promise<void> {
-  wanted = mode;
-  if (retry) clearTimeout(retry);
-  retry = null;
-  queue = queue.then(() => applyAnt(mode));
-  return queue;
-}
-
-async function applyAnt(mode: typeof wanted): Promise<void> {
-  if (mode !== wanted) return; // a newer request replaced this one
-  const devices = store.settings().devices.filter((d) => d.via === 'ant');
-  if (mode === 'off' || (mode === 'connect' && !devices.length)) {
-    await stick?.close().catch(() => {});
-    stick = null;
-    send({ type: 'status', state: 'off' });
-    return;
-  }
-  try {
-    if (!stick) {
-      stick = new AntStick(await openStick());
-      const mine = stick;
-      mine.on('found', (d: AntDevice) => send({ type: 'found', device: { kind: d.kind, via: 'ant', id: String(d.id), name: label(d) } }));
-      mine.on('data', (data: TrainerData, kind: SavedDevice['kind']) => send({ type: 'data', kind, data }));
-      mine.on('calibration', (page: Uint8Array) => send({ type: 'calibration', page: [...page] }));
-      mine.on('signal', (kind: SavedDevice['kind'], live: boolean) => send({ type: 'signal', kind, live }));
-      mine.on('lost', (e: Error) => {
-        if (stick !== mine) return;
-        void mine.close().catch(() => {});
-        stick = null;
-        fail(e);
-      });
-    }
-    if (mode === 'scan') await stick.scan();
-    else {
-      const { riderKg, bikeKg } = store.settings();
-      await stick.connect(devices.map((d) => ({ kind: d.kind, id: Number(d.id) })), { riderKg, bikeKg });
-    }
-    send({ type: 'status', state: mode === 'scan' ? 'scanning' : 'connected' });
-  } catch (e) {
-    await stick?.close().catch(() => {});
-    stick = null;
-    fail(e as Error);
-  }
-}
-
-function fail(e: Error): void {
-  for (const kind of DEVICE_KINDS) send({ type: 'signal', kind, live: false });
-  send({ type: 'status', state: 'error', message: e.message });
-  const mode = wanted;
-  if (mode !== 'off' && !retry) retry = setTimeout(() => { retry = null; void antMode(mode); }, 4000);
-}
+const ant = new AntLink(openStick, () => store.settings(), (e) => { if (win && !win.isDestroyed()) win.webContents.send('ant', e); });
 
 /* ---------- window ---------- */
 
@@ -188,6 +129,7 @@ async function askToClose(): Promise<void> {
     if (!win) return;
     rideOver();
     recoverRide();
+    if (recovered) garmin.finished(recovered.ride); // it goes out at the next start
     win.destroy();
   }, 10_000);
 }
@@ -210,7 +152,7 @@ function registerIpc(): void {
   handle('settings', () => store.settings());
   handle('saveSettings', (s: Settings) => {
     const saved = store.saveSettings(s);
-    stick?.setBody(saved);
+    ant.setBody(saved);
     return saved;
   });
   handle('courses', () => store.courses());
@@ -275,7 +217,11 @@ function registerIpc(): void {
     return saved;
   });
   handle('recovered', () => recovered);
-  handle('recoveredSeen', () => { recovered = null; });
+  handle('recoveredSeen', (carryOn: boolean) => {
+    // A ride that goes on is sent when it ends.
+    if (recovered && !carryOn) garmin.finished(recovered.ride);
+    recovered = null;
+  });
   handle('updateStatus', () => updates.status);
   handle('checkForUpdate', () => updates.check());
   handle('setUpdateKey', (key: string) => updates.setKey(key));
@@ -297,16 +243,19 @@ function registerIpc(): void {
   handle('garminSend', (id: string) => garmin.send(id));
   handle('garminSendWaiting', () => garmin.sendWaiting());
   handle('savePhoto', (jpeg: Uint8Array, courseName: string) => store.savePhoto(jpeg, courseName));
-  handle('showPhotos', async () => {
-    const problem = await shell.openPath(store.photos());
+  const open = async (folder: string) => {
+    const problem = await shell.openPath(folder);
     if (problem) throw new Error(problem);
-  });
-  handle('antScan', () => antMode('scan'));
-  handle('antConnect', () => antMode('connect'));
-  handle('antStop', () => antMode('off'));
-  handle('calibrateAnt', (on: boolean) => { stick?.calibrate(on); });
+  };
+  handle('showPhotos', () => open(store.photos()));
+  handle('saveClip', (mp4: Uint8Array, courseName: string) => store.saveClip(mp4, courseName));
+  handle('showClips', () => open(store.clips()));
+  handle('antScan', () => ant.mode('scan'));
+  handle('antConnect', () => ant.mode('connect'));
+  handle('antStop', () => ant.mode('off'));
+  handle('calibrateAnt', (on: boolean) => { ant.calibrate(on); });
   ipcMain.on('setLoad', (_e, load: TrainerLoad) => {
-    if (Number.isFinite('watts' in load ? load.watts : load.grade)) stick?.setLoad(load);
+    if (Number.isFinite('watts' in load ? load.watts : load.grade)) ant.setLoad(load);
   });
 }
 
@@ -316,7 +265,8 @@ void app.whenReady().then(() => {
   Menu.setApplicationMenu(null);
   const fitDir = TEST_DIR ? path.join(TEST_DIR, 'fit') : path.join(app.getPath('documents'), 'Cycling Trainer');
   const photoDir = TEST_DIR ? path.join(TEST_DIR, 'photos') : path.join(app.getPath('pictures'), 'Cycling Trainer');
-  store = new Store(app.getPath('userData'), path.join(app.getAppPath(), 'courses'), fitDir, photoDir);
+  const clipDir = TEST_DIR ? path.join(TEST_DIR, 'clips') : path.join(app.getPath('videos'), 'Cycling Trainer');
+  store = new Store(app.getPath('userData'), path.join(app.getAppPath(), 'courses'), fitDir, photoDir, clipDir);
   recoverRide();
   updates = new Updates(app.getPath('userData'), (s) => { if (win && !win.isDestroyed()) win.webContents.send('update', s); });
   garmin = new Garmin(app.getPath('userData'), store, (s) => { if (win && !win.isDestroyed()) win.webContents.send('garmin', s); });
@@ -333,5 +283,5 @@ void app.whenReady().then(() => {
 });
 
 app.on('window-all-closed', () => {
-  void Promise.allSettled([antMode('off'), garmin.close(), remote.close()]).then(() => app.quit());
+  void Promise.allSettled([ant.mode('off'), garmin.close(), remote.close()]).then(() => app.quit());
 });

@@ -63,6 +63,8 @@ interface Racer {
   finished: number | null;
 }
 
+const hundredths = (v: number) => Math.round(v * 100) / 100;
+
 /** Share of FTP a trained rider can hold for so long: a little over it for 20 minutes, about 78% for five hours. */
 export function raceEffort(seconds: number): number {
   const hours = Math.max(0.1, seconds / 3600);
@@ -168,7 +170,10 @@ export class RaceField {
     r.d += bot.dir * bot.speed * STEP;
     if (r.finished === null) {
       r.joules += power * STEP;
-      if (r.d >= finish) r.finished = this.time - STEP * ((r.d - finish) / (r.d - r.before));
+      if (r.d >= finish) {
+        r.finished = this.time - STEP * ((r.d - finish) / (r.d - r.before));
+        bot.finished = true;
+      }
     }
     if (!course.isLoop && (r.d >= course.lapLength || r.d <= 0)) {
       r.d = Math.min(course.lapLength, Math.max(0, r.d));
@@ -202,16 +207,20 @@ export class RaceField {
 
   /** Your place at this moment, or for good once you have a time. */
   place(playerD: number, playerTime: number | null): number {
-    return 1 + this.racers.filter((r) => (playerTime === null ? r.finished !== null || r.d > playerD : r.finished !== null && r.finished < playerTime)).length;
+    if (playerTime === null) return 1 + this.racers.filter((r) => r.finished !== null || r.d > playerD).length;
+    // The race moves in steps, so someone just ahead of you may not be over the line here yet.
+    const time = (r: Racer) => r.finished ?? this.time + (this.o.finish - r.d) / Math.max(0.1, r.bot.speed);
+    return 1 + this.racers.filter((r) => hundredths(time(r)) < hundredths(playerTime)).length;
   }
 
   /** Everyone's time, fastest first. Riders still on the road finish their race here. */
-  results(you: { seconds: number; wkg: number }): RaceResult[] {
+  results(finish: { seconds: number; avgPower: number }): RaceResult[] {
+    const you = { seconds: finish.seconds, wkg: hundredths(finish.avgPower / this.o.body.riderKg) };
     while (this.racers.some((r) => r.finished === null) && this.time < LATEST) this.step();
     return [
       { name: 'You', ...you, you: true },
       ...this.racers.filter((r) => r.finished !== null).map((r) => ({
-        name: r.bot.name, seconds: Math.round(r.finished! * 100) / 100, wkg: Math.round((r.joules / r.finished! / r.bot.body.riderKg) * 100) / 100,
+        name: r.bot.name, seconds: hundredths(r.finished!), wkg: hundredths(r.joules / r.finished! / r.bot.body.riderKg),
       })),
     ].sort((a, b) => a.seconds - b.seconds);
   }

@@ -9,6 +9,7 @@ import { raceEffort, RACE_LEVELS, type RaceLevel, type RaceRecord, type RaceSetu
 import { rivalOf, startList } from '../shared/rivals';
 import { seasonEntries } from '../shared/season';
 import { HAIRS, HELMETS, JERSEYS, SKINS, type RiderLook } from '../shared/riderLook';
+import type { PictureRecord } from '../shared/frames';
 import { caloriesFor, Ghost, leaderboards, placeOf, interpolate, routeTimes, rideTotals, ridden, sectionTimes, type BoardEntry, type Ride } from '../shared/rides';
 import { sectionBetween, sectionChoices, SHORTEST, type Section } from '../shared/section';
 import { finishOf, RideSession } from '../shared/session';
@@ -21,17 +22,20 @@ import { CUES } from '../shared/cues';
 import { VOLUMES } from '../shared/sounds';
 import { Devices, type Link } from './devices';
 import { dot, drawMap, drawNetwork, drawStretch, drawProfile, drawSteps, drawTrace } from './ui/charts';
-import { SEASONS, type SeasonChoice } from '../shared/timeOfYear';
-import { WEATHERS, type WeatherChoice } from '../shared/weather';
+import { canReplay } from '../shared/replay';
+import { pickSeason, SEASONS, type SeasonChoice } from '../shared/timeOfYear';
+import { pickWeather, WEATHERS, type WeatherChoice } from '../shared/weather';
 import { FTP_RANGE, onTarget, WorkoutRun, type StepResult, type Workout } from '../shared/workout';
 import { fmt, h, numberField, percentField, setUnits } from './ui/dom';
 import { garminPanel, garminRide, startGarmin } from './ui/garmin';
 import { pacingCard, pacingField, pacingResult } from './ui/pacing';
 import { RacesTab } from './ui/races';
 import { RouteMap } from './ui/routeMap';
+import { openReplay } from './ui/replay';
 import { remotePanel, startRemote } from './ui/remote';
 import { RiderPreview } from './ui/riderPreview';
 import { RideScreen } from './ui/rideScreen';
+import { driftResult } from './ui/drift';
 import { rideCurve } from './ui/powerCurve';
 import { goalText, trainingView } from './ui/training';
 import { localVoices, onVoices, pickVoice, Voice } from './ui/voice';
@@ -56,6 +60,7 @@ let loading = false;
 let summaryOpen = false;
 let update: UpdateStatus = { state: 'off' };
 const workouts = new WorkoutsTab({
+  rides: () => rides,
   settings: () => settings,
   saveFtp: (ftp) => save({ ftp }),
   courses: () => courses, course: () => course(), selectCourse: (c) => selectCourse(c),
@@ -562,15 +567,16 @@ function profileCard(): HTMLElement {
 /** What to ride today: the plan's next ride, or one that suits the last weeks. */
 function todayCard(): HTMLElement | null {
   const next = workouts.nextInPlan();
-  if (!next && !rides.some((r) => !r.demo)) return null;
-  const s = suggestRide(rides, settings.ftp, next && { workoutId: next.workout.id, plan: `${next.plan}, week ${next.week}`, day: next.day });
+  const race = workouts.aroundRace();
+  if (!next && !race && !rides.some((r) => !r.demo)) return null;
+  const s = race ?? suggestRide(rides, settings.ftp, next && { workoutId: next.workout.id, plan: `${next.plan}, week ${next.week}`, day: next.day });
   const workout = LIBRARY.find((w) => w.id === s.workoutId);
-  return h('div', { class: 'panel plan-next' },
+  return h('div', { class: 'today' }, h('div', { class: 'panel plan-next' },
     h('span', {}, 'Today: ', h('b', {}, workout?.name ?? 'Rest'), `. ${s.reason}`),
     h('div', { class: 'row' },
       s.putOff ? h('button', { onClick: () => void workouts.putOffNext() }, `Move ${next!.workout.name} to tomorrow`) : null,
       next?.day ? h('button', { onClick: () => { workouts.showPlan(); go('workouts'); } }, 'Your week') : null,
-      workout ? h('button', { onClick: () => { workouts.open(workout.id); go('workouts'); } }, 'Open workout') : null));
+      workout ? h('button', { onClick: () => { workouts.open(workout.id); go('workouts'); } }, 'Open workout') : null)), workouts.adjustment());
 }
 
 /** Offer to carry on a ride that a crash or power cut ended. It is already saved as it stands. */
@@ -592,7 +598,7 @@ function offerToContinue({ ride, run }: RecoveredRide): void {
       h('button', { onClick: () => d.close() }, possible ? 'Leave it there' : 'OK')));
   d.addEventListener('close', () => {
     d.remove();
-    void window.api.recoveredSeen();
+    void window.api.recoveredSeen(carryingOn);
     if (!carryingOn) void planDone(ride);
   });
   document.body.append(d);
@@ -679,20 +685,22 @@ async function openRide(c: Course, assets: WorldAssets, demo: boolean, workout?:
   const effort = workout ? 0 : resume ? resume.pacing?.effort ?? 0 : choice.pacing;
   const plan = effort ? pacingPlan(c, effort, { start, finish: finishOf(c, laps, finishDistance) }, resume ? cleanConditions(resume.pacing?.raceDay) : settings.raceDay) : null;
   const fuel = !plan ? null : resume ? resume.pacing?.fuel ?? null : choice.rehearse ? settings.fuel : null;
+  const body = { riderKg: settings.riderKg, bikeKg: settings.bikeKg, cda: settings.cda, crr: settings.crr };
+  const scene = resume?.scene ?? { weather: pickWeather(settings.weather), season: pickSeason(settings.timeOfYear, c.file.points[0][1]), body, drafting: settings.drafting };
   const session = new RideSession({
     course: path, laps, resume: resume ? { ride: resume, away } : null, workout: cutOff?.run ? WorkoutRun.restore(cutOff.run) : workout ? new WorkoutRun(workout, settings.ftp) : null, botCount: settings.bots, ftp: settings.ftp, ghost,
-    body: { riderKg: settings.riderKg, bikeKg: settings.bikeKg, cda: settings.cda, crr: settings.crr }, drafting: settings.drafting,
+    body, drafting: settings.drafting,
     // A workout sets your power, so a group holding its own would only be lost.
     paceWkg: workout ? 0 : settings.paceWkg,
     race: resume ? resume.race : workout || roads ? null : raceSetup(stage),
     header: {
       id: resume?.id ?? `ride-${Date.now()}`, courseId: c.file.id, courseName: c.file.name,
-      startedAt: resume?.startedAt ?? new Date().toISOString(), startDistance: start, ...(finishDistance && { finishDistance }), demo, laps, ftp: resume?.ftp ?? settings.ftp,
+      startedAt: resume?.startedAt ?? new Date().toISOString(), startDistance: start, ...(finishDistance && { finishDistance }), demo, laps, ftp: resume?.ftp ?? settings.ftp, scene,
       ...(plan && { pacing: plan.record(fuel) }),
     },
   });
   riding = new RideScreen({
-    session, plan, fuel, course: path, scenery: c, assets, settings: { ...settings }, devices, demo,
+    session, plan, fuel, course: path, scenery: c, assets, settings: { ...settings, weather: scene.weather, timeOfYear: scene.season }, devices, demo,
     times: new Map([...leaderboards(rides, c.file.id)].map(([id, board]) => [id, board.map((e) => e.seconds)])),
     onSettings: save,
     onDone: (ride) => void finishRide(ride),
@@ -724,6 +732,16 @@ async function finishRide(ride: Ride): Promise<void> {
 /** Tick a finished workout off in the training plan. */
 async function planDone(ride: Ride): Promise<void> {
   if (!ride.demo && ride.workout?.mainDone && ride.workout.id) await Promise.resolve(workouts.finished(ride.workout.id)).catch(() => {});
+}
+
+async function watchReplay(ride: Ride, scenery: Course): Promise<void> {
+  if (loading) return;
+  loading = true;
+  try { (window as unknown as { __replay: unknown }).__replay = await openReplay(ride, scenery, settings); } catch (e) {
+    document.querySelector('section.replay')?.remove();
+    notice(`The replay could not start: ${(e as Error).message}`);
+  }
+  loading = false;
 }
 
 async function openPastRide(id: string, back: Tab = 'history'): Promise<void> {
@@ -786,6 +804,7 @@ function summary(ride: Ride, saved: boolean, note: string, close: () => void, re
     ftpSuggestion(ride),
     saved && !ride.demo ? goalLine(ride) : null,
     ride.workout?.steps?.length ? stepResults(ride.workout.steps, charts) : null,
+    driftResult(ride),
     rideCurve(ride, rides),
     figures,
     ride.efforts.length ? h('table', {},
@@ -804,6 +823,7 @@ function summary(ride: Ride, saved: boolean, note: string, close: () => void, re
       }))) : null,
     ride.demo ? h('p', {}, 'This was a try-out without a trainer, so it does not count towards your best times.') : null,
     note ? h('p', {}, note) : null,
+    ride.picture ? h('p', { class: 'small' }, pictureText(ride.picture)) : null,
     saved ? garminRide(ride) : null,
     h('div', { class: 'row' },
       retry ? h('button', { class: 'primary', onClick: retry }, 'Try saving again') : null,
@@ -815,11 +835,16 @@ function summary(ride: Ride, saved: boolean, note: string, close: () => void, re
         close();
         go('ride');
       } }, `Start a ride from ${fmt.distU(to)}`) : null,
+      found && canReplay(ride) ? h('button', { onClick: () => void watchReplay(ride, found) }, 'Watch replay') : null,
       saved ? h('button', { onClick: () => showFit(ride.id) }, 'Show FIT file') : null,
       saved ? h('button', { class: 'danger', onClick: () => deleteRide(ride, close) }, 'Delete ride') : null));
   new ResizeObserver(() => { for (const [canvas, draw] of charts) draw(canvas); }).observe(el);
   return el;
 }
+
+/** How smoothly the ride was drawn, and what that took. */
+const pictureText = ({ fps, low, busy, sharpness }: PictureRecord): string =>
+  `Picture: ${Math.round(fps)} frames a second${low < fps * 0.8 ? `, and ${Math.round(low)} at its slowest` : ''}${busy === undefined ? '' : `. The graphics card was busy ${Math.round(busy * 100)}% of the time`}${sharpness > 0.985 ? '' : `, at ${Math.round(sharpness * 100)}% sharpness`}.`;
 
 /** Where you came in the race, and everyone's time. */
 function raceResult({ level, riders, results, entries, season }: RaceRecord, demo: boolean): HTMLElement {
@@ -1167,6 +1192,7 @@ function voicePanel(): HTMLElement {
 function settingsTab(): HTMLElement {
   const group = (title: string, ...fields: HTMLElement[]) => h('section', { class: 'panel settings-form' }, h('h2', {}, title), ...fields);
   const note = (text: string) => h('span', { class: 'small' }, text);
+  const lastPicture = rides.find((r) => r.picture)?.picture;
   return h('div', { class: 'settings-layout' },
     h('div', {},
       group('You and your bike', ...bodyFields()),
@@ -1197,7 +1223,8 @@ function settingsTab(): HTMLElement {
         h('label', {}, 'Graphics', h('select', { onChange: (e: Event) => void save({ graphics: (e.target as HTMLSelectElement).value as Settings['graphics'] }) },
           h('option', { value: 'full', selected: settings.graphics === 'full' }, 'Full detail'),
           h('option', { value: 'light', selected: settings.graphics === 'light' }, 'Lighter, for slower PCs')),
-          note('If the picture still stutters, the ride lowers its sharpness by itself.')),
+          note('The ride draws less by itself when your graphics card gets too busy, and more again when it has room.'),
+          lastPicture ? note(`Last ride. ${pictureText(lastPicture)}`) : null),
         h('div', {}, h('button', { onClick: () => { window.api.showPhotos().catch(() => notice('The folder could not be opened.')); } }, 'Show my ride photos')),
         note('Press P during a ride to take one.')),
       garminPanel(), updatePanel()));

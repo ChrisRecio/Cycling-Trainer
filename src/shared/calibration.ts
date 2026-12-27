@@ -5,6 +5,8 @@ export type CalibrationStep = 'waiting' | 'faster' | 'coast' | 'done' | 'failed'
 /** Page 1: ask an ANT+ trainer (or a Tacx over Bluetooth) for a spin-down. */
 export const spinDownPage = (): Uint8Array => Uint8Array.of(0x01, 0x80, 0x00, 0xff, 0xff, 0xff, 0xff, 0xff);
 export const FTMS_SPIN_DOWN = Uint8Array.of(0x13, 0x01);
+/** A fitness machine's answer to a command from an app that is not in control of it. */
+export const FTMS_NO_CONTROL = 5;
 
 const ANSWER_SECONDS = 20;
 const TOTAL_SECONDS = 240;
@@ -35,6 +37,7 @@ export class Calibration {
   /** The fitness machine's answer to the request, on its control point. */
   controlReply(v: DataView): void {
     if (this.over || v.byteLength < 3 || v.getUint8(0) !== 0x80 || v.getUint8(1) !== 0x13) return;
+    if (v.getUint8(2) === FTMS_NO_CONTROL) return; // asked again once control is back
     if (v.getUint8(2) !== 1) { this.step = 'noAnswer'; return; } // it knows no spin-down
     if (v.byteLength >= 7) this.target = v.getUint16(5, true) / 100 / 3.6 || null;
     if (this.step === 'waiting') this.step = 'faster';

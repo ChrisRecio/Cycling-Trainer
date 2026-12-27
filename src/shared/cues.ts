@@ -122,6 +122,7 @@ export class Announcer {
       this.step = index;
       if (this.toldNext !== index) out.push({ kind: 'workout', text: sayStep(run.block) });
     }
+    if (this.toldNext > index && run.remaining > NEXT_STEP) this.toldNext = index; // this step was made longer
     if (run.next && this.toldNext <= index && run.remaining <= NEXT_STEP && run.block.end - run.block.start >= SHORT_STEP) {
       this.toldNext = index + 1;
       out.push({ kind: 'workout', text: `Next: ${sayStep(run.next)}` });
@@ -207,7 +208,7 @@ export class Announcer {
   /** The riders just ahead and just behind, in seconds at your own speed. */
   private gaps(): string {
     const { race, distance, speed } = this.session;
-    const by = race!.bots.map((b) => ({ name: b.name, gap: b.d - distance })).sort((a, b) => Math.abs(a.gap) - Math.abs(b.gap));
+    const by = race!.bots.filter((b) => !b.finished).map((b) => ({ name: b.name, gap: b.d - distance })).sort((a, b) => Math.abs(a.gap) - Math.abs(b.gap));
     const say = (r: { name: string; gap: number } | undefined, where: string) => {
       if (!r) return '';
       const seconds = Math.round(Math.abs(r.gap) / Math.max(3, speed));
