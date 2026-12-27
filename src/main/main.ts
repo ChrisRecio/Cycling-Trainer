@@ -264,6 +264,11 @@ function registerIpc(): void {
     if (p) shell.showItemInFolder(p);
     return !!p;
   });
+  handle('savePhoto', (jpeg: Uint8Array, courseName: string) => store.savePhoto(jpeg, courseName));
+  handle('showPhotos', async () => {
+    const problem = await shell.openPath(store.photos());
+    if (problem) throw new Error(problem);
+  });
   handle('antScan', () => antMode('scan'));
   handle('antConnect', () => antMode('connect'));
   handle('antStop', () => antMode('off'));
@@ -277,7 +282,8 @@ app.on('second-instance', () => { win?.restore(); win?.focus(); });
 void app.whenReady().then(() => {
   Menu.setApplicationMenu(null);
   const fitDir = TEST_DIR ? path.join(TEST_DIR, 'fit') : path.join(app.getPath('documents'), 'Cycling Trainer');
-  store = new Store(app.getPath('userData'), path.join(app.getAppPath(), 'courses'), fitDir);
+  const photoDir = TEST_DIR ? path.join(TEST_DIR, 'photos') : path.join(app.getPath('pictures'), 'Cycling Trainer');
+  store = new Store(app.getPath('userData'), path.join(app.getAppPath(), 'courses'), fitDir, photoDir);
   recoverRide();
   updates = new Updates(app.getPath('userData'), (s) => { if (win && !win.isDestroyed()) win.webContents.send('update', s); });
   registerIpc();

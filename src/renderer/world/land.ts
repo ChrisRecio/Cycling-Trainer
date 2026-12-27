@@ -139,18 +139,22 @@ export function landMaterial(t: LandTextures, theme: (typeof THEMES)[string], fa
         vec3 landBump; float landRough;`)
       .replace('#include <map_fragment>', `
         ${far ? `if (vFar < ${NEAR_EDGE.toFixed(1)}) discard;` : ''}
-        vec3 broad = texture2D(tNoise, vAt / 320.0).rgb;
-        vec3 mid = texture2D(tNoise, vAt / 40.0 + 0.37).rgb;
+        // Turned and stretched a second time, so no pattern lines up across a hillside.
+        vec2 vTurned = mat2(0.8, 0.6, -0.6, 0.8) * vAt;
+        vec3 broad = texture2D(tNoise, vAt / 320.0).rgb * 0.6 + texture2D(tNoise, vTurned / 910.0).rgb * 0.4;
+        vec3 mid = mix(texture2D(tNoise, vAt / 40.0 + 0.37).rgb, texture2D(tNoise, vTurned / 137.0).rgb, 0.25 + 0.5 * smoothstep(50.0, 220.0, vFar));
         vec3 fine = texture2D(tNoise, vAt / 6.4).rgb;
         float close = 1.0 - smoothstep(60.0, 260.0, vFar);
         // Two sizes of the same turf hide its repeat.
-        vec3 turf = mix(texture2D(tGrass, vAt / 3.2).rgb, texture2D(tGrass, vAt / 12.8 + 0.21).rgb, 0.35 + 0.4 * (1.0 - close));
+        vec3 turf = mix(texture2D(tGrass, vAt / 3.2).rgb, texture2D(tGrass, vTurned / 12.8 + 0.21, (1.0 - close) * 7.0).rgb, 0.35 + 0.65 * (1.0 - close));
         float dry = smoothstep(0.42, 0.72, broad.r * 0.6 + mid.g * 0.4);
         turf *= mix(cGrass, cDry, dry * 0.75) * (0.62 + 0.76 * mid.r);
-        vec3 wood = texture2D(tLitter, vAt / 4.0).rgb * (1.0 + 0.7 * mid.g);
-        wood = mix(wood, turf * 0.7, smoothstep(0.45, 0.65, fine.g * 0.4 + mid.b * 0.6) * 0.6);
+        vec3 wood = texture2D(tLitter, vAt / 4.0, (1.0 - close) * 4.0).rgb * (1.0 + 0.7 * mid.g);
+        // Ferns and seedlings green most of the forest floor.
+        wood = mix(wood, turf * vec3(0.62, 0.8, 0.6), smoothstep(0.3, 0.6, fine.g * 0.45 + mid.b * 0.55) * 0.8);
         float woods = smoothstep(0.25, 0.6, vCover.r + (mid.g - 0.5) * 0.9 + (fine.b - 0.5) * 0.35);
-        vec3 stone = texture2D(tRock, vAt / 6.4).rgb * mix(0.8, 1.15, mid.b);
+        vec3 stone = texture2D(tRock, vAt / 6.4, (1.0 - close) * 4.0).rgb * mix(0.8, 1.15, mid.b);
+        stone = mix(stone, turf * 0.8, (1.0 - close) * smoothstep(0.35, 0.6, mid.g) * 0.8);
         float bare = smoothstep(0.3, 0.6, vCover.g + (mid.g - 0.5) * 0.8);
         float grit = smoothstep(0.35, 0.75, vCover.b + (mid.g - 0.5) * 0.7 + (fine.g - 0.5) * 0.5) * 0.8;
         vec3 land = mix(turf, wood, woods);

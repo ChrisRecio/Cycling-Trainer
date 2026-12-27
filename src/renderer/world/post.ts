@@ -99,7 +99,7 @@ export class Post {
         c += texture2D(glow, vUv).rgb * 0.045;
         c = film(c * exposure * 1.55);
         float g = dot(c, vec3(0.3, 0.59, 0.11));
-        c = mix(vec3(g), c, 1.06);
+        c = mix(vec3(g), c, 1.16);
         vec2 q = vUv - 0.5;
         c *= 1.0 - dot(q, q) * 0.28;
         c = mix(c * 12.92, 1.055 * pow(max(c, vec3(0.0)), vec3(1.0 / 2.4)) - 0.055, step(0.0031308, c));

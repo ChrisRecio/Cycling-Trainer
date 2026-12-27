@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import { type HeightGrid, readGrid } from './land';
 import { hash, noise } from './noise';
-import { HALF } from './road';
+import { vergeHeight } from './road';
+import { paveKey } from './roadside';
 
 const CELL = 8;
 const REACH = 46;
@@ -18,7 +19,7 @@ export class Grass {
   private readonly capacity: number;
 
   constructor(private readonly perMetre: number, tint: THREE.Color, dry: THREE.Color,
-    private readonly gridAt: (x: number, y: number) => { grid: HeightGrid; ox: number; oy: number } | null) {
+    private readonly gridAt: (x: number, y: number) => { grid: HeightGrid; ox: number; oy: number } | null, private readonly paved: Set<number>) {
     this.capacity = Math.ceil((2 * (REACH + CELL)) ** 2 * perMetre);
     const pos: number[] = [];
     const nor: number[] = [];
@@ -77,7 +78,7 @@ export class Grass {
       s.fragmentShader = s.fragmentShader
         .replace('#include <common>', '#include <common>\nvarying float vTip; varying vec3 vKind; uniform vec3 cGrass, cDry;')
         .replace('#include <map_fragment>', `
-          vec3 blade = mix(vec3(0.05, 0.068, 0.02), vec3(0.185, 0.225, 0.075), vTip * 0.85 + 0.15);
+          vec3 blade = mix(vec3(0.085, 0.112, 0.034), vec3(0.2, 0.25, 0.08), vTip * 0.85 + 0.15);
           blade *= mix(cGrass, cDry, smoothstep(0.5, 1.0, vKind.x)) * 1.18;
           blade = mix(blade, vec3(0.42, 0.34, 0.16), smoothstep(0.7, 1.0, vTip) * step(0.55, vKind.y) * 0.55);
           // One tuft in thirty is in flower.
@@ -85,7 +86,7 @@ export class Grass {
           blade = mix(blade, vKind.x < 0.45 ? vec3(0.85, 0.85, 0.8) : vKind.x < 0.75 ? vec3(0.8, 0.55, 0.04) : vec3(0.35, 0.2, 0.62), bloom);
           diffuseColor.rgb = blade;`)
         .replace('#include <normal_fragment_begin>', 'vec3 normal = normalize(vNormal); vec3 nonPerturbedNormal = normal; float faceDirection = 1.0;')
-        .replace('#include <aomap_fragment>', 'float deep = 0.3 + 0.7 * vTip; reflectedLight.indirectDiffuse *= deep; reflectedLight.indirectSpecular *= 0.3 * deep; reflectedLight.directDiffuse *= deep; reflectedLight.directSpecular *= 0.35;');
+        .replace('#include <aomap_fragment>', 'float deep = 0.58 + 0.42 * vTip; reflectedLight.indirectDiffuse *= deep; reflectedLight.indirectSpecular *= 0.3 * deep; reflectedLight.directDiffuse *= deep; reflectedLight.directSpecular *= 0.35;');
     };
     this.mesh = new THREE.Mesh(this.geometry, m);
     this.mesh.frustumCulled = false;
@@ -117,11 +118,11 @@ export class Grass {
       const road = at[1];
       // Mown thin by the road's edge, long in the ditch, sparse under trees.
       const edge = Math.min(1, Math.max(0, (road - 4.5) / 3.5));
-      if (edge <= 0 || hash(t, i * 13 + j) > (0.5 + 0.5 * edge) * (1 - at[2] * 0.85)) continue;
+      if (edge <= 0 || hash(t, i * 13 + j) > (0.5 + 0.5 * edge) * (1 - at[2] * 0.85) || this.paved.has(paveKey(x, y))) continue;
       const patch = noise(x / 5, y / 5);
       const tall = (0.1 + 0.34 * patch * patch + 0.1 * hash(t, 9)) * (0.4 + 0.6 * edge);
       // Close in, the drawn ground is the sloping verge of the road.
-      const verge = at[3] - (road < HALF + 1.6 ? 0.035 + (road - HALF) * 0.128 : 0.24 + (road - HALF - 1.6) * 0.43);
+      const verge = vergeHeight(at[3], road);
       out.set([x, Math.max(at[0], road < 9 ? verge : -1e4) - 0.02, y, tall], k * 4);
       k++;
     }
