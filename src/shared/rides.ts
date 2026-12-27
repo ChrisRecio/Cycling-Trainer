@@ -1,3 +1,4 @@
+import type { RaceRecord } from './race';
 import type { SegmentEffort } from './segments';
 import type { WorkoutRecord } from './workout';
 
@@ -34,6 +35,8 @@ export interface RideSummary {
   /** Ridden in demo mode, without a trainer. */
   demo: boolean;
   workout?: WorkoutRecord;
+  /** Raced against simulated riders. */
+  race?: RaceRecord;
   /** Laps chosen at the start, so a ride that was cut off can carry on to the same finish. */
   laps?: number;
   /** FTP on the day of the ride. */
@@ -45,7 +48,7 @@ export interface Ride extends RideSummary {
   efforts: SegmentEffort[];
 }
 
-export type RideHeader = Pick<Ride, 'id' | 'courseId' | 'courseName' | 'startedAt' | 'startDistance' | 'demo' | 'workout' | 'laps' | 'ftp'>;
+export type RideHeader = Pick<Ride, 'id' | 'courseId' | 'courseName' | 'startedAt' | 'startDistance' | 'demo' | 'workout' | 'race' | 'laps' | 'ftp'>;
 
 export function emptySamples(): RideSamples {
   return { t: [], wall: [], d: [], power: [], hr: [], cadence: [], speed: [] };

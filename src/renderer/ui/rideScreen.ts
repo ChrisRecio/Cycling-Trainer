@@ -17,6 +17,7 @@ import { RideSound } from './sound';
 const LOG_EVERY = 5; // seconds of riding between crash-safe saves
 const AHEAD = 4000;
 const MAX_STEP = 0.1;
+const ATTACK_SEEN = 150; // metres
 const HINTS_FOR = 40; // seconds of riding before the list of keys goes away
 /** Shortest time between drawn frames, ms. A 60 Hz screen draws every frame; a 144 Hz one every second frame, so the graphics card can rest. */
 const FRAME_GAP = 13;
@@ -64,6 +65,7 @@ export class RideScreen {
   private readonly aheadProfile = h('canvas', { class: 'ahead-profile' });
   private readonly map = h('canvas', { class: 'mini-map' });
   private readonly segmentCard = h('div', { class: 'segment-card', hidden: true });
+  private readonly raceCard = h('div', { class: 'pace-card with' });
   private readonly paceCard = h('div', { class: 'pace-card' });
   private paceState: PaceState = 'with';
   private readonly nearby = h('ol', { class: 'nearby' });
@@ -125,7 +127,7 @@ export class RideScreen {
         this.lockCard, this.finishCard),
       top.some(Boolean) ? h('div', { class: 'hud-top' }, ...top) : null,
       this.segmentCard,
-      h('div', { class: 'hud-right' }, this.map, session.pace ? this.paceCard : null, this.nearby),
+      h('div', { class: 'hud-right' }, this.map, session.race ? this.raceCard : null, session.pace ? this.paceCard : null, this.nearby),
       h('div', { class: 'hud-bottom' }, this.aheadProfile, this.lapProfile),
       this.toasts, this.banner, this.tuckButton,
       this.hintBar,
@@ -228,7 +230,8 @@ export class RideScreen {
       h('strong', {}, 'Finished'), h('div', { class: 'now' }, h('b', {}, fmt.time(time))),
       h('span', {}, 'Ride on to cool down. The ride ends and saves itself once you rest for a minute.')),
     h('button', { onClick: () => this.end() }, 'End and save ride'));
-    this.toast(`You finished in ${fmt.time(time)}`, true);
+    const { place } = this.o.session;
+    this.toast(`You finished ${place ? `${fmt.place(place)} ` : ''}in ${fmt.time(time)}`, true);
     this.chime(true);
   }
 
@@ -296,7 +299,7 @@ export class RideScreen {
       [!!session.workout?.adjustable && 'N', 'next step'], [!!session.workout?.adjustable && 'T', 'trainer hold on or off'],
       [!this.inWorkout && 'L', 'hold power'],
       [this.world.canTuck && 'A', 'aero bars'], [!!session.pace && 'G', 'bring group back'],
-      ['U', 'turn around'], ['C', 'camera'], ['P', 'photo'], ['H', 'hide numbers'], ['F', 'frame rate'], ['F11', 'full screen'], ['Esc', 'pause'],
+      [!session.racing && 'U', 'turn around'], ['C', 'camera'], ['P', 'photo'], ['H', 'hide numbers'], ['F', 'frame rate'], ['F11', 'full screen'], ['Esc', 'pause'],
     ];
     return list.filter((k): k is [string, string] => !!k[0]);
   }
@@ -396,7 +399,7 @@ export class RideScreen {
       ['easier', change || (!session.paused && !this.inWorkout && (watts !== null || this.o.demo))],
       ['harder', change || (!session.paused && !this.inWorkout && (watts !== null || this.o.demo))],
       ['skip', change], ['minute', change], ['hold', change], ['lock', !session.paused && !this.inWorkout],
-      ['camera', true], ['photo', !session.paused], ['tuck', !session.paused && this.world.canTuck], ['rejoin', !session.paused && !!session.pace], ['turn', !session.paused], ['end', true],
+      ['camera', true], ['photo', !session.paused], ['tuck', !session.paused && this.world.canTuck], ['rejoin', !session.paused && !!session.pace], ['turn', !session.paused && !session.racing], ['end', true],
     ];
     return {
       paused: session.paused, can: can.filter(([, now]) => now).map(([c]) => c),
@@ -429,7 +432,7 @@ export class RideScreen {
     const { session } = this.o;
     const raced = !!session.ghost;
     if (session.turnAround()) this.toast(`${session.dir > 0 ? 'Riding the route again' : 'Riding back towards the start'}${raced ? '. Your past ride went on without you' : ''}`);
-    else if (!session.paused) this.toast('You cannot turn around just here');
+    else if (!session.paused) this.toast(session.racing ? 'You cannot turn around in a race' : 'You cannot turn around just here');
   }
 
   private toggleTuck(): void {
@@ -510,6 +513,7 @@ export class RideScreen {
 
     this.drawSegment(distance);
     this.drawPace(distance);
+    this.drawRace(distance);
     this.drawNearby(distance, ghostD);
     this.drawWorkoutCard();
     this.drawLock();
@@ -584,6 +588,17 @@ export class RideScreen {
       h('span', {}, active ? `${fmt.near(togo)} to go` : ''),
       top.length ? h('ol', { class: 'top-times', 'aria-label': 'Your fastest times' },
         ...top.map((t, i) => h('li', {}, `${fmt.place(i + 1)} `, h('b', {}, fmt.time(t))))) : '');
+  }
+
+  private drawRace(distance: number): void {
+    const { session } = this.o;
+    const { race } = session;
+    if (!race) return;
+    const of = race.bots.length + 1;
+    const ahead = race.bots.filter((b) => b.d > distance).reduce((least, b) => Math.min(least, b.d - distance), Infinity);
+    for (const b of race.attacks.splice(0)) if (session.racing && Math.abs(b.d - distance) < ATTACK_SEEN) this.toast(`${b.name} attacks`);
+    this.raceCard.replaceChildren(h('strong', {}, `Race: ${fmt.place(session.place!)} of ${of}`),
+      h('span', {}, session.crossed ? 'You have finished' : ahead < Infinity ? `Next rider ${fmt.near(ahead)} ahead` : 'You are in the lead'));
   }
 
   private drawPace(distance: number): void {
