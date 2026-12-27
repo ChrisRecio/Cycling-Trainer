@@ -1,15 +1,43 @@
 import * as THREE from 'three';
 import type { Lake } from './ground';
+import { snowAt } from './season';
 import { light } from './sky';
+import { area } from './solid';
 import { NOISE } from './sunlight';
+
+const GREAT = 12e6; // square metres; bigger lakes stay open, and so does the sea
+
+/** Small lakes freeze over where the snow stays. */
+export function freezes(lake: Pick<Lake, 'level' | 'rings'>): boolean {
+  return lake.level > 5 && snowAt(lake.level) > 0.5 && Math.abs(area(lake.rings[0])) < GREAT;
+}
+
+/** Snow blown over ice, with dark clear patches where the wind keeps it off. */
+function iceMaterial(): THREE.MeshStandardMaterial {
+  const m = new THREE.MeshStandardMaterial({ roughness: 0.8 });
+  m.onBeforeCompile = (s) => {
+    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec2 vAt;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvAt = position.xz;');
+    s.fragmentShader = s.fragmentShader
+      .replace('#include <fog_pars_fragment>', `#include <fog_pars_fragment>\nvarying vec2 vAt; float swept;\n${light.clouds ? '' : NOISE}`)
+      .replace('#include <map_fragment>', `
+        float wind = layeredNoise(vAt / vec2(70.0, 26.0));
+        swept = smoothstep(0.62, 0.72, wind + 0.12 * (softNoise(vAt / 1.7) - 0.5));
+        diffuseColor.rgb = mix(SNOW * (0.9 + 0.1 * layeredNoise(vAt / vec2(9.0, 2.6))), vec3(0.2, 0.27, 0.31) + 0.12 * softNoise(vAt / 3.0), swept);`)
+      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = mix(0.85, 0.16, swept);');
+  };
+  m.customProgramCacheKey = () => 'ice';
+  return m;
+}
 
 /** Lake surfaces: a mirror of the shore and sky, broken up by two trains of moving ripples and roughened by gusts. */
 export class Water {
   readonly meshes: { mesh: THREE.Mesh; lake: Lake }[] = [];
   /** From a place in the world to its spot in the mirror's picture. */
   readonly view = { value: new THREE.Matrix4() };
+  private readonly frozen = new Set<THREE.Mesh>();
   private readonly plain: THREE.MeshPhysicalMaterial;
   private readonly mirrored: THREE.MeshPhysicalMaterial;
+  private ice: THREE.MeshStandardMaterial | null = null;
   private readonly time = { value: 0 };
   private readonly shown = { value: null as THREE.Texture | null };
 
@@ -24,7 +52,9 @@ export class Water {
       shape.holes.push(...lake.rings.slice(1).map((r) => new THREE.Path(at(r))));
       const g = new THREE.ShapeGeometry(shape).rotateX(-Math.PI / 2).translate(0, lake.level, 0);
       g.computeBoundingBox();
-      const mesh = new THREE.Mesh(g, this.plain);
+      const ice = freezes(lake);
+      const mesh = new THREE.Mesh(g, ice ? (this.ice ??= iceMaterial()) : this.plain);
+      if (ice) this.frozen.add(mesh);
       mesh.receiveShadow = true;
       mesh.userData = { wx: ox, wy: oy, level: lake.level };
       this.meshes.push({ mesh, lake });
@@ -63,6 +93,9 @@ export class Water {
     return m;
   }
 
+  /** Whether any lake can mirror its shore. */
+  get open(): boolean { return this.frozen.size < this.meshes.length; }
+
   tick(seconds: number): void { this.time.value = seconds; }
 
   /** Lakes near enough to see. */
@@ -81,7 +114,7 @@ export class Water {
     let least = reach;
     const box = new THREE.Box3();
     for (const { mesh } of this.meshes) {
-      if (!mesh.visible) continue;
+      if (!mesh.visible || this.frozen.has(mesh)) continue;
       box.copy(mesh.geometry.boundingBox!).translate(mesh.position);
       const away = box.distanceToPoint(eye);
       if (away >= least || box.max.y > eye.y || !view.intersectsBox(box)) continue;
@@ -93,6 +126,6 @@ export class Water {
 
   /** Only one lake at a time shows the mirrored world; the others show the sky. */
   choose(lake: THREE.Mesh | null): void {
-    for (const { mesh } of this.meshes) mesh.material = mesh === lake ? this.mirrored : this.plain;
+    for (const { mesh } of this.meshes) if (!this.frozen.has(mesh)) mesh.material = mesh === lake ? this.mirrored : this.plain;
   }
 }

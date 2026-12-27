@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { Weather } from '../../shared/weather';
+import { look, snowy } from './season';
 
 /** Sunlight, sky and haze. Everything outdoors shares the values here. */
 
@@ -26,6 +27,8 @@ export interface Light {
   exposure: number;
   /** 0 for dry ground, 1 for rain. */
   wet: number;
+  /** Whether it snows instead. */
+  snowing?: boolean;
   /** Metres that a shadow's edge blurs for each metre between it and what throws it. */
   sunSize: number;
   /** How much of the land lies in the shade of passing clouds, 0 to 1. */
@@ -97,7 +100,15 @@ const LIGHTS: Record<Weather, Light> = {
 
 /** The light of the ride being drawn. Set before a world is built, because its shaders are written from it. */
 export let light: Light = DAY;
-export function setWeather(w: Weather): void { light = LIGHTS[w]; }
+export function setWeather(w: Weather): void {
+  const l = LIGHTS[w];
+  const { grade } = l;
+  light = { ...l, grade: { ...grade, highlights: grade.highlights.clone().multiply(look.warm), saturation: grade.saturation * look.saturation } };
+  if (!snowy() || look.snowLine > 0) return;
+  // Snow throws the light about, and a wet sky brings more of it.
+  light.exposure *= 0.8;
+  if (l.wet) light = { ...light, wet: 0, snowing: true, haze: c(0.6, 0.64, 0.69), hazeLength: 620, hazeSun: c(0.62, 0.66, 0.7), zenith: c(0.44, 0.47, 0.51), rim: c(0.62, 0.65, 0.68), cloudLit: c(0.95, 0.98, 1.02), cloudShade: c(0.42, 0.45, 0.49), sunPower: 0.45 };
+}
 
 export const glsl = (c: THREE.Color | THREE.Vector3) => `vec3(${c.toArray().map((v) => v.toFixed(5)).join(', ')})`;
 
@@ -108,7 +119,10 @@ export function installHaze(): void {
   THREE.ShaderChunk.fog_pars_fragment = '#ifdef USE_FOG\n varying vec3 vHaze;\n uniform float fogDensity; uniform vec3 fogColor;\n#endif';
   THREE.ShaderChunk.fog_fragment = `#ifdef USE_FOG
     float hazeDepth = length(vHaze);
-    float towardSun = max(0.0, dot(vHaze / max(hazeDepth, 0.001), ${glsl(light.sun)}));
+    #ifdef CLEAR_AIR
+      hazeDepth *= CLEAR_AIR;
+    #endif
+    float towardSun = max(0.0, dot(normalize(vHaze), ${glsl(light.sun)}));
     vec3 hazeTint = mix(fogColor, ${glsl(light.hazeSun)}, 0.45 * pow(towardSun, 5.0));
     vec3 hazeKeep = exp(-hazeDepth * fogDensity * vec3(0.8, 1.0, 1.35));
     gl_FragColor.rgb = gl_FragColor.rgb * hazeKeep + hazeTint * (1.0 - hazeKeep);
@@ -149,7 +163,7 @@ export class Sky {
           float far = exp(-h * 9.0);
           lit = mix(lit, low * 1.12, far * 0.75);
           col = mix(col, lit, c.b * (1.0 - 0.45 * far) * smoothstep(0.0, 0.03, h) * ${(1 - light.cover * 0.72).toFixed(3)});
-          if (d.y < 0.0) col = mix(low, vec3(0.12, 0.15, 0.08), smoothstep(0.0, -0.12, d.y)); // the ground's own glow
+          if (d.y < 0.0) col = mix(low, ${glsl(look.ground)}, smoothstep(0.0, -0.12, d.y)); // the ground's own glow
           gl_FragColor = vec4(col, 1.0);
         }`,
     });

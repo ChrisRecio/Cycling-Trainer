@@ -3,6 +3,7 @@ import { loadPack } from './assets';
 import type { Eyeline } from './eyeline';
 import type { Ground } from './ground';
 import { hash, noise, smoothstep } from './noise';
+import { leafColour, look, snowcapped } from './season';
 import { glsl, light } from './sky';
 
 /** Trees: full models near the road, lighter models behind them, and pictures of themselves far away. */
@@ -21,7 +22,7 @@ interface Model extends Kind {
   wood: Record<'near' | 'far', THREE.BufferGeometry>;
   leaves: Record<'near' | 'far', THREE.BufferGeometry>;
 }
-export interface Tree { x: number; y: number; z: number; kind: number; scale: number; tall: number; turn: number; tint: number }
+export interface Tree { x: number; y: number; z: number; kind: number; scale: number; tall: number; turn: number; tint: number; seed: number }
 
 export interface ForestAssets { models: Model[]; leaves: THREE.Texture; bark: Record<string, THREE.Texture>; barkN: Record<string, THREE.Texture> }
 
@@ -85,6 +86,8 @@ const SWAY = `
 interface Pool { wood: THREE.InstancedMesh; leaves: THREE.InstancedMesh; count: number }
 
 export class Forest {
+  /** Broad-leaved trees and brush stand bare in winter. */
+  private readonly bare = (m: Model) => look.leaves === 'bare' && m.group !== 'conifer';
   readonly near = new THREE.Group(); // models around the rider, placed like a tile
   private readonly pools: Record<'near' | 'far', Pool>[] = [];
   private readonly picture: THREE.MeshStandardMaterial;
@@ -100,7 +103,8 @@ export class Forest {
       bark.near[n] = this.barkMaterial(n, 0, NEAR);
       bark.far[n] = this.barkMaterial(n, NEAR, MIDDLE);
     }
-    const leaf = { near: this.leafMaterial(0, NEAR), far: this.leafMaterial(NEAR, MIDDLE) };
+    const leaf = (level: 'near' | 'far', m: Model) => leaves[`${level}${look.leaves === 'turned' && m.group !== 'conifer'}`] ??= level === 'near' ? this.leafMaterial(0, NEAR, m) : this.leafMaterial(NEAR, MIDDLE, m);
+    const leaves: Record<string, THREE.Material> = {};
     for (const m of a.models) {
       const pool = (level: 'near' | 'far', size: number): Pool => {
         const make = (g: THREE.BufferGeometry, mat: THREE.Material) => {
@@ -119,7 +123,7 @@ export class Forest {
           this.near.add(im);
           return im;
         };
-        return { wood: make(m.wood[level], bark[level][m.bark]), leaves: make(m.leaves[level], leaf[level]), count: size };
+        return { wood: make(m.wood[level], bark[level][m.bark]), leaves: make(m.leaves[level], leaf(level, m)), count: size };
       };
       this.pools.push({ near: pool('near', 90), far: pool('far', 420) });
     }
@@ -141,10 +145,11 @@ export class Forest {
         .replace('#include <aomap_fragment>', 'reflectedLight.indirectDiffuse *= 0.6;');
     };
     m.customProgramCacheKey = () => `bark${from}`;
-    return m;
+    return snowcapped(m, 0.75, 0.1);
   }
 
-  private leafMaterial(from: number, to: number): THREE.Material {
+  private leafMaterial(from: number, to: number, of: Model): THREE.Material {
+    const turned = look.leaves === 'turned' && of.group !== 'conifer';
     const m = new THREE.MeshStandardMaterial({ map: this.a.leaves, alphaTest: 0.42, alphaToCoverage: true, roughness: 0.68, side: THREE.DoubleSide });
     m.onBeforeCompile = (s) => {
       s.uniforms.time = this.time;
@@ -157,7 +162,7 @@ export class Forest {
         .replace('#include <clipping_planes_fragment>', fadeFragment(from, to))
         .replace('#include <map_fragment>', `#include <map_fragment>
           leafLight = vShade;
-          diffuseColor.rgb = mix(vec3(dot(diffuseColor.rgb, vec3(0.3, 0.59, 0.11))), diffuseColor.rgb, 0.8);
+          diffuseColor.rgb = mix(vec3(dot(diffuseColor.rgb, vec3(0.3, 0.59, 0.11))), diffuseColor.rgb, ${turned ? '0.0' : '0.8'});
           // Mipmaps thin leaves out with distance; this fills them in again.
           vec2 texel = fwidth(vMapUv) * 2048.0;
           diffuseColor.a *= 1.0 + 0.32 * max(0.0, log2(max(texel.x, texel.y)));`)
@@ -167,8 +172,8 @@ export class Forest {
           reflectedLight.directDiffuse *= 0.45 + 0.55 * vShade; reflectedLight.directSpecular *= 0.45;`)
         .replace('#include <opaque_fragment>', `${glow(0.85)}\n#include <opaque_fragment>`);
     };
-    m.customProgramCacheKey = () => `leaf${from}`;
-    return m;
+    m.customProgramCacheKey = () => `leaf${from}${turned}`;
+    return snowcapped(m, 0.8, 0.22);
   }
 
   /* ---------- far trees ---------- */
@@ -207,7 +212,8 @@ export class Forest {
       this.a.models.forEach((m, row) => {
         const mats = [shoot(this.a.bark[m.bark], mode, true), shoot(this.a.leaves, mode, false)];
         holder.clear();
-        holder.add(new THREE.Mesh(m.wood.near, mats[0]), new THREE.Mesh(m.leaves.near, mats[1]));
+        holder.add(new THREE.Mesh(m.wood.near, mats[0]));
+        if (!this.bare(m)) holder.add(new THREE.Mesh(m.leaves.near, mats[1]));
         const r = m.radius;
         const cam = new THREE.OrthographicCamera(-r, r, m.height * 1.02, 0, 0.1, 200);
         for (let v = 0; v < VIEWS; v++) {
@@ -234,13 +240,13 @@ export class Forest {
       s.uniforms.tNormal = { value: normal.texture };
       s.vertexShader = s.vertexShader
         .replace('#include <common>', `#include <common>
-          attribute vec4 spot; attribute vec4 form; varying vec2 vCell; varying float vTurn; varying float vAway; varying float vSeed;`)
+          attribute vec4 spot; attribute vec3 form; attribute vec4 hue; varying vec2 vCell; varying float vTurn; varying float vAway; varying vec4 vHue;`)
         .replace('#include <begin_vertex>', `
-          // spot: foot of the tree and its turn. form: width, height, row, tint.
+          // spot: foot of the tree and its turn. form: width, height, row. hue: leaf colour, and whether it replaces the picture's own.
           vec3 stand = (modelMatrix * vec4(spot.xyz, 1.0)).xyz;
           vec2 to = cameraPosition.xz - stand.xz;
           vAway = length(to);
-          vSeed = form.w;
+          vHue = hue;
           to /= max(vAway, 0.001);
           vec3 transformed = spot.xyz + vec3(to.y, 0.0, -to.x) * position.x * form.x + vec3(0.0, position.y * form.y, 0.0);
           if (vAway < ${(MIDDLE - BLEND).toFixed(1)}) transformed = vec3(0.0, -1e5, 0.0);
@@ -252,7 +258,7 @@ export class Forest {
           vTurn = spot.w;
           vCell = vec2((column + 0.008 + (position.x + 0.5) * 0.984) / ${VIEWS.toFixed(1)}, (form.z + 0.004 + position.y * 0.985) / ${rows.toFixed(1)});`);
       s.fragmentShader = s.fragmentShader
-        .replace('#include <common>', '#include <common>\nuniform sampler2D tColor, tNormal; varying vec2 vCell; varying float vTurn; varying float vAway; varying float vSeed; float leafLight;')
+        .replace('#include <common>', '#include <common>\nuniform sampler2D tColor, tNormal; varying vec2 vCell; varying float vTurn; varying float vAway; varying vec4 vHue; float leafLight;')
         .replace('#include <clipping_planes_fragment>', `${DITHER}
           if (dither >= smoothstep(${(MIDDLE - BLEND).toFixed(1)}, ${MIDDLE.toFixed(1)}, vAway)) discard;`)
         .replace('#include <map_fragment>', `
@@ -260,7 +266,7 @@ export class Forest {
           vec4 form = texture2D(tNormal, vCell);
           leafLight = form.b;
           diffuseColor = vec4(shot.rgb * shot.rgb * 0.8, shot.a);
-          diffuseColor.rgb = mix(vec3(dot(diffuseColor.rgb, vec3(0.3, 0.59, 0.11))), diffuseColor.rgb, 0.8) * mix(vec3(0.8, 0.86, 0.84), vec3(1.14, 1.06, 0.88), vSeed);
+          diffuseColor.rgb = mix(vec3(dot(diffuseColor.rgb, vec3(0.3, 0.59, 0.11))), diffuseColor.rgb, 0.8 * (1.0 - vHue.w)) * vHue.rgb;
           vec2 texel = fwidth(vCell) * vec2(${(CELL * VIEWS).toFixed(1)}, ${(CELL * rows).toFixed(1)});
           diffuseColor.a *= 1.0 + 0.3 * max(0.0, log2(max(texel.x, texel.y)));`)
         .replace('#include <normal_fragment_begin>', `
@@ -273,7 +279,7 @@ export class Forest {
         .replace('#include <opaque_fragment>', `${glow(0.4)}\n#include <opaque_fragment>`);
     };
     m.customProgramCacheKey = () => 'picture';
-    return m;
+    return snowcapped(m, 0.62, 0.12);
   }
 
   /** Pictures for all the trees of one tile. */
@@ -286,18 +292,23 @@ export class Forest {
     g.setAttribute('uv', this.quad.attributes.uv);
     g.setIndex(this.quad.index);
     const spot = new Float32Array(list.length * 4);
-    const form = new Float32Array(list.length * 4);
+    const form = new Float32Array(list.length * 3);
+    const hue = new Float32Array(list.length * 4);
+    const c = new THREE.Color();
     let lo = Infinity;
     let hi = -Infinity;
     list.forEach((t, i) => {
       const m = this.a.models[t.kind];
       spot.set([t.x - ox, t.z, -(t.y - oy), t.turn], i * 4);
-      form.set([m.radius * 2 * t.scale, m.height * 1.02 * t.scale * t.tall, t.kind, t.tint], i * 4);
+      form.set([m.radius * 2 * t.scale, m.height * 1.02 * t.scale * t.tall, t.kind], i * 3);
+      const own = this.bare(m) ? (c.setRGB(1, 1, 1), false) : leafColour(m.group !== 'conifer', t.tint, t.seed, c);
+      hue.set([c.r, c.g, c.b, own ? 1 : 0], i * 4);
       lo = Math.min(lo, t.z);
       hi = Math.max(hi, t.z + 30);
     });
     g.setAttribute('spot', new THREE.InstancedBufferAttribute(spot, 4));
-    g.setAttribute('form', new THREE.InstancedBufferAttribute(form, 4));
+    g.setAttribute('form', new THREE.InstancedBufferAttribute(form, 3));
+    g.setAttribute('hue', new THREE.InstancedBufferAttribute(hue, 4));
     g.instanceCount = list.length;
     const mid = new THREE.Vector3(tile / 2, (lo + hi) / 2, -tile / 2);
     g.boundingSphere = new THREE.Sphere(mid, Math.hypot(tile * 0.75, (hi - lo) / 2));
@@ -329,6 +340,7 @@ export class Forest {
         const g = this.ground.sample(x, y);
         const forest = this.ground.forest(x, y, g.roadDistance);
         const edge = forest * (1 - forest) * 4;
+        if (this.ground.open(x, y)) continue;
         if (brush && (forest < 0.35 || r > 0.64 + 0.13 * smoothstep(BRUSH, 20, g.roadDistance))) continue;
         const isBush = brush || r > 1 - 0.02 * (1 - this.ground.bare(x, y) * 0.8) - edge * 0.16;
         if (!isBush && r > 0.008 * this.ground.lone(x, y) + forest * 0.62) continue;
@@ -340,7 +352,7 @@ export class Forest {
         // Edge trees are younger; the deep forest stands tall.
         out.push({
           x, y, z: g.height - 0.12, kind, scale: (0.72 + 0.5 * hash(gx + 3, gy)) * (isBush ? 0.9 : 1), tall: 0.9 + 0.3 * hash(gy, gx),
-          turn: hash(gx, gy + 91) * Math.PI * 2, tint: hash(gx + 5, gy + 2),
+          turn: hash(gx, gy + 91) * Math.PI * 2, tint: hash(gx + 5, gy + 2), seed: gx * 7919 + gy,
         });
       }
     }
@@ -370,8 +382,9 @@ export class Forest {
       const n = counts[t.kind][level];
       if (n >= pool.count) return;
       m.compose(p.set(t.x - x, t.z, -(t.y - y)), q.setFromAxisAngle(up, t.turn), s.set(t.scale, t.scale * t.tall, t.scale));
-      c.setRGB(0.8 + 0.34 * t.tint, 0.86 + 0.2 * t.tint, 0.84 + 0.04 * t.tint);
-      if (this.a.models[t.kind].group === 'bush') c.multiply(BRUSH_TINT);
+      const { group } = this.a.models[t.kind];
+      leafColour(group !== 'conifer', t.tint, t.seed, c);
+      if (group === 'bush' && look.leaves !== 'turned') c.multiply(BRUSH_TINT);
       pool.wood.setMatrixAt(n, m);
       pool.leaves.setMatrixAt(n, m);
       pool.leaves.setColorAt(n, c);
@@ -395,6 +408,7 @@ export class Forest {
     for (const t of hidden) put(t, 'far');
     this.pools.forEach((pool, i) => {
       for (const level of ['near', 'far'] as const) {
+        pool[level].leaves.visible = !this.bare(this.a.models[i]);
         for (const im of [pool[level].wood, pool[level].leaves]) {
           im.count = counts[i][level];
           im.userData = { all: im.count, seen: level === 'far' ? seen[i] : im.count };

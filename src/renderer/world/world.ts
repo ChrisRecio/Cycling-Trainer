@@ -3,6 +3,7 @@ import type { Settings } from '../../shared/api';
 import { botBike } from '../../shared/bikes';
 import type { Course } from '../../shared/course';
 import { drawnLook, HAIRS, HELMETS, JERSEYS, SKINS } from '../../shared/riderLook';
+import type { Season } from '../../shared/timeOfYear';
 import type { RideSession } from '../../shared/session';
 import type { Weather } from '../../shared/weather';
 import { loadPack, loadTexture } from './assets';
@@ -13,13 +14,15 @@ import { Forest, loadForest, type ForestAssets, type Tree } from './forest';
 import { Grass } from './grass';
 import { Ground, type HeightModel } from './ground';
 import { FAR_TILE, type GridSpot, type HeightGrid, landGeometry, landMaterial, readGrid, THEMES, TILE } from './land';
+import { type LandmarkData, Landmarks } from './landmarks';
 import { hash } from './noise';
 import { Mirror } from './mirror';
-import { Leaves, Pollen, Spray } from './particles';
+import { Leaves, Pollen, Snow, Spray } from './particles';
 import { Post } from './post';
 import { Rain } from './rain';
 import { HALF, Road, vergeHeight } from './road';
 import { type Drive, pavedBy, Roadside } from './roadside';
+import { installSnow, look, setSeason } from './season';
 import { haze, installHaze, light, setWeather, Sky } from './sky';
 import { fitShadow, installSunlight, worldAt } from './sunlight';
 import { archMaker, type ArchMaker, buildArches, dropArch, segmentArches, type Sign, Village } from './village';
@@ -48,9 +51,10 @@ interface Placed { x: number; y: number; z: number; heading: number; pitch: numb
 const SURFACES = ['grass', 'grass-normal', 'litter', 'litter-normal', 'rock', 'rock-normal', 'asphalt', 'asphalt-normal', 'gravel', 'gravel-normal', 'roadwear', 'noise', 'ripples', 'rough', 'rough-road', 'clouds', 'clouds-low', 'clouds-grey'] as const;
 const PICTURES = new Set<string>(['grass', 'litter', 'rock', 'asphalt', 'gravel']); // colours; the rest are data
 
-export interface WorldAssets { riders: RiderAssets; forest: ForestAssets; surface: Record<(typeof SURFACES)[number], THREE.Texture>; land: HeightModel | null }
+export interface WorldAssets { riders: RiderAssets; forest: ForestAssets; surface: Record<(typeof SURFACES)[number], THREE.Texture>; land: HeightModel | null; landmarks: LandmarkData | null }
 
-let shared: Promise<Omit<WorldAssets, 'land'>> | null = null;
+let landmarks: Promise<LandmarkData | null> | null = null;
+let shared: Promise<Omit<WorldAssets, 'land' | 'landmarks'>> | null = null;
 
 /** Reads everything the ride draws. The big parts are kept for the next ride. */
 export async function loadWorld(course: Course): Promise<WorldAssets> {
@@ -64,7 +68,8 @@ export async function loadWorld(course: Course): Promise<WorldAssets> {
   const { id } = course.file;
   // Bundled courses can come with measured land around the road. Without it, hills are made up from the road's own heights.
   const land = await loadPack<Omit<HeightModel, 'decimetres' | 'trees' | 'bare'>>(`land-${id}`).catch(() => null);
-  return { ...await shared, land: land && { ...land.meta, ...land.arrays } as HeightModel | null };
+  landmarks ??= fetch('./world/landmarks.json').then((r) => r.json() as Promise<LandmarkData>).catch(() => null);
+  return { ...await shared, landmarks: await landmarks, land: land && { ...land.meta, ...land.arrays } as HeightModel | null };
 }
 
 interface Tile { group: THREE.Group; cells: number; planted: boolean; grid: HeightGrid; trees: Tree[]; drives: Drive[]; strip: THREE.Mesh | null }
@@ -115,6 +120,8 @@ export class World {
   private readonly spray: Spray | null;
   private readonly pollen: Pollen | null;
   private readonly leaves: Leaves | null;
+  private readonly snow: Snow | null;
+  private readonly landmarks: Landmarks | null;
   private readonly detail: (typeof DETAIL)[Detail];
   private ratio: number;
   private pace = 1 / 60;
@@ -130,10 +137,12 @@ export class World {
   private readonly resize: ResizeObserver;
 
   /** `course` is the road the world is built around. The ride may take its own way over it. */
-  constructor(private readonly course: Course, session: RideSession, private readonly host: HTMLElement, assets: WorldAssets, detail: Detail = 'full', mine: CyclistLook, weather: Weather = 'day') {
-    setWeather(weather); // before anything that writes a shader
+  constructor(private readonly course: Course, session: RideSession, private readonly host: HTMLElement, assets: WorldAssets, detail: Detail = 'full', mine: CyclistLook, private readonly weather: Weather = 'day', season: Season = 'summer') {
+    setSeason(course.file.theme, season); // both before anything that writes a shader
+    setWeather(weather);
     installHaze();
     installSunlight(SHADOW_REACH, DETAIL[detail].soft);
+    installSnow();
     this.sun.color.copy(light.sunColor);
     this.sun.intensity = light.sunPower;
     this.rain = light.wet ? new Rain() : null;
@@ -141,8 +150,9 @@ export class World {
     const { air } = this.detail;
     this.spray = air && light.wet ? new Spray(WHEELS, WHEEL_R) : null;
     this.pollen = air && light.beams ? new Pollen() : null;
-    this.leaves = air ? new Leaves() : null;
-    for (const p of [this.rain, this.spray, this.pollen, this.leaves]) if (p) this.scene.add(p.mesh);
+    this.leaves = air && look.falling ? new Leaves() : null;
+    this.snow = light.snowing ? new Snow() : null;
+    for (const p of [this.rain, this.spray, this.pollen, this.leaves, this.snow]) if (p) this.scene.add(p.mesh);
     this.renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'high-performance' });
     this.ratio = Math.min(this.detail.ratio, window.devicePixelRatio);
     this.renderer.setPixelRatio(this.ratio);
@@ -171,8 +181,15 @@ export class World {
     const theme = THEMES[course.file.theme] ?? THEMES.adirondack;
     this.ground = new Ground(course, assets.land);
     const textures = { grass: t.grass, grassN: t['grass-normal'], litter: t.litter, litterN: t['litter-normal'], rock: t.rock, rockN: t['rock-normal'], rough: t.rough, gravel: t.gravel, noise: t.noise };
-    this.landNear = landMaterial(textures, theme, false);
-    this.landFar = landMaterial(textures, theme, true);
+    // Before anything is planted, because they keep their sites clear.
+    this.landmarks = assets.landmarks && new Landmarks(course, this.ground, assets.landmarks);
+    if (this.landmarks) {
+      if (this.landmarks.groups.length) this.moving.add(...this.landmarks.groups);
+      if (this.landmarks.distant) this.scene.add(this.landmarks.distant);
+    }
+    const runs = this.landmarks?.runs ?? null;
+    this.landNear = landMaterial(textures, theme, false, runs);
+    this.landFar = landMaterial(textures, theme, true, runs);
     this.road = new Road(course, this.ground, { asphalt: t.asphalt, asphaltN: t['asphalt-normal'], wear: t.roadwear, gravel: t.gravel, gravelN: t['gravel-normal'], grass: t.grass, noise: t.noise, rough: t['rough-road'] }, theme.grass);
     this.forest = new Forest(assets.forest, this.ground, theme.conifers, this.renderer);
     this.village = new Village(course, this.ground);
@@ -208,12 +225,15 @@ export class World {
     });
     if (session.ghost) this.ghost = rider({ ...mine, ghost: true });
 
-    this.mirror = this.detail.mirror && this.ground.lakes.length ? new Mirror(this.renderer, this.water) : null;
+    this.mirror = this.detail.mirror && this.water.open ? new Mirror(this.renderer, this.water) : null;
     this.post = new Post(this.renderer, this.detail.samples, this.detail.contact, light.exposure);
     this.resize = new ResizeObserver(() => this.fit());
     this.resize.observe(host);
     this.fit();
   }
+
+  /** What the weather sounds like: snow falls in silence. */
+  get heard(): { weather: Weather; birds: number } { return { weather: light.snowing ? 'overcast' : this.weather, birds: look.birds }; }
 
   /** Share of full resolution being drawn, 0 to 1. */
   get sharpness(): number {
@@ -286,7 +306,7 @@ export class World {
     this.seconds += dt;
     for (const x of [this.forest, this.grass, this.water]) x.tick(this.seconds);
     this.sky.update(this.seconds);
-    Object.assign(worldAt, { x: me.x, y: -me.y, z: this.seconds });
+    Object.assign(worldAt, { x: me.x, y: -me.y, z: this.seconds, w: me.z });
 
     // Spread the building work out.
     if (this.frame % 4 === 0) this.streamTiles(me.x, me.y, 1);
@@ -299,6 +319,7 @@ export class World {
     this.forest.gather(me.x, me.y, this.nearTrees(me.x, me.y), this.eyeline, this.view === 'high');
     this.grass.gather(me.x, me.y, this.eyeline);
     this.water.show(me.x, me.y);
+    this.landmarks?.show(me);
     for (const o of this.moving.children) {
       o.position.set(o.userData.wx - me.x, -me.z, -(o.userData.wy - me.y));
     }
@@ -334,9 +355,10 @@ export class World {
     }
     this.rain?.update(me, dt);
     this.pollen?.update(me, dt, this.seconds);
+    this.snow?.update(me, dt, this.seconds);
     if (this.leaves) {
       if (this.frame % 30 === 1) this.woods = this.ground.forest(me.x, me.y, this.ground.sample(me.x, me.y).roadDistance + 15);
-      this.leaves.update(me, dt, this.seconds, this.woods * 0.5);
+      this.leaves.update(me, dt, this.seconds, Math.min(1, this.woods * 0.5 * look.falling));
     }
     this.spray?.update([
       ...(this.player.group.visible ? [{ group: this.player.group, speed: session.speed }] : []),
@@ -344,7 +366,7 @@ export class World {
         .sort((a, b) => a.group.position.lengthSq() - b.group.position.lengthSq()),
     ], this.seconds);
     this.aimSun(me);
-    this.mirror?.render(this.scene, this.camera, [this.grass.mesh, ...[this.rain, this.spray, this.pollen, this.leaves].flatMap((p) => (p ? [p.mesh] : [])), ...this.bots.map((b) => b.group), this.player.group]);
+    this.mirror?.render(this.scene, this.camera, [this.grass.mesh, ...[this.rain, this.spray, this.pollen, this.leaves, this.snow].flatMap((p) => (p ? [p.mesh] : [])), ...this.bots.map((b) => b.group), this.player.group]);
     this.drawn = this.post.render(this.scene, this.camera, this.sun);
   }
 
@@ -636,9 +658,10 @@ export class World {
     for (const g of this.roads.values()) release(g);
     for (const m of this.farTiles.values()) m.geometry.dispose();
     for (const c of [this.player, ...this.bots, ...(this.ghost ? [this.ghost] : [])]) c.dispose();
+    this.landmarks?.dispose();
     this.forest.dispose();
     this.grass.dispose();
-    for (const p of [this.rain, this.spray, this.pollen, this.leaves]) p?.dispose();
+    for (const p of [this.rain, this.spray, this.pollen, this.leaves, this.snow]) p?.dispose();
     this.post.dispose();
     this.mirror?.dispose();
     this.environment.dispose();
