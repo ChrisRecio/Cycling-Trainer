@@ -390,7 +390,7 @@ export class RideScreen {
       watts: String(Math.round(session.running ? session.power3s : session.input.power)),
       heart: session.input.hr ? String(Math.round(session.input.hr)) : '--', cadence: String(Math.round(session.input.cadence)),
       speed: `${fmt.speed(session.speed)} ${fmt.speedUnit()}`, grade: fmt.pct(session.grade),
-      left: fmt.distU(session.left), time: fmt.time(session.time),
+      left: session.workout?.left != null ? fmt.time(Math.ceil(session.workout.left)) : fmt.distU(session.left), time: fmt.time(session.time),
       goal: run && !run.done ? {
         title: run.block.label, value: run.target === null ? 'Free' : `${run.target} W`,
         detail: `${fmt.time(Math.ceil(run.remaining))} left${run.adjustable ? `, at ${Math.round(run.scale * 100)}%` : ''}${run.next ? `. Next: ${run.next.label}` : '. Last step'}`,
@@ -464,7 +464,11 @@ export class RideScreen {
     this.set('grade', fmt.pct(session.grade));
     this.text.get('grade')!.style.color = gradeColor(session.grade);
     this.set('dist', fmt.dist(session.ridden, 2));
-    this.set('left', fmt.dist(session.left));
+    // In a workout the time left says more than the distance to a finish the rider will not reach.
+    const workoutLeft = session.workout?.left ?? null;
+    this.set('left', workoutLeft === null ? fmt.dist(session.left) : fmt.time(Math.ceil(workoutLeft)));
+    const leftLabel = this.text.get('left')!.nextElementSibling;
+    if (leftLabel) leftLabel.textContent = workoutLeft === null ? `${fmt.distUnit()} to go` : 'workout left';
     this.set('time', fmt.time(session.time));
     this.set('ascent', fmt.height(session.ascent));
 

@@ -15,6 +15,8 @@ export interface WorkoutsHost {
   course(): Course;
   selectCourse(c: Course): void;
   trainerReady(): boolean;
+  /** What is missing before a ride with the trainer can start. */
+  trainerHint(): HTMLElement | null;
   start(workout: Workout, demo: boolean): void;
   redraw(): void;
   whenShown(fn: () => void): void;
@@ -135,13 +137,13 @@ export class WorkoutsTab {
           h('button', { disabled: !fits, onClick: () => host.start(w, true) }, 'Try without a trainer'),
           w.test ? null : h('button', { onClick: () => this.edit(isOwn ? structuredClone(w)
             : { ...structuredClone(w), id: `workout-${Date.now()}`, name: `${w.name} (my version)` }) }, isOwn ? 'Edit' : 'Copy and edit'),
-          isOwn ? h('button', { class: 'danger', onClick: () => host.confirm(`Delete "${w.name}"?`, 'Delete workout', async () => {
+          isOwn ? h('button', { class: 'danger', onClick: () => host.confirm(`Delete “${w.name}”?`, 'Delete workout', async () => {
             await window.api.deleteWorkout(w.id);
             await this.load();
             host.redraw();
-          }) }, 'Delete') : null),
-        !fits ? h('p', { class: 'status lost' }, 'This route is too short for the workout. Choose a longer one.')
-          : !ready ? h('p', { class: 'small' }, 'Connect your trainer under Trainer and sensors to start.') : null,
+          }) }, 'Delete') : null,
+          host.trainerHint()),
+        !fits ? h('p', { class: 'status lost' }, 'This route is too short for the workout. Choose a longer one.') : null,
         h('p', { class: 'small' }, w.test
           ? 'The result is saved as your FTP, and every workout with percentage targets follows it. Stopping early leaves your FTP as it is.'
           : 'The trainer holds the target power whatever your gear or cadence. The road and scenery still go by at the speed your power earns.')));
