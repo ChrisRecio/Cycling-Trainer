@@ -1,6 +1,7 @@
 import type { Course } from './course';
 import type { PacingRecord } from './pacing';
 import type { RaceRecord } from './race';
+import type { Stretch } from './roads';
 import type { Section } from './section';
 import type { SegmentEffort } from './segments';
 import type { WorkoutRecord } from './workout';
@@ -46,6 +47,8 @@ export interface RideSummary {
   pacing?: PacingRecord;
   /** Laps chosen at the start, so a ride that was cut off can carry on to the same finish. */
   laps?: number;
+  /** The roads taken, on a ride where you chose the way at junctions. */
+  route?: Stretch[];
   /** FTP on the day of the ride. */
   ftp?: number;
 }
@@ -55,7 +58,7 @@ export interface Ride extends RideSummary {
   efforts: SegmentEffort[];
 }
 
-export type RideHeader = Pick<Ride, 'id' | 'courseId' | 'courseName' | 'startedAt' | 'startDistance' | 'finishDistance' | 'demo' | 'workout' | 'race' | 'pacing' | 'laps' | 'ftp'>;
+export type RideHeader = Pick<Ride, 'id' | 'courseId' | 'courseName' | 'startedAt' | 'startDistance' | 'finishDistance' | 'demo' | 'workout' | 'race' | 'pacing' | 'laps' | 'route' | 'ftp'>;
 
 export function emptySamples(): RideSamples {
   return { t: [], wall: [], d: [], power: [], hr: [], cadence: [], speed: [] };

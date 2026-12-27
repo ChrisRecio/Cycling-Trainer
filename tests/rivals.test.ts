@@ -97,7 +97,7 @@ describe('a season', () => {
       expect(s.riders).toHaveLength(14);
       for (const x of s.stages) {
         const c = courses.find((y) => y.file.id === x.courseId)!;
-        expect(c.file.kind).not.toBe('race');
+        expect(['flat', 'rolling', 'climb']).toContain(c.file.kind);
         expect(x.laps).toBeLessThanOrEqual(c.maxLaps);
       }
     }

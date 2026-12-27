@@ -70,7 +70,7 @@ describe.each([
 });
 
 describe('shorter routes', () => {
-  const ids = fs.readdirSync(new URL('../courses/', import.meta.url)).map((f) => f.replace('.json', '')).filter((id) => !id.startsWith('ironman-'));
+  const ids = fs.readdirSync(new URL('../courses/', import.meta.url)).map((f) => f.replace('.json', '')).filter((id) => !id.startsWith('ironman-') && bundled(id).kind !== 'roads');
 
   it.each(ids)('%s is rideable', (id) => {
     const course = new Course(bundled(id));

@@ -7,6 +7,8 @@ its bridges, for courses with long ones over deep valleys. `wild` keeps invented
 """
 import sys
 
+from roads import NETWORKS
+
 AREAS = {
     "lake-placid": (-74.05, 44.20, -73.60, 44.50),
     "mont-tremblant": (-74.90, 46.02, -74.35, 46.40),
@@ -260,10 +262,11 @@ COURSES = [
 ]
 
 
-def chosen():
-    """The routes named on the command line, or all of them."""
+def chosen(roads=False):
+    """The routes named on the command line, or all of them; with `roads` also the connected roads in roads.py."""
+    known = COURSES + (NETWORKS if roads else [])
     names = sys.argv[1:]
-    unknown = set(names) - {c["id"] for c in COURSES}
+    unknown = set(names) - {c["id"] for c in known}
     if unknown:
         raise SystemExit(f"unknown route: {', '.join(sorted(unknown))}")
-    return [c for c in COURSES if not names or c["id"] in names]
+    return [c for c in known if not names or c["id"] in names]

@@ -1,5 +1,6 @@
 import type { Course } from './course';
 import type { PaceGroup } from './pace';
+import type { Trail } from './roads';
 import { CDA, CRR, stepSpeed, type RiderBody } from './physics';
 
 export interface Bot {
@@ -16,6 +17,8 @@ export interface Bot {
   offset: number;
   color: number;
   phase: number;
+  /** The road this rider is on when you took another one. */
+  on?: Trail;
 }
 
 export const NAMES = [
@@ -84,7 +87,8 @@ export class BotField {
     const target = Math.min(4.2, Math.max(1.4, playerWkg));
     this.pace += (target - this.pace) * Math.min(1, dt / 120);
     for (const b of this.others) {
-      const grade = b.dir * this.course.gradeAt(b.d);
+      const road = b.on ?? this.course;
+      const grade = b.dir * road.gradeAt(b.d);
       const effort = grade > 0.02 ? 1.15 : grade < -0.03 ? 0.35 : 1;
       const surge = 1 + 0.12 * Math.sin(this.time / 23 + b.phase) + 0.06 * Math.sin(this.time / 7 + b.phase * 2);
       const gap = (b.d - playerD) * dir;
@@ -92,12 +96,20 @@ export class BotField {
       const tether = b.dir !== dir ? 1 : Math.min(1.2, Math.max(0.8, 1 - gap / 2500));
       b.power = b.body.riderKg * this.pace * b.strength * effort * surge * tether;
       b.speed = stepSpeed(b.body, {
-        speed: b.speed, power: b.power, grade, elevation: this.course.elevation(b.d),
-        maxSpeed: this.course.safeSpeedAt(b.d, b.dir), draft: 0.85,
+        speed: b.speed, power: b.power, grade, elevation: road.elevation(b.d),
+        maxSpeed: road.safeSpeedAt(b.d, b.dir), draft: 0.85,
       }, dt);
       b.d = this.clamp(b.d + b.dir * b.speed * dt);
       b.cadence = b.power < b.body.riderKg * 0.8 && grade < -0.03 ? 0 : 84 - Math.max(0, grade) * 200 + 5 * Math.sin(b.phase);
       if (Math.abs(gap) > RESPAWN) this.respawn(b, playerD, dir);
+    }
+  }
+
+  /** You went another way than `old`. Riders already past that junction stay on it, and all of them when you turned back. */
+  part(old: Trail, now: Trail, all: boolean): void {
+    for (const b of this.others) {
+      if (b.on ? now.sharedTo(b.on, b.d) : !all && now.sharedTo(old, b.d)) delete b.on;
+      else b.on ??= old;
     }
   }
 
@@ -107,6 +119,7 @@ export class BotField {
     const d = this.clamp(playerD + dir * (ahead ? 1 : -1) * (AHEAD + this.rnd() * 200));
     // Near a finish or start line there may be no hidden spot on that side.
     if (Math.abs(d - playerD) < AHEAD * 0.8) return;
+    delete b.on;
     b.d = d;
     b.dir = dir;
     // Riders placed ahead get reeled in; riders placed behind catch up.

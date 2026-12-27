@@ -1,13 +1,16 @@
 import * as THREE from 'three';
 import type { Course } from '../../shared/course';
+import { Roads } from '../../shared/roads';
 import type { Ground } from './ground';
+import { Junctions } from './junctions';
 import { hash, smoothstep } from './noise';
+import { HALF, PROFILE } from './profile';
 import { grain } from './relief';
 import { look, snowcapped, snowy } from './season';
 import { glsl, light } from './sky';
 
-export const HALF = 3.9;
-export const ROAD_CHUNK = 20; // samples per piece of road
+export { HALF };
+const ROAD_CHUNK = 20; // samples per piece of road
 const SUB = 10; // drawn slices per sample
 const PATTERN = 72; // metres after which markings, asphalt and wear all line up again
 
@@ -113,6 +116,9 @@ function vergeMaterial(t: RoadTextures, tint: THREE.Color): THREE.MeshStandardMa
   return m;
 }
 
+/** A piece of road by its samples, and the distances between which it is drawn. */
+export interface Piece { from: number; to: number; start: number; end: number }
+
 export class Road {
   private readonly surface: THREE.Material;
   private readonly verge: THREE.Material;
@@ -123,7 +129,8 @@ export class Road {
   private readonly plastic = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.6 });
   /** Samples where the course retraces road already drawn, as on an out-and-back. */
   private readonly repeated: Uint8Array;
-  readonly count: number;
+  private readonly pieces: Piece[] = [];
+  private readonly junctions: Junctions | null;
 
   constructor(private readonly course: Course, private readonly ground: Ground, t: RoadTextures, grass: THREE.Color) {
     this.surface = surfaceMaterial(t);
@@ -133,9 +140,31 @@ export class Road {
     const col = new Float32Array(p.count * 3).fill(0.85);
     for (let i = 0; i < p.count; i++) if (p.getY(i) > 0.25 && p.getY(i) < 0.42) col.set([1, 0.55, 0.05], i * 3);
     this.delineator.setAttribute('color', new THREE.BufferAttribute(col, 3));
-    this.count = Math.ceil((course.n - 1) / ROAD_CHUNK);
-    this.repeated = findRepeats(course);
+    this.junctions = course instanceof Roads ? new Junctions(course) : null;
+    for (let first = 0, k = 0; first < course.n - 1; first = course.road(first)[1] + 1, k++) {
+      const last = course.road(first)[1];
+      const [start, end] = this.junctions?.open(k) ?? [0, course.lapLength - 0.001];
+      for (let from = first; from < last; from += ROAD_CHUNK) this.pieces.push({ from, to: Math.min(last, from + ROAD_CHUNK), start, end });
+    }
+    this.repeated = this.junctions ? new Uint8Array(course.n) : findRepeats(course);
   }
+
+  /** Pieces of road, then junctions. */
+  get count(): number { return this.pieces.length + (this.junctions?.count ?? 0); }
+
+  /** The samples of a piece of road, or null for a junction. */
+  piece(c: number): Piece | null { return this.pieces[c] ?? null; }
+
+  /** The middle of a piece or junction. */
+  middle(c: number): { x: number; y: number } {
+    const p = this.pieces[c];
+    if (!p) return (this.course as Roads).junction(c - this.pieces.length);
+    const i = Math.min(p.to, p.from + ROAD_CHUNK / 2);
+    return { x: this.course.x[i], y: this.course.y[i] };
+  }
+
+  /** Height of the tarmac inside a junction, where roads of different slopes are evened out, or null elsewhere. */
+  heightAt(x: number, y: number): number | null { return this.junctions?.heightAt(x, y) ?? null; }
 
   isRepeated(i: number): boolean { return this.repeated[i] === 1; }
 
@@ -147,18 +176,15 @@ export class Road {
 
   chunk(c: number): THREE.Group {
     const { course } = this;
-    const from = c * ROAD_CHUNK;
-    const to = Math.min(course.n - 1, from + ROAD_CHUNK);
+    const piece = this.pieces[c];
+    if (!piece) return this.junction(c - this.pieces.length);
+    const { from, to } = piece;
+    const [first, last] = course.road(from);
     const wx = course.x[from];
     const wy = course.y[from];
     const group = new THREE.Group();
     group.userData = { wx, wy };
-    // A slight crown sheds the rain.
-    const profile = [
-      { o: -HALF - 5, dz: -1.7 }, { o: -HALF - 1.6, dz: -0.24 }, { o: -HALF, dz: -0.035 }, { o: -HALF / 2, dz: -0.008 }, { o: 0, dz: 0 },
-      { o: HALF / 2, dz: -0.008 }, { o: HALF, dz: -0.035 }, { o: HALF + 1.6, dz: -0.24 }, { o: HALF + 5, dz: -1.7 },
-    ];
-    const W = profile.length;
+    const W = PROFILE.length;
     const pos: number[] = [];
     const uv: number[] = [];
     const lane: number[] = [];
@@ -169,40 +195,54 @@ export class Road {
     for (let r = 0; r <= rows; r++) {
       const i = from + Math.min(to - from - 1, Math.floor(r / SUB));
       const local = (r / SUB) * course.step;
-      const d = Math.min(from * course.step + local, course.lapLength - 0.001);
-      const turn = Math.abs(Math.atan2(
-        Math.sin(course.segmentHeading(d + 45) - course.segmentHeading(d - 45)), Math.cos(course.segmentHeading(d + 45) - course.segmentHeading(d - 45))));
-      const noPassing = Math.max(smoothstep(0.12, 0.2, turn), smoothstep(0.045, 0.055, Math.abs(course.gradeAt(d))));
+      const d = Math.max(piece.start, Math.min(from * course.step + local, piece.end));
+      const heading = (x: number) => course.segmentHeading(this.junctions ? Math.max(first * course.step, Math.min(x, last * course.step - 0.01)) : x);
+      const bend = heading(d + 45) - heading(d - 45);
+      const turn = Math.abs(Math.atan2(Math.sin(bend), Math.cos(bend)));
+      const noPassing = Math.max(this.junctions ? 1 - smoothstep(40, 41, Math.min(d - piece.start, piece.end - d)) : 0, smoothstep(0.12, 0.2, turn), smoothstep(0.045, 0.055, Math.abs(course.gradeAt(d))));
       // The same rounded line the riders follow, so bends are curves and they stay on the road.
       const e = course.crossing(d);
-      for (const p of profile) {
+      const run = d - from * course.step;
+      for (const p of PROFILE) {
         pos.push(e.x + e.nx * p.o - wx, e.z + p.dz, -(e.y + e.ny * p.o - wy));
-        uv.push(p.o / 2.4, (start + local) / 2.4);
-        lane.push(p.o, start + local, noPassing);
+        uv.push(p.o / 2.4, (start + run) / 2.4);
+        lane.push(p.o, start + run, noPassing);
       }
       if (r === rows || (this.repeated[i] && this.repeated[i + 1])) continue;
+      if (from * course.step + local + course.step / SUB <= piece.start || from * course.step + local >= piece.end) continue; // inside a junction
       const a = r * W;
       for (let k = 0; k < W - 1; k++) (k >= 2 && k < W - 3 ? top : side).push(a + k, a + k + 1, a + k + W, a + k + 1, a + k + W + 1, a + k + W);
     }
-    if (top.length) {
-      const g = new THREE.BufferGeometry();
-      g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-      g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
-      g.setAttribute('lane', new THREE.Float32BufferAttribute(lane, 3));
-      g.setIndex([...top, ...side]);
-      g.computeVertexNormals();
-      g.addGroup(0, top.length, 0);
-      g.addGroup(top.length, side.length, 1);
-      const m = new THREE.Mesh(g, [this.surface, this.verge]);
-      m.receiveShadow = true;
-      group.add(m);
-    }
-    this.furniture(group, from, to, wx, wy);
+    if (top.length) group.add(this.paved(pos, uv, lane, top, side));
+    this.furniture(group, piece, wx, wy);
     return group;
   }
 
+  private junction(j: number): THREE.Group {
+    const { x, y, position, uv, lane, surface, verge, rim } = this.junctions!.paving(j);
+    const group = new THREE.Group();
+    group.userData = { wx: x, wy: y, rim };
+    group.add(this.paved(position, uv, lane, surface, verge));
+    return group;
+  }
+
+  /** Tarmac and its shoulders as one mesh. */
+  private paved(pos: number[], uv: number[], lane: number[], top: number[], side: number[]): THREE.Mesh {
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+    g.setAttribute('lane', new THREE.Float32BufferAttribute(lane, 3));
+    g.setIndex([...top, ...side]);
+    g.computeVertexNormals();
+    g.addGroup(0, top.length, 0);
+    g.addGroup(top.length, side.length, 1);
+    const m = new THREE.Mesh(g, [this.surface, this.verge]);
+    m.receiveShadow = true;
+    return m;
+  }
+
   /** Guard rails above drops, and marker posts elsewhere. */
-  private furniture(group: THREE.Group, from: number, to: number, wx: number, wy: number): void {
+  private furniture(group: THREE.Group, { from, to, start, end }: Piece, wx: number, wy: number): void {
     const { course } = this;
     const posts: THREE.Matrix4[] = [];
     const markers: THREE.Matrix4[] = [];
@@ -214,8 +254,8 @@ export class Road {
     for (const s of [-1, 1]) {
       let last = -1;
       for (let i = from; i < to; i++) {
-        if (this.repeated[i]) { last = -1; continue; }
         const d0 = i * course.step;
+        if (this.repeated[i] || (this.junctions && (d0 < start + 8 || d0 + course.step > end - 8))) { last = -1; continue; }
         const exposed = this.dropAt(d0, s) > 2.6 && this.dropAt(d0 + course.step, s) > 2.6;
         if (!exposed) {
           last = -1;

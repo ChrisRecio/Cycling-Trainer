@@ -6,14 +6,16 @@ import { placeOf, SAMPLE_KEYS, type Ride, type RideSamples } from '../../shared/
 import type { PaceState } from '../../shared/pace';
 import type { RemoteCommand, RemoteState } from '../../shared/remote';
 import { rivalOf } from '../../shared/rivals';
+import type { Segment } from '../../shared/segments';
 import type { RiderInput, RideSession } from '../../shared/session';
+import type { Way } from '../../shared/roads';
 import type { Heard } from '../../shared/sounds';
 import { pickSeason } from '../../shared/timeOfYear';
 import { pickWeather } from '../../shared/weather';
 import { lengthOf, onTarget, previewBlocks, SCALE, type RunEvent } from '../../shared/workout';
 import type { Devices, Link } from '../devices';
 import { LANE, ownLook, World, type WorldAssets } from '../world/world';
-import { dot, drawEffort, drawHeart, drawMap, drawProfile, drawWorkout, effortColor, gradeColor, zoneName } from './charts';
+import { dot, drawEffort, drawHeart, drawMap, drawProfile, drawRoads, drawTicks, drawWorkout, effortColor, gradeColor, zoneName } from './charts';
 import { fmt, h, percentField } from './dom';
 import { RideSound } from './sound';
 
@@ -21,6 +23,8 @@ const LOG_EVERY = 5; // seconds of riding between crash-safe saves
 const AHEAD = 4000;
 const MAX_STEP = 0.1;
 const ATTACK_SEEN = 150; // metres
+const JUNCTION_SEEN = { metres: 400, seconds: 40 }; // the choice shows this far ahead, whichever is more
+const PEEK = 8000; // ms that a far junction shows after pressing an arrow
 const HINTS_FOR = 40; // seconds of riding before the list of keys goes away
 /** Shortest time between drawn frames, ms. A 60 Hz screen draws every frame; a 144 Hz one every second frame, so the graphics card can rest. */
 const FRAME_GAP = 13;
@@ -29,6 +33,8 @@ export interface RideScreenOptions {
   session: RideSession;
   plan: PacingPlan | null;
   course: Course;
+  /** What the world is drawn from: the course, or all the roads it is part of. */
+  scenery: Course;
   assets: WorldAssets;
   settings: Settings;
   devices: Devices;
@@ -69,6 +75,11 @@ export class RideScreen {
   private readonly aheadProfile = h('canvas', { class: 'ahead-profile' });
   private readonly map = h('canvas', { class: 'mini-map' });
   private readonly segmentCard = h('div', { class: 'segment-card', hidden: true });
+  private readonly turnText = h('span', {});
+  private readonly turnWays = h('div', { class: 'ways' });
+  private readonly turnCard = h('div', { class: 'turn-card', role: 'status', hidden: true }, this.turnText, this.turnWays);
+  private turnKey = '';
+  private peekUntil = 0;
   private readonly raceCard = h('div', { class: 'pace-card with' });
   private readonly paceCard = h('div', { class: 'pace-card' });
   private paceState: PaceState = 'with';
@@ -95,7 +106,7 @@ export class RideScreen {
   private readonly sound: RideSound;
 
   constructor(private readonly o: RideScreenOptions) {
-    const { session, course } = o;
+    const { session } = o;
     this.demoPower = Math.round(o.settings.ftp * 0.7);
     this.startedAt = session.time;
     const weather = pickWeather(o.settings.weather);
@@ -118,7 +129,7 @@ export class RideScreen {
         this.keys));
     const top = [
       cell('speed', fmt.speedUnit()), cell('avgSpeed', `avg ${fmt.speedUnit()}`), cell('grade', 'gradient', 'grade'), cell('dist', `${fmt.distUnit()} ridden`),
-      cell('left', `${fmt.distUnit()} to go`), cell('time', 'time'), cell('ascent', 'climbed')];
+      cell('left', session.trail ? `${fmt.distUnit()} to junction` : `${fmt.distUnit()} to go`), cell('time', 'time'), cell('ascent', 'climbed')];
     const host = h('div', { class: 'world' });
     this.el = h('section', { class: 'ride' }, host,
       h('div', { class: 'left-column' },
@@ -131,18 +142,18 @@ export class RideScreen {
         session.workout ? h('div', { class: 'workout-card' }, this.workoutText, this.workoutChart, this.workoutKeys) : null,
         this.lockCard, this.planCard, this.finishCard),
       top.some(Boolean) ? h('div', { class: 'hud-top' }, ...top) : null,
-      this.segmentCard,
+      h('div', { class: 'centre-cards' }, this.segmentCard, this.turnCard),
       h('div', { class: 'hud-right' }, this.map, session.race ? this.raceCard : null, session.pace ? this.paceCard : null, this.nearby),
-      h('div', { class: 'hud-bottom' }, this.aheadProfile, this.lapProfile),
+      h('div', { class: 'hud-bottom' }, this.aheadProfile, session.trail ? null : this.lapProfile),
       this.toasts, this.banner, this.tuckButton,
       this.hintBar,
       this.pauseMenu);
     document.body.append(this.el);
-    this.world = new World(course, session, host, o.assets, o.settings.graphics, ownLook(o.settings), weather, pickSeason(o.settings.timeOfYear, course.file.points[0][1]));
+    this.world = new World(o.scenery, session, host, o.assets, o.settings.graphics, ownLook(o.settings), weather, pickSeason(o.settings.timeOfYear, o.scenery.file.points[0][1]));
     const { heard } = this.world;
     this.sound = new RideSound(new AudioContext(), o.settings.volumes, heard.weather, o.settings.loudness, heard.birds);
     this.tuckButton.hidden = !this.world.canTuck;
-    this.world.preload(session.distance);
+    this.world.preload(session);
     window.addEventListener('keydown', this.key);
     const { samples: _samples, efforts: _efforts, ...header } = session.toRide();
     window.api.beginRide(header).catch(this.notBackedUp);
@@ -204,7 +215,7 @@ export class RideScreen {
     if (session.paused) return null;
     let other: Heard['other'] = null;
     for (const b of session.bots.bots) {
-      if (b.dir !== session.dir) continue;
+      if (b.on || b.dir !== session.dir) continue;
       const ahead = (b.d - session.distance) * session.dir;
       if (!other || Math.abs(ahead) < Math.abs(other.ahead)) other = { ahead, right: b.offset - LANE, speed: b.speed, coasting: !b.cadence };
     }
@@ -249,7 +260,7 @@ export class RideScreen {
     const rows = Object.fromEntries(SAMPLE_KEYS.map((k) => [k, samples[k].slice(this.logged, upTo)])) as unknown as RideSamples;
     this.logging = true;
     try {
-      await window.api.logRide(rows, [...timer.efforts], workout?.save());
+      await window.api.logRide(rows, [...timer.efforts], workout?.save(), this.o.session.trail?.route(this.o.session.distance));
       this.logged = upTo;
     } catch { this.notBackedUp(); }
     this.logging = false;
@@ -306,7 +317,7 @@ export class RideScreen {
       [!!session.workout?.adjustable && 'N', 'next step'], [!!session.workout?.adjustable && 'T', 'trainer hold on or off'],
       [!this.inWorkout && 'L', 'hold power'],
       [this.world.canTuck && 'A', 'aero bars'], [!!session.pace && 'G', 'bring group back'],
-      [!session.racing && 'U', 'turn around'], ['C', 'camera'], ['P', 'photo'], ['H', 'hide numbers'], ['F', 'frame rate'], ['F11', 'full screen'], ['Esc', 'pause'],
+      [!!session.trail && '← →', 'left or right'], [!session.racing && 'U', 'turn around'], ['C', 'camera'], ['P', 'photo'], ['H', 'hide numbers'], ['F', 'frame rate'], ['F11', 'full screen'], ['Esc', 'pause'],
     ];
     return list.filter((k): k is [string, string] => !!k[0]);
   }
@@ -376,6 +387,7 @@ export class RideScreen {
     else if (e.key.toLowerCase() === 'e' && this.o.session.workout?.inRamp && !this.o.session.paused) this.finishRamp();
     else if (e.key.toLowerCase() === 'g' && this.o.session.pace) this.o.session.pace.rejoin(this.o.session.distance, this.o.session.speed, this.o.session.dir);
     else if (e.key.toLowerCase() === 'u') { if (!e.repeat) this.turnAround(); }
+    else if (this.o.session.trail && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) this.steer(e.key === 'ArrowLeft' ? -1 : 1);
     else if (e.key.toLowerCase() === 'h') this.el.classList.toggle('bare');
     else if (e.key.toLowerCase() === 'f') this.rate.hidden = !this.rate.hidden;
     else if (e.key.toLowerCase() === 'l' && !e.repeat && !this.inWorkout) this.toggleLock();
@@ -392,7 +404,7 @@ export class RideScreen {
     if (this.ended || !this.remoteState().can.includes(c)) return;
     if (c === 'end') this.end();
     else this.press({ repeat: false, ctrlKey: false, key: {
-      pause: 'Escape', resume: 'Escape', harder: 'ArrowUp', easier: 'ArrowDown', skip: 'n', minute: 'm', hold: 't', lock: 'l', camera: 'c', photo: 'p', tuck: 'a', rejoin: 'g', turn: 'u',
+      pause: 'Escape', resume: 'Escape', harder: 'ArrowUp', easier: 'ArrowDown', skip: 'n', minute: 'm', hold: 't', lock: 'l', camera: 'c', photo: 'p', tuck: 'a', rejoin: 'g', turn: 'u', left: 'ArrowLeft', right: 'ArrowRight',
     }[c] });
   }
 
@@ -401,19 +413,21 @@ export class RideScreen {
     const run = session.workout;
     const change = !!run?.adjustable && !session.paused;
     const { watts } = this.lock;
+    const junction = session.paused ? null : this.turnShown();
+    const beside = junction && !junction.final ? { left: junction.ways[junction.picked - 1]?.name, right: junction.ways[junction.picked + 1]?.name } : null;
     const can: [RemoteCommand, boolean][] = [
-      ['resume', session.paused], ['pause', !session.paused],
+      ['resume', session.paused], ['pause', !session.paused], ['left', !!beside?.left], ['right', !!beside?.right],
       ['easier', change || (!session.paused && !this.inWorkout && (watts !== null || this.o.demo))],
       ['harder', change || (!session.paused && !this.inWorkout && (watts !== null || this.o.demo))],
       ['skip', change], ['minute', change], ['hold', change], ['lock', !session.paused && !this.inWorkout],
       ['camera', true], ['photo', !session.paused], ['tuck', !session.paused && this.world.canTuck], ['rejoin', !session.paused && !!session.pace], ['turn', !session.paused && !session.racing], ['end', true],
     ];
     return {
-      paused: session.paused, can: can.filter(([, now]) => now).map(([c]) => c),
+      paused: session.paused, ...(beside && { junction: beside }), can: can.filter(([, now]) => now).map(([c]) => c),
       watts: String(Math.round(session.running ? session.power3s : session.input.power)),
       heart: session.input.hr ? String(Math.round(session.input.hr)) : '--', cadence: String(Math.round(session.input.cadence)),
       speed: `${fmt.speed(session.speed)} ${fmt.speedUnit()}`, grade: fmt.pct(session.grade),
-      left: session.workout?.left != null ? fmt.time(Math.ceil(session.workout.left)) : session.crossed ? 'finished' : fmt.distU(session.left), time: fmt.time(session.time),
+      left: session.workout?.left != null ? fmt.time(Math.ceil(session.workout.left)) : session.crossed ? 'finished' : fmt.distU(this.toGo()), time: fmt.time(session.time),
       goal: run && !run.done ? {
         title: run.block.label, value: run.target === null ? 'Free' : `${run.target} W`,
         detail: `${fmt.time(Math.ceil(run.remaining))} left${run.adjustable ? `, at ${Math.round(run.scale * 100)}%` : ''}${run.next ? `. Next: ${run.next.label}` : '. Last step'}`,
@@ -438,8 +452,8 @@ export class RideScreen {
   private turnAround(): void {
     const { session } = this.o;
     const raced = !!session.ghost;
-    if (session.turnAround()) this.toast(`${session.dir > 0 ? 'Riding the route again' : 'Riding back towards the start'}${raced ? '. Your past ride went on without you' : ''}`);
-    else if (!session.paused) this.toast(session.racing ? 'You cannot turn around in a race' : 'You cannot turn around just here');
+    if (session.turnAround()) this.toast(session.trail ? 'Turning back' : `${session.dir > 0 ? 'Riding the route again' : 'Riding back towards the start'}${raced ? '. Your past ride went on without you' : ''}`);
+    else if (!session.paused) this.toast(session.racing ? 'You cannot turn around in a race' : session.trail ? 'You cannot turn around so close to a junction' : 'You cannot turn around just here');
   }
 
   private toggleTuck(): void {
@@ -489,9 +503,9 @@ export class RideScreen {
     this.set('dist', fmt.dist(session.ridden, 2));
     // In a workout the time left says more than the distance to a finish the rider will not reach.
     const workoutLeft = session.workout?.left ?? null;
-    this.set('left', workoutLeft === null ? fmt.dist(session.crossed ? session.ridden - session.crossed.ridden : session.left) : fmt.time(Math.ceil(workoutLeft)));
+    this.set('left', workoutLeft === null ? fmt.dist(session.crossed ? session.ridden - session.crossed.ridden : this.toGo()) : fmt.time(Math.ceil(workoutLeft)));
     const leftLabel = this.text.get('left')!.nextElementSibling;
-    if (leftLabel) leftLabel.textContent = workoutLeft !== null ? 'workout left' : `${fmt.distUnit()} ${session.crossed ? 'extra' : 'to go'}`;
+    if (leftLabel) leftLabel.textContent = workoutLeft !== null ? 'workout left' : `${fmt.distUnit()} ${session.crossed ? 'extra' : session.trail ? 'to junction' : 'to go'}`;
     this.set('time', fmt.time(session.time));
     this.set('ascent', fmt.height(session.ascent));
 
@@ -508,23 +522,18 @@ export class RideScreen {
         from, Math.min(2 * distance, from + AHEAD), { minSpan: 90 });
     }
     dot(this.aheadProfile.getContext('2d')!, a(distance), 5, '#ffc22e');
-    // A chosen part of the course fills the picture for as long as you are on it.
-    const part = session.line - session.start < course.lapLength - 1 && !session.crossed && distance >= session.start;
-    const b = drawProfile(this.lapProfile, course, part ? session.start : lap * course.lapLength, part ? session.line : (lap + 1) * course.lapLength, { segments });
-    dot(this.lapProfile.getContext('2d')!, b(distance), 5, '#ffc22e');
-
-    const project = drawMap(this.map, course, 'rgba(255,255,255,.85)');
-    const g = this.map.getContext('2d')!;
-    const mark = (d: number, r: number, c: string) => { const p = course.centre(d); dot(g, project(p.x, p.y), r, c); };
-    const ghostD = session.ghost?.distanceAt(session.time);
-    if (ghostD !== undefined) mark(ghostD, 4, '#8fe9ff');
-    mark(distance, 5, '#ffc22e');
+    if (session.trail) {
+      drawTicks(this.aheadProfile, a, session.trail.junctions(distance, distance + AHEAD - 250));
+      const project = drawRoads(this.map, session.trail, distance);
+      dot(this.map.getContext('2d')!, project(course.centre(distance)), 5, '#ffc22e');
+    } else this.drawCourse(lap, segments, distance);
+    this.drawTurn();
 
     this.drawSegment(distance);
     this.drawPace(distance);
     this.drawPlan(distance);
     this.drawRace(distance);
-    this.drawNearby(distance, ghostD);
+    this.drawNearby(distance, session.ghost?.distanceAt(session.time));
     this.drawWorkoutCard();
     this.drawLock();
 
@@ -536,6 +545,66 @@ export class RideScreen {
     this.hints.hidden = session.time - this.startedAt > HINTS_FOR;
     if (!this.hints.hidden) this.hints.textContent = this.keyList().map((k) => k.join(' ')).join('   ');
     this.hintBar.hidden = this.hints.hidden && this.rate.hidden;
+  }
+
+  /** The whole lap or the chosen part of it, and the map of the course. */
+  private drawCourse(lap: number, segments: Segment[], distance: number): void {
+    const { session, course } = this.o;
+    // A chosen part of the course fills the picture for as long as you are on it.
+    const part = session.line - session.start < course.lapLength - 1 && !session.crossed && distance >= session.start;
+    const b = drawProfile(this.lapProfile, course, part ? session.start : lap * course.lapLength, part ? session.line : (lap + 1) * course.lapLength, { segments });
+    dot(this.lapProfile.getContext('2d')!, b(distance), 5, '#ffc22e');
+
+    const project = drawMap(this.map, course, 'rgba(255,255,255,.85)');
+    const g = this.map.getContext('2d')!;
+    const mark = (d: number, r: number, c: string) => { const p = course.centre(d); dot(g, project(p.x, p.y), r, c); };
+    const ghostD = session.ghost?.distanceAt(session.time);
+    if (ghostD !== undefined) mark(ghostD, 4, '#8fe9ff');
+    mark(distance, 5, '#ffc22e');
+  }
+
+  /** Metres to the finish, or to the next junction on roads without one. */
+  private toGo(): number {
+    const { session } = this.o;
+    return session.trail ? session.junction?.distance ?? 0 : session.left;
+  }
+
+  /** The junction to show now, if one is near or the rider asked for it. */
+  private turnShown(): RideSession['junction'] {
+    const { junction, speed } = this.o.session;
+    const near = junction && junction.distance < Math.max(JUNCTION_SEEN.metres, JUNCTION_SEEN.seconds * speed);
+    return near || performance.now() < this.peekUntil ? junction : null;
+  }
+
+  /** Take the way left or right of the chosen one. */
+  private steer(by: number): void {
+    const { junction } = this.o.session;
+    if (!junction) return;
+    this.peekUntil = performance.now() + PEEK;
+    this.pickWay(junction.picked + by);
+  }
+
+  private pickWay(way: number): void {
+    this.o.session.choose(way);
+    this.drawTurn();
+  }
+
+  private drawTurn(): void {
+    const { session } = this.o;
+    const junction = this.turnShown();
+    this.turnCard.hidden = !junction;
+    if (!junction) { this.turnKey = ''; return; }
+    const { ways, picked, final } = junction;
+    const going = { left: 'Turning left', straight: 'Going straight on', right: 'Turning right' }[ways[picked].side];
+    this.turnText.textContent = final ? `${going} onto ${ways[picked].name}` : `Junction in ${fmt.near(junction.distance)}. Choose with ← →`;
+    // Replaced only when something changes, so a click is not lost.
+    const key = JSON.stringify([ways.map((w) => [w.edge, w.dir]), picked, final]);
+    if (key === this.turnKey) return;
+    if (!this.turnKey && !session.paused) this.chime(false);
+    this.turnKey = key;
+    this.turnCard.classList.toggle('final', final);
+    this.turnWays.replaceChildren(...ways.map((w, i) => h('button', { class: i === picked ? 'way on' : 'way', disabled: final && i !== picked, 'aria-pressed': i === picked, onClick: () => this.pickWay(i) },
+      arrow(w), h('strong', {}, w.name), h('span', {}, `${w.deadEnd ? 'Dead end after' : 'Next junction:'} ${fmt.distU(w.length)}`), h('span', {}, `${fmt.height(w.climb)} up`))));
   }
 
   private heart: Link | null = null;
@@ -647,7 +716,7 @@ export class RideScreen {
     const { session } = this.o;
     const rows: { name: string; gap: number; cls: string; extra: string }[] = [
       { name: 'You', gap: 0, cls: 'me', extra: session.drafting ? 'drafting' : '' },
-      ...session.bots.bots.filter((b) => b.dir === session.dir).map((b) => ({
+      ...session.bots.bots.filter((b) => !b.on && b.dir === session.dir).map((b) => ({
         name: b.name, gap: (b.d - distance) * b.dir, cls: '', extra: `${(b.power / b.body.riderKg).toFixed(1)} W/kg`,
       })),
     ];
@@ -685,8 +754,13 @@ export class RideScreen {
   hold(): void { cancelAnimationFrame(this.raf); clearInterval(this.background); }
   drawOnce(view?: World['view']): void {
     if (view) this.world.view = view;
-    this.world.preload(this.o.session.distance);
+    this.world.preload(this.o.session);
     this.world.render(this.o.session, 1);
     this.drawHud();
   }
+}
+
+/** Points the way a road leaves the junction, with the road you come from at the bottom. */
+function arrow(w: Way): HTMLElement {
+  return h('i', { class: 'way-arrow', style: `transform: rotate(${Math.round((-w.angle * 180) / Math.PI)}deg)`, 'aria-label': { left: 'Left', straight: 'Straight on', right: 'Right' }[w.side] }, '↑');
 }

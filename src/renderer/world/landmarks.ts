@@ -102,11 +102,13 @@ export class Landmarks {
     const { course } = this;
     const from: Point[] = [];
     for (let d = 0; d < course.lapLength; d += 15) {
+      if (course.gapAt(Math.floor(d / course.step))) continue; // between two separate roads
       const c = course.centre(d);
       const away = Math.hypot(p[0] - c.x, p[1] - c.y);
       if (away > reach || away < 20) continue;
       const h = course.segmentHeading(d);
-      if (((p[0] - c.x) * Math.cos(h) + (p[1] - c.y) * Math.sin(h)) / away > 0.77) from.push([c.x, c.y]);
+      const ahead = ((p[0] - c.x) * Math.cos(h) + (p[1] - c.y) * Math.sin(h)) / away;
+      if ((course.endless ? Math.abs(ahead) : ahead) > 0.77) from.push([c.x, c.y]);
     }
     for (let k = 0; k < Math.min(spots, from.length); k++) {
       const [x, y] = from[Math.floor(((k + 0.5) / spots) * from.length)];
