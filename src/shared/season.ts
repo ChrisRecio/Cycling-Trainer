@@ -21,7 +21,7 @@ export interface StageResult { rideId: string; place: number; of: number; winner
 export function newSeason(courses: readonly Course[], lapSeconds: (c: Course) => number, length: SeasonLength, level: RaceLevel, riders: number, rides: readonly RidesRaced[], seed: number, now = new Date()): Season {
   const rnd = random(seed);
   const { seconds } = SEASON_LENGTHS.find((l) => l.id === length)!;
-  const options = courses.filter((c) => c.file.kind && c.file.kind !== 'race').map((c) => {
+  const options = courses.filter((c) => c.file.kind && STAGES.includes(c.file.kind)).map((c) => {
     const lap = lapSeconds(c);
     const laps = Math.min(c.maxLaps, Math.max(1, Math.round(seconds / lap)));
     // How far off the wanted time it is, with some chance in it so that seasons differ.
