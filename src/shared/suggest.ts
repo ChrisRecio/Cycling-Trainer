@@ -18,8 +18,10 @@ const DAY = 86400_000;
 const HARD_CHOICES = ['sweet-spot-3x12', 'vo2-5x3', 'threshold-3x10', 'over-unders'];
 const TEST_EVERY_DAYS = 42;
 
-const isEasyWorkout = (id: string) => groupOf(id) === 'Easy and endurance';
-const daysAgo = (iso: string, now: Date) => {
+export const isEasyWorkout = (id: string) => groupOf(id) === 'Easy and endurance';
+/** Far more done lately than the body is used to. */
+export const isTired = (fitness: number, fatigue: number) => fatigue >= 25 && fatigue > fitness * 1.6;
+export const daysAgo = (iso: string, now: Date) => {
   const d = new Date(iso);
   return Math.round((new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime() - new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime()) / DAY);
 };
@@ -41,7 +43,7 @@ export function suggestRide(all: SuggestRide[], ftp: number, planned: NextPlanne
   if (within(0).reduce((sum, r) => sum + load(r), 0) >= 20) return { workoutId: null, reason: 'You have ridden today. Rest now, so the work can sink in.' };
 
   const { fitness, fatigue } = trainingHistory(rides, ftp, now).trend.at(-1)!;
-  if (fatigue >= 25 && fatigue > fitness * 1.6) {
+  if (isTired(fitness, fatigue)) {
     return { workoutId: 'recovery-30', reason: 'This last week was much harder than your usual. Ride easy or take the day off.' };
   }
   const today = dayOf(now);

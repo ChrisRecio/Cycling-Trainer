@@ -1,3 +1,6 @@
+import type { Race } from './racePlan';
+import { LIBRARY } from './workoutLibrary';
+
 export interface Plan {
   id: string;
   name: string;
@@ -13,6 +16,13 @@ export interface PlanProgress {
   weekdays?: number[];
   /** The day each ride is planned for, or was done on, as "2026-12-31". */
   days?: Record<string, string>;
+  /** The weeks, once they differ from the plan as written. A race plan always has its own. */
+  weeks?: Plan['weeks'];
+  /** Rides left out on purpose. */
+  skipped?: string[];
+  /** Reasons to change the plan that the rider has already answered. */
+  settled?: string[];
+  race?: Race;
 }
 
 /** Every plan has this many rides in a week. */
@@ -59,16 +69,40 @@ export const PLANS: Plan[] = [
 
 export const rideKey = (weekIndex: number, rideIndex: number) => `${weekIndex + 1}.${rideIndex + 1}`;
 
-export const planOf = (p: PlanProgress | null): Plan | null => PLANS.find((x) => x.id === p?.planId) ?? null;
+export function planOf(p: PlanProgress | null): Plan | null {
+  if (p?.race && p.weeks) return { id: p.planId, name: p.race.name || 'Your race', description: '', weeks: p.weeks };
+  const plan = PLANS.find((x) => x.id === p?.planId);
+  return plan ? { ...plan, weeks: p!.weeks ?? plan.weeks } : null;
+}
+
+const MOST_WEEKS = 60;
+/** Weeks as a file holds them, or null when any of it makes no sense. */
+function cleanWeeks(v: unknown): Plan['weeks'] | null {
+  if (!Array.isArray(v) || !v.length || v.length > MOST_WEEKS) return null;
+  const weeks = v.map((w) => ({ focus: String(w?.focus ?? '').slice(0, 60), rides: Array.isArray(w?.rides) ? w.rides as string[] : [] }));
+  return weeks.every((w) => w.rides.length && w.rides.length <= RIDES_A_WEEK && w.rides.every((id) => LIBRARY.some((x) => x.id === id))) ? weeks : null;
+}
+function cleanRace(r: Partial<Race> | undefined): Race | null {
+  if (!r || !isDay(r.date) || !isDay(r.start)) return null;
+  return { name: String(r.name ?? '').trim().slice(0, 60), date: r.date, start: r.start, kind: r.kind === 'half' || r.kind === 'road' ? r.kind : 'long' };
+}
 
 /** What a file or a screen handed over, reduced to rides that exist in the plan. */
 export function cleanProgress(p: PlanProgress | null): PlanProgress | null {
-  const plan = planOf(p);
-  if (!plan || !Array.isArray(p!.done)) return null;
+  if (!p || !Array.isArray(p.done)) return null;
+  const race = p.planId === 'race' ? cleanRace(p.race) : null;
+  const written = PLANS.find((x) => x.id === p.planId);
+  let weeks = cleanWeeks(p.weeks);
+  if (written && weeks && weeks.map((w) => w.rides.length).join() !== written.weeks.map((w) => w.rides.length).join()) weeks = null;
+  const plan = planOf({ planId: p.planId, done: [], ...(race && { race }), ...(weeks && { weeks }) });
+  if (!plan) return null;
   const keys = plan.weeks.flatMap((w, i) => w.rides.map((_, j) => rideKey(i, j)));
   const weekdays = cleanWeekdays(p!.weekdays);
   const days = Object.fromEntries(keys.filter((k) => isDay(p!.days?.[k])).map((k) => [k, p!.days![k]]));
-  return { planId: plan.id, done: keys.filter((k) => p!.done.includes(k)), ...(weekdays && { weekdays, days }) };
+  return { planId: plan.id, done: keys.filter((k) => p!.done.includes(k)), ...(weekdays && { weekdays, days }),
+    ...(weeks && { weeks }), ...(race && { race }),
+    ...(Array.isArray(p.skipped) && p.skipped.length && { skipped: keys.filter((k) => p.skipped!.includes(k)) }),
+    ...(Array.isArray(p.settled) && p.settled.length && { settled: p.settled.map(String).slice(-30) }) };
 }
 
 function cleanWeekdays(v: unknown): number[] | null {
@@ -92,12 +126,14 @@ export function addDays(day: string, n: number): string {
 }
 export const mondayOf = (day: string): string => addDays(day, -((dateOf(day).getDay() + 6) % 7));
 
+const isOpen = (p: PlanProgress, key: string) => !p.done.includes(key) && !p.skipped?.includes(key);
+
 export interface PlannedRide { key: string; week: number; workoutId: string }
 
 /** Rides still to do in the first unfinished week; empty once the plan is finished. */
 export function ridesThisWeek(p: PlanProgress): PlannedRide[] {
   for (const [i, w] of (planOf(p)?.weeks ?? []).entries()) {
-    const left = w.rides.map((workoutId, j) => ({ key: rideKey(i, j), week: i, workoutId })).filter((r) => !p.done.includes(r.key));
+    const left = w.rides.map((workoutId, j) => ({ key: rideKey(i, j), week: i, workoutId })).filter((r) => isOpen(p, r.key));
     if (left.length) return left;
   }
   return [];
@@ -106,7 +142,7 @@ export function ridesThisWeek(p: PlanProgress): PlannedRide[] {
 /** Every ride still to do, in the order they will be ridden. */
 export function ridesLeft(p: PlanProgress): PlannedRide[] {
   const left = (planOf(p)?.weeks ?? []).flatMap((w, i) => w.rides.map((workoutId, j) => ({ key: rideKey(i, j), week: i, workoutId })))
-    .filter((r) => !p.done.includes(r.key));
+    .filter((r) => isOpen(p, r.key));
   // A ride without a day keeps its place in the plan; sorting is stable.
   return p.days && left.every((r) => p.days![r.key]) ? left.sort((a, b) => p.days![a.key].localeCompare(p.days![b.key])) : left;
 }
@@ -122,7 +158,7 @@ export function layOut(p: PlanProgress, weekdays: number[], from: string): PlanP
   const days = { ...p.days };
   let monday = mondayOf(from);
   for (const [i, w] of (planOf(p)?.weeks ?? []).entries()) {
-    const left = w.rides.map((_, j) => rideKey(i, j)).filter((k) => !p.done.includes(k));
+    const left = w.rides.map((_, j) => rideKey(i, j)).filter((k) => isOpen(p, k));
     if (!left.length) continue;
     const free = () => [...weekdays].sort().map((d) => addDays(monday, d)).filter((d) => d >= from);
     if (free().length < left.length) monday = addDays(monday, 7);
@@ -137,6 +173,8 @@ export const moveRide = (p: PlanProgress, key: string, day: string): PlanProgres
 
 /** Move a ride to a later day, and any ride already there a day further, and so on. */
 export function putOff(p: PlanProgress, key: string, day: string): PlanProgress {
+  // Nothing goes on race day or after it.
+  if (p.race && day >= p.race.date) return { ...p, skipped: [...(p.skipped ?? []), key] };
   const there = ridesLeft(p).find((r) => r.key !== key && p.days?.[r.key] === day);
   const moved = moveRide(p, key, day);
   return there ? putOff(moved, there.key, addDays(day, 1)) : moved;
@@ -145,7 +183,7 @@ export function putOff(p: PlanProgress, key: string, day: string): PlanProgress 
 /** Tick a ride by hand, or take the tick away. One done ahead of its day moves to today. */
 export function tick(p: PlanProgress, key: string, today: string): PlanProgress {
   if (p.done.includes(key)) return { ...p, done: p.done.filter((k) => k !== key) };
-  const done = { ...p, done: [...p.done, key] };
+  const done = { ...p, done: [...p.done, key], ...(p.skipped && { skipped: p.skipped.filter((k) => k !== key) }) };
   return (p.days?.[key] ?? today) > today ? moveRide(done, key, today) : done;
 }
 
