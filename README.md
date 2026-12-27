@@ -2,7 +2,7 @@
 
 A single-player Windows game for riding real courses on a smart trainer. The road follows each course's real path and elevation, the trainer gets harder and easier with the hills, and everything stays on your PC.
 
-- **Courses:** four Ironman courses (Kona, Lake Placid, Mont-Tremblant and Coeur d'Alene), sixteen shorter routes and famous climbs, connected roads around Lake Placid where you choose the way at every junction, plus any GPX route you import or route you draw on a map.
+- **Courses:** four Ironman courses (Kona, Lake Placid, Mont-Tremblant and Coeur d'Alene), sixteen shorter routes and famous climbs, connected roads around Lake Placid and Mont-Tremblant where you choose the way at every junction, plus any GPX route you import or route you draw on a map.
 - **Hardware:** ANT+ through a USB stick, or Bluetooth. Built for the Garmin Tacx Flux 2 and a standard heart rate monitor.
 - **On the road:** climb and sprint segments with a leaderboard of your own efforts, your own past rides as ghosts, simulated riders for company, and pace partners who hold the W/kg you choose.
 - **The view:** the real hills, lakes, woods and open ground around every bundled course, with trees, grass, houses, road signs, riders and light drawn in detail. Choose your bike, jersey, helmet and rider in Settings. There is also a lighter option for slower PCs.
@@ -86,9 +86,14 @@ The list shows how long each lap takes at 70% of your FTP. Loops can be ridden f
 
 ### Connected roads
 
-**Lake Placid Roads**, at the top of the list, is 238 km of road between Lake Placid, Wilmington, Jay, Keene and Au Sable Forks, with 43 junctions. Pick a town to start in and a road to set off along. There is no finish: ride for as long as you like.
+Two areas are at the top of the list:
 
-Before each junction a card shows the ways on, with the distance and climbing to the next junction. Press the left and right arrow keys to choose, click a road, or use the phone remote. If you choose nothing you go straight on, and at the end of a dead-end road you turn around. The choice is final about 35 metres before the junction, or earlier when you ride fast. `U` turns you back anywhere except right beside a junction. The map in the corner shows the roads around you and the way ahead in yellow.
+- **Lake Placid Roads:** 238 km of road between Lake Placid, Wilmington, Jay, Keene and Au Sable Forks, with 43 junctions.
+- **Mont-Tremblant Roads:** 277 km between the resort, Saint-Jovite, Saint-Faustin, Lac-Supérieur, Labelle, La Conception and Brébeuf, with 44 junctions.
+
+Pick a town to start in and a road to set off along. There is no finish: ride for as long as you like.
+
+Before each junction a card shows the ways on and the town each leads towards, with the distance and climbing to the next junction. Press the left and right arrow keys to choose, click a road, or use the phone remote. If you choose nothing you go straight on, and at the end of a dead-end road you turn around. The choice is final about 35 metres before the junction, or earlier when you ride fast. `U` turns you back anywhere except right beside a junction. The map in the corner shows the roads around you and the way ahead in yellow.
 
 Climbs and sprints are timed in both directions, however you reach them, and have their own leaderboards. Simulated riders stay on their own road when you turn off; a pace group comes with you. Races, ghosts, laps and the pacing plan need a fixed route, so they are only on the other courses. Workouts can be ridden here.
 
@@ -182,7 +187,7 @@ The same steps exist as a GitHub workflow, **Build and test**, which only runs w
 
 ### How the courses were made
 
-The routes are listed in `tools/courses/routes.py`, and each script takes route ids to work on just those. `tools/courses` rebuilds them: `pip install -r requirements.txt`, then `python fetch_roads.py`, `python build_courses.py`, `python fetch_lakes.py` and `python fetch_terrain.py`. Building the courses drops their lakes, so always fetch the lakes again afterwards. The Ironman courses follow the published turn lists along OpenStreetMap roads (through Overture Maps), the shorter routes the roads they are named after. `build_roads.py` builds the connected roads, listed in `tools/courses/roads.py`, from the same sources; run it before `fetch_lakes.py`. Saved rides keep the ids of the roads they took, so never rename, move or remove a road once it is released. Heights are read every 15 metres from lidar-based government elevation models. Part of Cypress Mountain has no lidar, so a smoothed 30-metre model fills it in. A route's `bridges` setting keeps the road level over water, where the models show the ground below. Rebuilding a released course can move its segments, which would orphan the times riders have set on them. The Ironman courses are not Ironman's own GPX files, and a race may change its course from year to year. The land heights, lakes, woods and bare ground around the courses are real, the last two from ESA's 10-metre satellite map. Single trees, houses, fences and power lines are invented, and so are the hills around an imported or drawn route.
+The routes are listed in `tools/courses/routes.py`, and each script takes route ids to work on just those. `tools/courses` rebuilds them: `pip install -r requirements.txt`, then `python fetch_roads.py`, `python build_courses.py`, `python fetch_lakes.py` and `python fetch_terrain.py`. Building the courses drops their lakes, so always fetch the lakes again afterwards. The Ironman courses follow the published turn lists along OpenStreetMap roads (through Overture Maps), the shorter routes the roads they are named after. `build_roads.py` builds the connected roads, listed in `tools/courses/roads.py`, from the same sources; run it before `fetch_lakes.py`, and only with the id of a new area, because released areas must keep their roads. Saved rides keep the ids of the roads they took, so never rename, move or remove a road once it is released. Heights are read every 15 metres from lidar-based government elevation models. Part of Cypress Mountain has no lidar, so a smoothed 30-metre model fills it in. A route's `bridges` setting keeps the road level over water, where the models show the ground below. Rebuilding a released course can move its segments, which would orphan the times riders have set on them. The Ironman courses are not Ironman's own GPX files, and a race may change its course from year to year. The land heights, lakes, woods and bare ground around the courses are real, the last two from ESA's 10-metre satellite map. Single trees, houses, fences and power lines are invented, and so are the hills around an imported or drawn route.
 
 ### How the graphics were made
 

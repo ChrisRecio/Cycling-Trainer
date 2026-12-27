@@ -34,7 +34,9 @@ const offRoad = (x: number, y: number) => {
   return best;
 };
 
-describe('the road network', () => {
+describe.each(['lake-placid-roads', 'mont-tremblant-roads'])('the road network of %s', (area) => {
+  const roads = new Roads(bundled(area));
+
   it('meets at the same place and height at every junction, and all of it can be reached', () => {
     const { junctions, edges } = roads.file.network!;
     expect(new Set(edges.map((e) => e.id)).size).toBe(edges.length);
@@ -79,6 +81,15 @@ describe('a ride over connected roads', () => {
       const p = s.trail!.centre(d);
       expect(offRoad(p.x, p.y), `at ${d} m`).toBeLessThan(3);
     }
+  });
+
+  it('says which place each way leads to, and never the one you are leaving', () => {
+    const tremblant = new Roads(bundled('mont-tremblant-roads'));
+    const at = tremblant.edges.findIndex((e) => e.id === 'station');
+    const [left, right] = tremblant.ways(at, 1);
+    expect([left.name, left.towards]).toEqual(['Chemin du Village', 'Mont-Tremblant']);
+    expect([right.name, right.towards]).toEqual(['Chemin du Village', 'Saint-Jovite']);
+    expect(roads.way(edge('main-street'), 1).towards).not.toBe('Lake Placid');
   });
 
   it('takes the way you choose, until it is too late to brake', () => {

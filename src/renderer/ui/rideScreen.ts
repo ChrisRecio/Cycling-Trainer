@@ -615,7 +615,7 @@ export class RideScreen {
     this.turnKey = key;
     this.turnCard.classList.toggle('final', final);
     this.turnWays.replaceChildren(...ways.map((w, i) => h('button', { class: i === picked ? 'way on' : 'way', disabled: final && i !== picked, 'aria-pressed': i === picked, onClick: () => this.pickWay(i) },
-      arrow(w), h('strong', {}, w.name), h('span', {}, `${w.deadEnd ? 'Dead end after' : 'Next junction:'} ${fmt.distU(w.length)}`), h('span', {}, `${fmt.height(w.climb)} up`))));
+      arrow(w), h('strong', {}, w.name), w.towards ? h('span', { class: 'towards' }, `towards ${w.towards}`) : null, h('span', {}, `${w.deadEnd ? 'Dead end after' : 'Next junction:'} ${fmt.distU(w.length)}`), h('span', {}, `${fmt.height(w.climb)} up`))));
   }
 
   private heart: Link | null = null;

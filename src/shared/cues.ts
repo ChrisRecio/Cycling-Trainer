@@ -63,7 +63,8 @@ export function sayStep(b: Block): string {
 const nameOf = (s: Segment) => (/^(Climb|Sprint) at /.test(s.name) ? s.name.split(' ')[0] : s.name);
 
 const DIRECTION = { left: 'left', straight: 'straight on', right: 'right' };
-const wayOf = (w: Way) => `${DIRECTION[w.side]}, ${w.name}`;
+/** The town is said only when two ways have the same road name. */
+const wayOf = (w: Way, ways: Way[]) => `${DIRECTION[w.side]}, ${w.name}${w.towards && ways.some((o) => o !== w && o.name === w.name) ? ` towards ${w.towards}` : ''}`;
 
 /* ---------- when to say it ---------- */
 
@@ -220,15 +221,16 @@ export class Announcer {
     const { ways, picked, final } = junction;
     const at = Math.round((distance + junction.distance) / 10);
     const taken = ways[picked];
+    const way = wayOf(taken, ways);
     if (final) {
       this.told.add(`junction ${at}`); // too late to choose
       // Going straight on is only news when you were told something else.
-      if (!this.once(`turn ${at}`) || (taken.side === 'straight' && this.toldWay === taken.name)) return [];
-      return [{ kind: 'junctions', text: taken.side === 'straight' ? `Going ${wayOf(taken)}.` : `Turning ${wayOf(taken)}.` }];
+      if (!this.once(`turn ${at}`) || (taken.side === 'straight' && this.toldWay === way)) return [];
+      return [{ kind: 'junctions', text: taken.side === 'straight' ? `Going ${way}.` : `Turning ${way}.` }];
     }
     if (!this.once(`junction ${at}`)) return [];
-    this.toldWay = taken.name;
-    const others = ways.filter((w) => w !== taken).map((w) => `${wayOf(w)}${w.deadEnd ? ', a dead end' : ''}`);
-    return [{ kind: 'junctions', text: `Junction in ${sayDistance(junction.distance, this.imperial)}. You are going ${wayOf(taken)}. ${others.length ? `Or ${others.join('. Or ')}.` : ''}`.trim() }];
+    this.toldWay = way;
+    const others = ways.filter((w) => w !== taken).map((w) => `${wayOf(w, ways)}${w.deadEnd ? ', a dead end' : ''}`);
+    return [{ kind: 'junctions', text: `Junction in ${sayDistance(junction.distance, this.imperial)}. You are going ${way}. ${others.length ? `Or ${others.join('. Or ')}.` : ''}`.trim() }];
   }
 }

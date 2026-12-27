@@ -108,6 +108,14 @@ describe('spoken cues', () => {
     expect(said[3]).toMatch(/^Junction in /);
   });
 
+  it('name the town when both ways have the same road name', () => {
+    const roads = new Roads(bundled('mont-tremblant-roads') as CourseFile);
+    const s = session(Trail.from(roads, { edge: roads.edges.findIndex((e) => e.id === 'station'), dir: 1 }));
+    expect(texts(ride(s, () => s.time > 2400), 'junctions').slice(0, 2)).toEqual([
+      expect.stringMatching(/You are going right, Chemin du Village towards Saint-Jovite\. Or left, Chemin du Village towards Mont-Tremblant\.$/), 'Turning right, Chemin du Village towards Saint-Jovite.',
+    ]);
+  });
+
   it('use miles when you do', () => {
     const s = session(flat(5000));
     expect(texts(ride(s, () => !!s.crossed, { imperial: true }), 'race')[0]).toBe('1 mile to go.');

@@ -50,8 +50,8 @@ describe.each([
   });
 
   it('has no cliffs', () => {
-    // The top of Whiteface, the front of Lookout Mountain, the sea cliffs of Stanley Park and Wilmington Notch really are this steep.
-    const steepest = ({ 'whiteface-mountain': 7.5, 'lookout-mountain': 8, 'stanley-park': 9.5, 'lake-placid-roads': 10 } as Record<string, number>)[id] ?? 6;
+    // The top of Whiteface, the front of Lookout Mountain, the sea cliffs of Stanley Park, Wilmington Notch and the banks of the Rouge really are this steep.
+    const steepest = ({ 'whiteface-mountain': 7.5, 'lookout-mountain': 8, 'stanley-park': 9.5, 'lake-placid-roads': 10, 'mont-tremblant-roads': 7.5 } as Record<string, number>)[id] ?? 6;
     for (let d = 0; d < course.lapLength; d += 2111) {
       if (gap(d)) continue;
       let prev: number | null = null;

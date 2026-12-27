@@ -219,6 +219,7 @@ section.ride { position: fixed; inset: 0; overflow: hidden; }
 .way.on { border-color: var(--gold); }
 .way:disabled { opacity: .4; }
 .way span { color: var(--soft); font-size: .85rem; }
+.way .towards { color: var(--text); }
 .way-arrow { font-style: normal; font-size: 2rem; line-height: 1.1; font-weight: 700; }
 .way.on .way-arrow { color: var(--gold); }
 .segment-card { padding: .7rem 1.2rem; border-left: 6px solid var(--warm); display: grid; grid-template-columns: 1fr auto; gap: .1rem 1.8rem; min-width: 25rem; }
