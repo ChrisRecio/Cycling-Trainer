@@ -27,7 +27,11 @@ export interface SessionOptions {
   resume?: { ride: Ride; away: number } | null;
 }
 
+/** Where a ride of so many laps finishes. */
+export const finishOf = (course: Course, laps: number): number => course.lapLength * Math.min(laps, course.maxLaps);
+
 const AUTO_PAUSE_AFTER = 4; // seconds standing still
+const END_AFTER = 60; // seconds of rest once the finish is behind you
 
 /** One ride from start to finish. Fed with sensor values; knows nothing about screens or devices. */
 export class RideSession {
@@ -40,10 +44,16 @@ export class RideSession {
   readonly workout: WorkoutRun | null;
   /** What happened in the workout since the screen last looked. */
   workoutEvents: RunEvent[] = [];
-  readonly finish: number;
+  /** End of the road to ride. It moves on a lap when you ride through the finish of a loop. */
+  finish: number;
+  /** The moment you reached the finish. After it the ride goes on for as long as you like. */
+  crossed: { time: number; ridden: number } | null = null;
+  private rest = 0;
   readonly samples = emptySamples();
 
   readonly start: number;
+  /** The finish line. */
+  private readonly line: number;
   /** Place on the course, counted on through the laps. */
   distance: number;
   /** 1 along the course, -1 back towards its start line. */
@@ -56,6 +66,7 @@ export class RideSession {
   wall = 0;
   grade = 0;
   drafting = false;
+  /** The ride is over: back at the start, or rested after the finish. */
   finished = false;
   /** Paused by the rider. */
   paused = false;
@@ -76,7 +87,8 @@ export class RideSession {
     this.course = opts.course;
     this.start = opts.header.startDistance;
     this.distance = opts.resume?.ride.samples.d.at(-1) ?? this.start;
-    this.finish = opts.course.lapLength * Math.min(opts.laps, opts.course.maxLaps);
+    this.line = finishOf(opts.course, opts.laps);
+    this.finish = this.line;
     this.timer = new SegmentTimer(opts.course, findSegments(opts.course));
     this.effortWkg = (opts.ftp * 0.65) / opts.body.riderKg;
     this.pace = opts.paceWkg ? new PaceGroup(opts.course, opts.paceWkg, opts.body, this.distance) : null;
@@ -87,7 +99,8 @@ export class RideSession {
     if (opts.resume) this.restore(opts.resume.ride, opts.resume.away);
   }
 
-  private restore({ samples, efforts, ascent }: Ride, away: number): void {
+  private restore(ride: Ride, away: number): void {
+    const { samples, efforts, ascent } = ride;
     for (const k of SAMPLE_KEYS) this.samples[k].push(...samples[k]);
     const { t, d, wall } = samples;
     // Going over the road again finds the segment the rider was in the middle of.
@@ -100,6 +113,11 @@ export class RideSession {
     this.ridden = ridden(d, this.start).at(-1)!;
     const move = d.findLastIndex((x, i) => i > 0 && x !== d[i - 1]);
     if (move > 0 && d[move] < d[move - 1]) this.head(-1);
+    if (ride.finish) {
+      const at = t.indexOf(ride.finish.seconds);
+      this.crossed = { time: ride.finish.seconds, ridden: ridden(d, this.start)[at] };
+      if (this.course.isLoop) while (this.distance >= this.finish) this.finish += this.course.lapLength;
+    }
     this.nextSample = Math.floor(this.time) + 1;
     this.sampled = { time: this.time, kilojoules: this.kilojoules };
   }
@@ -149,6 +167,8 @@ export class RideSession {
     this.wall += dt;
     if (this.waiting && input.power > 0) this.waiting = false;
     if (this.workout) this.workoutEvents.push(...this.workout.tick(dt, input, this.running));
+    this.rest = this.crossed && !this.running && !this.paused ? this.rest + dt : 0;
+    if (this.rest >= END_AFTER) this.finished = true;
     if (!this.running) return null;
 
     const { course } = this;
@@ -172,9 +192,20 @@ export class RideSession {
 
     this.still = this.speed < 0.3 && input.power === 0 ? this.still + dt : 0;
     if (this.still > AUTO_PAUSE_AFTER) { this.waiting = true; this.still = 0; this.speed = 0; }
-    if (this.left <= 0) this.finished = true;
-    if (this.time >= this.nextSample || this.finished) this.record();
+    const end = this.left <= 0;
+    if (end && this.dir > 0) this.crossed ??= { time: this.time, ridden: this.ridden };
+    else if (end && !this.crossed) this.finished = true; // back at the start
+    if (this.time >= this.nextSample || end) this.record();
+    if (end && !this.finished) this.goOn();
     return effort;
+  }
+
+  /** Past the finish: another lap of a loop, or back the way you came where the road ends. */
+  private goOn(): void {
+    if (this.dir > 0 && this.course.isLoop) { this.finish += this.course.lapLength; return; }
+    this.turnedAt = this.time;
+    this.speed = Math.min(this.speed, 3);
+    this.head(-this.dir);
   }
 
   private record(): void {
@@ -193,7 +224,7 @@ export class RideSession {
   }
 
   toRide(): Ride {
-    return summarize({ ...this.opts.header, ...(this.workout && { workout: this.workout.record() }) }, this.samples, this.timer.efforts, (d) => this.course.elevation(d), this.finished && this.dir > 0);
+    return summarize({ ...this.opts.header, ...(this.workout && { workout: this.workout.record() }) }, this.samples, this.timer.efforts, (d) => this.course.elevation(d), this.line);
   }
 }
 

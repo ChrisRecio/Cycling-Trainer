@@ -48,6 +48,7 @@ const workouts = new WorkoutsTab({
   saveFtp: (ftp) => save({ ftp }),
   courses: () => courses, course: () => course(), selectCourse: (c) => selectCourse(c),
   trainerReady: () => devices.link.trainer === 'live',
+  trainerHint: () => trainerHint(),
   start: (w, demo) => void startRide(demo, w),
   redraw: () => render(), whenShown: (fn) => whenShown(fn),
   confirm: (text, label, act) => confirmDelete(text, label, act), notice: (text) => notice(text),
@@ -213,7 +214,7 @@ function estimateLap(c: Course): number {
   return t;
 }
 
-const GROUPS: [CourseKind | undefined, string][] = [['race', 'Race courses'], ['flat', 'Flat'], ['rolling', 'Rolling'], ['climb', 'Climbs'], [undefined, 'Your own routes']];
+const GROUPS: [CourseKind | undefined, string][] = [[undefined, 'Your own routes'], ['race', 'Race courses'], ['flat', 'Flat'], ['rolling', 'Rolling'], ['climb', 'Climbs']];
 
 function rideTab(): HTMLElement {
   const c = course();
@@ -255,6 +256,8 @@ function rideTab(): HTMLElement {
   const live = devices.link.trainer === 'live';
   return h('div', { class: 'ride-layout' },
     h('aside', { class: 'course-list' },
+      h('button', { onClick: drawRoute }, 'Draw a route…'),
+      h('button', { onClick: () => void importGpx() }, 'Import a GPX route…'),
       ...GROUPS.flatMap(([kind, title]) => {
         const list = courses.filter((x) => x.file.kind === kind);
         return list.length ? [h('h3', {}, title), ...list.map((x) => h('button', {
@@ -262,9 +265,7 @@ function rideTab(): HTMLElement {
         },
         h('strong', {}, x.file.name), h('em', { title: `At ${Math.round(settings.ftp * 0.7)} W` }, fmt.about(estimateLap(x))), h('span', {}, x.file.location),
         h('span', {}, `${fmt.distU(x.lapLength)}${x.maxLaps > 1 ? ' a lap' : ''}, ${fmt.height(x.gainPerLap)} up`)))] : [];
-      }),
-      h('button', { onClick: drawRoute }, 'Draw a route…'),
-      h('button', { onClick: () => void importGpx() }, 'Import a GPX route…')),
+      })),
     h('section', { class: 'course-view' },
       settings.profileSet ? null : profileCard(),
       todayCard(),
@@ -297,7 +298,7 @@ function rideTab(): HTMLElement {
           h('select', { disabled: !past.length, onChange: (e: Event) => { choice.ghostId = (e.target as HTMLSelectElement).value; } },
             h('option', { value: '' }, past.length ? 'No' : 'None from this start point yet'),
             ...past.map((r) => h('option', { value: r.id, selected: r.id === choice.ghostId },
-              `${fmt.date(r.startedAt)}, ${fmt.distU(r.distance)} in ${fmt.time(r.seconds)}`)))),
+              `${fmt.date(r.startedAt)}, ${r.finish ? `finished in ${fmt.time(r.finish.seconds)}` : `${fmt.distU(r.distance)} in ${fmt.time(r.seconds)}`}`)))),
         h('label', {}, 'Pace partners',
           h('select', { onChange: (e: Event) => void save({ paceWkg: Number((e.target as HTMLSelectElement).value) }) },
             h('option', { value: 0 }, 'None'),
@@ -311,8 +312,14 @@ function rideTab(): HTMLElement {
       h('div', { class: 'go' },
         h('button', { class: 'primary large', disabled: !live, onClick: () => void startRide(false) }, 'Ride'),
         h('button', { onClick: () => void startRide(true) }, 'Try without a trainer'),
-        live ? null : h('p', {}, devices.saved('trainer') ? 'Turn the pedals to wake the trainer.' : 'Set up your trainer first, under Trainer and sensors.')),
+        trainerHint()),
       c.file.attribution ? h('p', { class: 'small' }, c.file.attribution) : null));
+}
+
+/** Why the ride cannot start yet, or nothing when the trainer is heard. */
+function trainerHint(): HTMLElement | null {
+  if (devices.link.trainer === 'live') return null;
+  return devices.saved('trainer') ? h('p', {}, 'Turn the pedals to wake the trainer.') : h('button', { onClick: () => go('devices') }, 'Set up your trainer…');
 }
 
 /** The best time for the chosen number of laps, which opens all of them. */
@@ -519,7 +526,7 @@ function summary(ride: Ride, saved: boolean, note: string, close: () => void, re
 
   const el = h('section', { class: 'panel' },
     h('div', {},
-      h('h2', {}, ride.finished ? `${ride.courseName} finished` : ride.courseName),
+      h('h2', {}, ride.finished ? `${ride.courseName} finished${ride.finish ? ` in ${fmt.time(ride.finish.seconds)}` : ''}` : ride.courseName),
       h('p', { class: 'small' }, new Date(ride.startedAt).toLocaleString(undefined, { dateStyle: 'full', timeStyle: 'short' }))),
     h('div', { class: 'stats' },
       stat(fmt.dist(ride.distance), fmt.distUnit()), stat(fmt.time(ride.seconds), 'ride time'),
@@ -544,7 +551,7 @@ function summary(ride: Ride, saved: boolean, note: string, close: () => void, re
         return h('tr', {},
           h('td', {}, segment?.name ?? 'Segment'), h('td', {}, String(e.lap + 1)),
           h('td', {}, fmt.time(e.seconds)),
-          h('td', { class: b === undefined || e.seconds < b ? 'gold' : '' }, b === undefined ? 'First time' : fmt.gap(e.seconds - b)),
+          h('td', { class: !ride.demo && (b === undefined || e.seconds < b) ? 'gold' : '' }, b === undefined ? ride.demo ? '--' : 'First time' : fmt.gap(e.seconds - b)),
           h('td', {}, segment && board.length && !ride.demo
             ? h('button', { onClick: () => showBoard(segment, board, ride.id) }, `${fmt.place(place)} of ${board.length}`) : '--'));
       }))) : null,
@@ -574,9 +581,10 @@ function routeResult(ride: Ride, c: Course | undefined): HTMLElement | null {
   const [laps] = mine;
   const board = routeTimes(rides, { id: c.file.id, lapLength: c.lapLength }).get(laps) ?? [];
   const before = board.filter((e) => e.startedAt < ride.startedAt);
-  const gap = before.length ? ride.seconds - before[0].seconds : 0;
+  const { seconds } = mine[1][0];
+  const gap = before.length ? seconds - before[0].seconds : 0;
   return h('div', { class: 'workout-result' },
-    h('strong', {}, `Whole route${c.maxLaps > 1 ? `, ${lapsText(laps)}` : ''}: ${fmt.time(ride.seconds)}`),
+    h('strong', {}, `Whole route${c.maxLaps > 1 ? `, ${lapsText(laps)}` : ''}: ${fmt.time(seconds)}`),
     h('p', {}, !before.length ? 'Your first time for this route.' : gap < 0 ? `A new best, by ${fmt.time(-gap)}.` : `${fmt.time(gap)} off your best at the time.`),
     board.length ? h('button', { onClick: () => showRoute(c, laps, board, ride.id) }, 'All your times') : null);
 }

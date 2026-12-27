@@ -19,11 +19,12 @@ const header = (o: Partial<RideHeader> = {}): RideHeader => ({
   id: 'ride-1', courseId: 'test', courseName: 'Test road', startedAt: '2026-12-26T15:00:00.000Z', startDistance: 0, demo: false, ...o,
 });
 const session = (course: Course, o: { start?: number; ghost?: Ghost; bots?: number; laps?: number; workout?: WorkoutRun } = {}) => new RideSession({
-  course, header: header({ courseId: course.file.id, startDistance: o.start ?? 0 }), body, laps: o.laps ?? 1,
+  course, header: header({ courseId: course.file.id, startDistance: o.start ?? 0, laps: o.laps ?? 1 }), body, laps: o.laps ?? 1,
   botCount: o.bots ?? 0, ftp: 200, ghost: o.ghost ?? null, workout: o.workout, seed: 7,
 });
 const ride = (s: RideSession, seconds: number, power: number) => {
-  for (let i = 0; i < seconds * 10 && !s.finished; i++) s.tick(0.1, { power, cadence: 85, hr: 140 });
+  const before = s.crossed; // stop at the finish, and go on when asked again
+  for (let i = 0; i < seconds * 10 && !s.finished && s.crossed === before; i++) s.tick(0.1, { power, cadence: 85, hr: 140 });
 };
 
 describe('physics', () => {
@@ -225,11 +226,52 @@ describe('ride session', () => {
     expect(effortStats({ ...rides[0], efforts: [{ segmentId: 'x', lap: 0, seconds: 9 }] })).toEqual([{ segmentId: 'x', lap: 0, seconds: 9 }]);
   });
 
+  it('rides on after the finish of a loop, and keeps the time at the line', () => {
+    const c = new Course(bundled('mirror-lake'));
+    const s = session(c, { laps: 1 });
+    ride(s, 3600, 200);
+    const { time } = s.crossed!;
+    ride(s, 300, 100);
+    expect(s.finished).toBe(false);
+    expect(s.distance).toBeGreaterThan(c.lapLength + 1000);
+    const r = s.toRide();
+    expect(r).toMatchObject({ finished: true, finish: { seconds: Math.round(time * 100) / 100, avgPower: 200 } });
+    expect(r.turned).toBeUndefined();
+    expect(r.avgPower).toBeLessThan(195);
+    expect([...routeTimes([r], { id: r.courseId, lapLength: c.lapLength })].map(([laps, [e]]) => [laps, e.seconds])).toEqual([[1, r.finish!.seconds]]);
+    // Cut off while cooling down, it stays finished and goes on.
+    const back = new RideSession({ course: c, header: header({ laps: 1 }), body, laps: 1, botCount: 0, ftp: 220, ghost: null, resume: { ride: r, away: 60 } });
+    expect(back.crossed!.time).toBe(r.finish!.seconds);
+    expect(back.left).toBeCloseTo(2 * c.lapLength - r.samples.d.at(-1)!, 0);
+    // Resting for a minute ends the ride, but not while it is paused.
+    s.paused = true;
+    for (let i = 0; i < 900; i++) s.tick(0.1, { power: 0, cadence: 0, hr: 0 });
+    expect(s.finished).toBe(false);
+    s.paused = false;
+    for (let i = 0; i < 9000 && !s.finished; i++) s.tick(0.1, { power: 0, cadence: 0, hr: 0 });
+    expect(s.finished).toBe(true);
+  });
+
+  it('turns back where the road ends after the finish', () => {
+    const c = straight(3000, () => 100);
+    const s = session(c);
+    ride(s, 3000, 200);
+    ride(s, 200, 150);
+    expect(s.dir).toBe(-1);
+    expect(s.distance).toBeLessThan(2500);
+    const r = s.toRide();
+    expect(r.finished && !r.turned).toBe(true);
+    expect(new Ghost(r, 0).finalDistance).toBeCloseTo(3000, 1);
+    ride(s, 1200, 150); // to the start, and away from it again
+    expect(s.finished).toBe(false);
+    expect(s.ridden).toBeGreaterThan(8000);
+  });
+
   it('does not time a segment joined halfway', () => {
     const c = straight(5000, (d) => 100 + Math.min(80, Math.max(0, d - 1500) * 0.05));
     const s = session(c, { start: 2000 });
     ride(s, 3000, 250);
-    expect(s.finished).toBe(true);
+    expect(s.crossed).not.toBeNull();
     expect(s.timer.efforts.some((e) => e.segmentId.startsWith('climb'))).toBe(false);
   });
 
@@ -268,7 +310,7 @@ describe('ride session', () => {
     const c = new Course(bundled('ironman-lake-placid'));
     const s = session(c, { laps: 2 });
     ride(s, 12 * 3600, 180);
-    expect(s.finished).toBe(true);
+    expect(s.crossed).not.toBeNull();
     const r = s.toRide();
     expect(r.distance).toBeCloseTo(c.lapLength * 2, -1);
     expect(r.ascent).toBeGreaterThan(1850);

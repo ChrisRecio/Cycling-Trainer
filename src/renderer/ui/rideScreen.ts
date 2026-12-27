@@ -71,6 +71,7 @@ export class RideScreen {
   private readonly banner = h('div', { class: 'banner', role: 'status', hidden: true });
   private readonly lock = new PowerLock();
   private readonly lockCard = h('div', { class: 'workout-card', hidden: true });
+  private readonly finishCard = h('div', { class: 'workout-card', hidden: true });
   private readonly workoutChart = h('canvas', { class: 'workout-progress' });
   private readonly effort = h('canvas', { class: 'effort', title: 'Your power over the last five minutes. The dashed line is your FTP.' });
   private readonly heartGraph = h('canvas', { class: 'effort heart', title: 'Your heart rate over the last five minutes.' });
@@ -121,7 +122,7 @@ export class RideScreen {
           cell('wkg', 'W/kg'), cell('zone', 'power zone', 'zone'),
           shown('powerGraph') ? this.effort : null, shown('heartGraph') ? this.heartGraph : null),
         session.workout ? h('div', { class: 'workout-card' }, this.workoutText, this.workoutChart, this.workoutKeys) : null,
-        this.lockCard),
+        this.lockCard, this.finishCard),
       top.some(Boolean) ? h('div', { class: 'hud-top' }, ...top) : null,
       this.segmentCard,
       h('div', { class: 'hud-right' }, this.map, session.pace ? this.paceCard : null, this.nearby),
@@ -216,7 +217,19 @@ export class RideScreen {
       this.o.devices.setLoad((session.paused ? null : session.workout?.command ?? this.lock.command) ?? session.road(this.o.settings.trainerFeel));
     }
     if (session.samples.t.length - this.logged >= LOG_EVERY && !this.logging) void this.log();
+    if (session.crossed && this.finishCard.hidden) this.atFinish(session.crossed.time);
     if (session.finished) this.end();
+  }
+
+  /** The ride goes on, so nobody has to stop dead at the line. */
+  private atFinish(time: number): void {
+    this.finishCard.hidden = false;
+    this.finishCard.replaceChildren(h('div', { class: 'workout-text' },
+      h('strong', {}, 'Finished'), h('div', { class: 'now' }, h('b', {}, fmt.time(time))),
+      h('span', {}, 'Ride on to cool down. The ride ends and saves itself once you rest for a minute.')),
+    h('button', { onClick: () => this.end() }, 'End and save ride'));
+    this.toast(`You finished in ${fmt.time(time)}`, true);
+    this.chime(true);
   }
 
   /** Seconds that could not be written are sent again with the next ones. */
@@ -390,7 +403,7 @@ export class RideScreen {
       watts: String(Math.round(session.running ? session.power3s : session.input.power)),
       heart: session.input.hr ? String(Math.round(session.input.hr)) : '--', cadence: String(Math.round(session.input.cadence)),
       speed: `${fmt.speed(session.speed)} ${fmt.speedUnit()}`, grade: fmt.pct(session.grade),
-      left: fmt.distU(session.left), time: fmt.time(session.time),
+      left: session.workout?.left != null ? fmt.time(Math.ceil(session.workout.left)) : session.crossed ? 'finished' : fmt.distU(session.left), time: fmt.time(session.time),
       goal: run && !run.done ? {
         title: run.block.label, value: run.target === null ? 'Free' : `${run.target} W`,
         detail: `${fmt.time(Math.ceil(run.remaining))} left${run.adjustable ? `, at ${Math.round(run.scale * 100)}%` : ''}${run.next ? `. Next: ${run.next.label}` : '. Last step'}`,
@@ -464,7 +477,11 @@ export class RideScreen {
     this.set('grade', fmt.pct(session.grade));
     this.text.get('grade')!.style.color = gradeColor(session.grade);
     this.set('dist', fmt.dist(session.ridden, 2));
-    this.set('left', fmt.dist(session.left));
+    // In a workout the time left says more than the distance to a finish the rider will not reach.
+    const workoutLeft = session.workout?.left ?? null;
+    this.set('left', workoutLeft === null ? fmt.dist(session.crossed ? session.ridden - session.crossed.ridden : session.left) : fmt.time(Math.ceil(workoutLeft)));
+    const leftLabel = this.text.get('left')!.nextElementSibling;
+    if (leftLabel) leftLabel.textContent = workoutLeft !== null ? 'workout left' : `${fmt.distUnit()} ${session.crossed ? 'extra' : 'to go'}`;
     this.set('time', fmt.time(session.time));
     this.set('ascent', fmt.height(session.ascent));
 

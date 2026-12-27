@@ -27,6 +27,8 @@ export interface RideSummary {
   avgPower: number;
   avgHr: number;
   finished: boolean;
+  /** The ride up to the finish line, when the rider reached it. What follows is cooling down. Missing in rides saved before version 0.17. */
+  finish?: { seconds: number; avgPower: number; avgHr: number };
   /** The rider turned around on the way, so times for the whole route do not count. */
   turned?: boolean;
   /** Ridden in demo mode, without a trainer. */
@@ -86,19 +88,23 @@ function meanPositive(v: number[]): number {
 
 export function summarize(
   header: RideHeader, samples: RideSamples, efforts: SegmentEffort[],
-  elevation: (d: number) => number, finished: boolean,
+  elevation: (d: number) => number, finishAt: number,
 ): Ride {
   const n = samples.t.length;
   let ascent = 0;
   for (let i = 1; i < n; i++) ascent += Math.max(0, elevation(samples.d[i]) - elevation(samples.d[i - 1]));
-  const turned = samples.d.some((d, i) => i > 0 && d < samples.d[i - 1]);
-  const powerSum = samples.power.reduce((a, b) => a + b, 0);
+  const line = samples.d.findIndex((d) => d >= finishAt - 0.02);
+  const finished = line >= 0;
+  const race = finished ? line + 1 : n;
+  const turned = samples.d.slice(0, race).some((d, i) => i > 0 && d < samples.d[i - 1]);
+  const mean = (v: number[]) => (v.length ? Math.round(v.reduce((a, b) => a + b, 0) / v.length) : 0);
   return {
     ...header,
     distance: ridden(samples.d, header.startDistance).at(-1) ?? 0,
     seconds: n ? samples.t[n - 1] : 0,
-    ascent, avgPower: n ? Math.round(powerSum / n) : 0, avgHr: meanPositive(samples.hr),
-    finished, ...(turned && { turned }), samples, efforts,
+    ascent, avgPower: mean(samples.power), avgHr: meanPositive(samples.hr),
+    finished, ...(finished && { finish: { seconds: samples.t[line], avgPower: mean(samples.power.slice(0, race)), avgHr: meanPositive(samples.hr.slice(0, race)) } }),
+    ...(turned && { turned }), samples, efforts,
   };
 }
 
@@ -146,10 +152,10 @@ export function routeTimes(rides: (RideSummary & { efforts?: unknown })[], cours
   const boards = new Map<number, BoardEntry[]>();
   for (const r of rides) {
     if (r.courseId !== course.id || r.demo || !r.finished || r.turned || r.startDistance > 0) continue;
-    const laps = Math.round(r.distance / course.lapLength);
+    const laps = r.finish && r.laps ? r.laps : Math.round(r.distance / course.lapLength);
     if (laps < 1) continue;
     boards.set(laps, [...(boards.get(laps) ?? []), {
-      segmentId: 'route', lap: 0, seconds: r.seconds, avgPower: r.avgPower, avgHr: r.avgHr, rideId: r.id, startedAt: r.startedAt,
+      segmentId: 'route', lap: 0, ...(r.finish ?? { seconds: r.seconds, avgPower: r.avgPower, avgHr: r.avgHr }), rideId: r.id, startedAt: r.startedAt,
     }]);
   }
   for (const b of boards.values()) b.sort((x, y) => x.seconds - y.seconds || x.startedAt.localeCompare(y.startedAt));
@@ -174,11 +180,16 @@ export function interpolate(xs: number[], ys: number[], x: number): number {
 
 /** Replays a past ride, lined up so it passes your start point as you set off. */
 export class Ghost {
+  private readonly d: number[];
+  private readonly t: number[];
   private readonly t0: number;
   readonly finalDistance: number;
 
   constructor(readonly ride: Pick<Ride, 'samples' | 'startedAt'>, startDistance: number) {
-    const { d, t } = ride.samples;
+    // Up to where the rider turned round to cool down.
+    const back = ride.samples.d.findIndex((x, i, d) => i > 0 && x < d[i - 1]);
+    const d = this.d = back < 0 ? ride.samples.d : ride.samples.d.slice(0, back);
+    const t = this.t = ride.samples.t.slice(0, d.length);
     if (!Ghost.covers(ride, startDistance)) throw new Error('That ride does not pass your start point.');
     this.t0 = interpolate(d, t, startDistance);
     this.finalDistance = d[d.length - 1];
@@ -190,12 +201,12 @@ export class Ghost {
   }
 
   distanceAt(rideTime: number): number {
-    return interpolate(this.ride.samples.t, this.ride.samples.d, this.t0 + rideTime);
+    return interpolate(this.t, this.d, this.t0 + rideTime);
   }
 
   /** Seconds you are ahead (+) or behind (-) at your current distance; null once the ghost's ride ended before it. */
   lead(rideTime: number, distance: number): number | null {
     if (distance > this.finalDistance) return null;
-    return interpolate(this.ride.samples.d, this.ride.samples.t, distance) - this.t0 - rideTime;
+    return interpolate(this.d, this.t, distance) - this.t0 - rideTime;
   }
 }
