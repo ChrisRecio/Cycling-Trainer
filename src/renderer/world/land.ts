@@ -9,7 +9,7 @@ export const NEAR_EDGE = 1500;
 
 export interface LandTextures {
   grass: THREE.Texture; grassN: THREE.Texture; litter: THREE.Texture; litterN: THREE.Texture;
-  rock: THREE.Texture; rockN: THREE.Texture; gravel: THREE.Texture; noise: THREE.Texture;
+  rock: THREE.Texture; rockN: THREE.Texture; gravel: THREE.Texture; noise: THREE.Texture; rough: THREE.Texture;
 }
 
 /** Meadow tint, linear colour multiplied into the turf picture. `stone` tints open rock the same way, grey unless given. */
@@ -129,7 +129,7 @@ export function landMaterial(t: LandTextures, theme: (typeof THEMES)[string], fa
   const m = new THREE.MeshStandardMaterial({ roughness: 0.95 });
   const uniforms = {
     tGrass: { value: t.grass }, tGrassN: { value: t.grassN }, tLitter: { value: t.litter }, tLitterN: { value: t.litterN },
-    tRock: { value: t.rock }, tRockN: { value: t.rockN }, tGravel: { value: t.gravel }, tNoise: { value: t.noise },
+    tRock: { value: t.rock }, tRockN: { value: t.rockN }, tGravel: { value: t.gravel }, tNoise: { value: t.noise }, tRough: { value: t.rough },
     cGrass: { value: theme.grass }, cDry: { value: theme.dry }, cCanopy: { value: theme.canopy },
     cStone: { value: theme.stone ?? new THREE.Color(1, 1, 1) },
   };
@@ -142,7 +142,7 @@ export function landMaterial(t: LandTextures, theme: (typeof THEMES)[string], fa
       .replace('#include <project_vertex>', '#include <project_vertex>\nvFar = length(mvPosition.xyz);');
     s.fragmentShader = s.fragmentShader
       .replace('#include <common>', `#include <common>
-        uniform sampler2D tGrass, tGrassN, tLitter, tLitterN, tRock, tRockN, tGravel, tNoise;
+        uniform sampler2D tGrass, tGrassN, tLitter, tLitterN, tRock, tRockN, tGravel, tNoise, tRough;
         uniform vec3 cGrass, cDry, cCanopy, cStone;
         varying vec4 vCover; varying vec2 vAt; varying float vUp; varying float vFar;
         vec3 landBump; float landRough;`)
@@ -180,7 +180,8 @@ export function landMaterial(t: LandTextures, theme: (typeof THEMES)[string], fa
         bump *= close;
         vec2 lump = (texture2D(tNoise, vAt / 80.0 + vec2(0.006, 0.0)).bb - vec2(texture2D(tNoise, vAt / 80.0).b, texture2D(tNoise, vAt / 80.0 + vec2(0.0, 0.006)).b)) * vec2(1.0, 1.0);
         landBump = vec3(bump + lump * canopy * 5.0, 0.0);
-        landRough = mix(0.95, 0.8, bare);`)
+        landRough = mix(mix(texture2D(tRough, vAt / 3.2).r, texture2D(tRough, vAt / 4.0).g, woods), texture2D(tRough, vAt / 6.4).b, bare);
+        landRough = mix(0.92, landRough, close);`)
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = landRough;')
       .replace('#include <normal_fragment_maps>', `
         normal = normalize(normal + (viewMatrix * vec4(landBump.x, 0.0, -landBump.y, 0.0)).xyz);`)

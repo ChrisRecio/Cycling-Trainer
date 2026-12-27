@@ -4,6 +4,7 @@ import type { Course } from '../../shared/course';
 import type { Segment } from '../../shared/segments';
 import type { Ground } from './ground';
 import { hash } from './noise';
+import { grain, relief, shade } from './relief';
 import { HALF } from './road';
 
 /** What people have built along the road: houses, power lines and course arches. */
@@ -36,6 +37,40 @@ const siding = () => canvas(256, 256, (g) => {
   for (let i = 0; i < 900; i++) {
     g.fillStyle = `rgba(${hash(i, 7) > 0.5 ? '40,34,24' : '255,255,255'},.05)`;
     g.fillRect(hash(i, 5) * 256, hash(i, 6) * 256, 1 + hash(i, 8) * 2, 6 + hash(i, 9) * 30);
+  }
+});
+
+/** The same boards as heights: each leans out over the one below. */
+const sidingRelief = () => relief(256, 256, 2.2, (g) => {
+  for (let y = 0; y < 16; y++) {
+    for (let r = 0; r < 16; r++) {
+      g.fillStyle = shade(r < 14 ? 0.25 + r * 0.05 : 0.1, 0.62 + hash(y, 1) * 0.12);
+      g.fillRect(0, y * 16 + r, 256, 1);
+    }
+    g.fillStyle = shade(0.1, 0.9);
+    g.fillRect(hash(y, 4) * 256, y * 16, 1, 14);
+  }
+  for (let i = 0; i < 700; i++) { // grain under the paint
+    g.fillStyle = `rgba(${hash(i, 7) > 0.5 ? '0,240' : '255,150'},0,.07)`;
+    g.fillRect(hash(i, 5) * 256, hash(i, 6) * 256, 10 + hash(i, 9) * 40, 1);
+  }
+});
+
+const shingleRelief = () => relief(256, 256, 2.6, (g) => {
+  g.fillStyle = shade(0, 1);
+  g.fillRect(0, 0, 256, 256);
+  for (let y = 0; y < 16; y++) {
+    for (let x = -1; x < 12; x++) {
+      const lift = hash(x, y) * 0.16;
+      for (let r = 0; r < 14; r++) {
+        g.fillStyle = shade(0.4 + lift + r * 0.028, 0.82 + hash(y, x) * 0.14);
+        g.fillRect(x * 23 + (y % 2) * 11, y * 16 + r, 22, 1);
+      }
+    }
+  }
+  for (let i = 0; i < 5000; i++) { // grit
+    g.fillStyle = `rgba(${hash(i, 3) > 0.5 ? '255,255' : '0,200'},0,.12)`;
+    g.fillRect(hash(i, 1) * 256, hash(i, 2) * 256, 1, 1);
   }
 });
 
@@ -124,7 +159,11 @@ function house(w: number, d: number, eaves: number, pitch: number, garage: boole
     f.clearGroups();
     return f;
   }))!;
-  return { walls: clean(walls), roof: clean(roof), trim: clean(trim), glass: clean(panes), stone: clean(stone) };
+  // Boards run level on every wall, whichever way it faces.
+  const boards = clean(walls);
+  const { position: p, normal: n, uv } = boards.attributes;
+  for (let i = 0; i < p.count; i++) uv.setXY(i, Math.abs(n.getX(i)) > 0.5 ? p.getZ(i) : p.getX(i), p.getY(i));
+  return { walls: boards, roof: clean(roof), trim: clean(trim), glass: clean(panes), stone: clean(stone) };
 }
 
 const PAINTS = [0xe9e6dc, 0xd8d2c2, 0x8d9aa3, 0xa9b39a, 0x9c4a3c, 0x6e7f8a, 0xcdbb97, 0xf0eee8, 0x7a5a42];
@@ -134,16 +173,18 @@ export interface Spot { x: number; y: number; z: number; turn: number; kind: num
 export class Village {
   private readonly models: Parts[] = [house(11, 7.5, 5.4, 0.75, false), house(13, 8, 2.9, 0.62, true), house(9.5, 7, 5.4, 0.95, true)];
   private readonly materials: Record<keyof Parts, THREE.MeshStandardMaterial>;
-  private readonly wood = new THREE.MeshStandardMaterial({ color: 0x6a5642, roughness: 0.95 });
+  private readonly wood = new THREE.MeshStandardMaterial({ color: 0x6a5642, roughness: 1, ...grain('y') });
   private readonly wire = new THREE.MeshStandardMaterial({ color: 0x17181a, roughness: 0.6 });
   private readonly pole: THREE.BufferGeometry;
 
   constructor(private readonly course: Course, private readonly ground: Ground) {
     const wallMap = siding();
     wallMap.repeat.set(1 / 2.6, 1 / 2.6);
+    const boards = sidingRelief();
+    for (const t of [boards.normalMap, boards.roughnessMap]) t.repeat.copy(wallMap.repeat);
     this.materials = {
-      walls: new THREE.MeshStandardMaterial({ map: wallMap, roughness: 0.8 }),
-      roof: new THREE.MeshStandardMaterial({ map: shingles(), roughness: 0.92 }),
+      walls: new THREE.MeshStandardMaterial({ map: wallMap, ...boards, roughness: 1 }),
+      roof: new THREE.MeshStandardMaterial({ map: shingles(), ...shingleRelief(), roughness: 1 }),
       trim: new THREE.MeshStandardMaterial({ color: 0xeceae3, roughness: 0.6 }),
       glass: new THREE.MeshStandardMaterial({ map: glass(), roughness: 0.12, metalness: 0.25 }),
       stone: new THREE.MeshStandardMaterial({ color: 0x77716a, roughness: 0.95 }),

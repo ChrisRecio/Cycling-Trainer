@@ -11,9 +11,14 @@ from scipy import ndimage
 
 EZ, ENV = map(pathlib.Path, sys.argv[1:3])
 ONLY = sys.argv[3:]
+SKY = [n for n in ONLY if n.startswith("clouds-")]  # a single sky, by the name of its file
 OUT = pathlib.Path(__file__).resolve().parents[2] / "src/renderer/public/world"
-SUN = np.array([-0.62, 0.62, 0.48])  # the same direction as sky.ts
-SUN = SUN / np.linalg.norm(SUN)
+# Each sky: where its light comes from (as in sky.ts), how much more or less cloud than usual, width in pixels, and high wisps.
+SKIES = {
+    "clouds": ((-0.62, 0.62, 0.48), 0.0, 4096, 0.5),
+    "clouds-low": ((-0.93, 0.3, 0.2), 0.05, 4096, 0.75),
+    "clouds-grey": ((-0.4, 0.85, 0.32), 0.95, 2048, 0.0),
+}
 rng = np.random.default_rng(8)
 
 
@@ -219,7 +224,15 @@ def step01(t):
 
 
 def clouds():
-    """Fair-weather cumulus, marched once from the ground: R sunlight, G skylight, B cover."""
+    for name, sky in SKIES.items():
+        if not SKY or name in SKY:
+            clouds_of(name, *sky)
+
+
+def clouds_of(name, sun_at, more, W, wisps):
+    """Cumulus, marched once from the ground: R sunlight, G skylight, B cover."""
+    rng = np.random.default_rng(8)
+    SUN = np.array(sun_at) / np.linalg.norm(sun_at)
     n = 128
     def volume(octaves):
         v = np.zeros((n, n, n), np.float32)
@@ -250,13 +263,13 @@ def clouds():
         cover = look(base, p / np.float32(15000) * [1, 0.0, 1] + [0, 0.31, 0])
         shape = look(base, p / np.float32(5200) + 0.4)
         flat = np.clip(h / 0.07, 0, 1)
-        puff = cover * 0.75 + shape * 0.62 - 0.62 - h * 1.9
+        puff = cover * 0.75 + shape * 0.62 - 0.62 + more - h * 1.9
         d = puff
         if fine:
             d = d + look(detail, p / np.float32(2100)) * 0.17 + look(detail, p / np.float32(690) + 0.7) * 0.07
         return np.clip(d * 2.6 - 0.06, 0, 1) * flat * (h > 0) * (h < 1)
 
-    W, H = 4096, 896
+    H = W * 7 // 32
     u, v = np.meshgrid((np.arange(W) + .5) / W, (np.arange(H) + .5) / H)
     el = (1 - v) ** 2 * np.pi / 2
     az = (u - 0.5) * 2 * np.pi
@@ -296,20 +309,50 @@ def clouds():
             sky[live] += clear[live] * take * (0.42 + 0.58 * h)
             clear[live] *= 1 - take
         out[s:s + chunk] = np.stack([sun, sky, 1 - clear], -1)
-        print("clouds", s // chunk + 1, "of", -(-len(dirs) // chunk), flush=True)
+        print(name, s // chunk + 1, "of", -(-len(dirs) // chunk), flush=True)
     a = out.reshape(H, W, 3)
     # Fade out stray specks, colour and cover alike.
     cover = ndimage.gaussian_filter(a[..., 2], 12, mode=("nearest", "wrap"))
     a *= step01((cover - 0.12) / 0.25)[..., None]
+    if wisps:
+        # Ice clouds far above, combed out by the wind and seen through the gaps.
+        lift = np.maximum(dirs[:, 1], 0.03)
+        x, z = dirs[:, 0] / lift * 9, dirs[:, 2] / lift * 9
+        def layer(kx, kz, at):
+            return look(base, np.stack([x * kx, np.full_like(x, at), z * kz], -1).astype(np.float32))
+        bend = layer(0.02, 0.02, 0.2) * 1.1
+        x = x + bend
+        comb = layer(0.05, 0.018, 0.5) * 0.5 + layer(0.16, 0.05, 0.8) * 0.4 + layer(0.45, 0.14, 0.1) * 0.3 + layer(1.1, 0.4, 0.4) * 0.16
+        where = step01((layer(0.007, 0.007, 0.65) + 0.35) / 1.3)
+        thin = (step01((comb + 0.6) / 2.8) * where * step01((dirs[:, 1] - 0.05) / 0.25) * wisps).reshape(H, W)
+        gap = (1 - a[..., 2]) * thin
+        a = a + np.stack([gap * 0.62, gap * 0.75, gap], -1)
     a = np.stack([ndimage.gaussian_filter(a[..., i], (1.6, 1.6), mode=("nearest", "wrap")) for i in range(3)], -1)
     # Store colour undimmed by cover, so thin edges stay bright.
-    a[..., :2] /= np.maximum(a[..., 2:3], 0.06)
+    # Where there is next to none, the colour of thin ice stands in, or its edges would turn dark.
+    a[..., :2] = (a[..., :2] + np.float32([0.62, 0.75]) * 0.02) / (a[..., 2:3] + 0.02)
     a[..., 0] /= 1.6
-    save("clouds", a, 88)
+    save(name, a, 88)
+
+
+def rough():
+    """How matt each surface is, read from its picture: polished stone and waxy leaves shine, dust and moss do not."""
+    def detail(name):
+        g = grey(picture(OUT / f"{name}.webp", 1024))
+        fine = g - ndimage.gaussian_filter(g, 14, mode="wrap")
+        return np.clip(fine / fine.std() * 0.5, -1, 1), ndimage.gaussian_filter(g, 40, mode="wrap")
+    turf, _ = detail("grass")
+    leaf, _ = detail("litter")
+    rock, tone = detail("rock")
+    moss = np.clip(soft(1024, 30) * 0.5 + 0.5, 0, 1)
+    save("rough", np.stack([0.82 - turf * 0.14, 0.78 - leaf * 0.2, 0.72 - rock * 0.16 + (moss - 0.5) * 0.2 - (tone - tone.mean()) * 0.6], -1), 82)
+    tar, _ = detail("asphalt")
+    grit, _ = detail("gravel")
+    save("rough-road", np.stack([0.84 - tar * 0.17, 0.86 - grit * 0.14, 0.5 + soft(1024, 9) * 0.14], -1), 82)
 
 
 if __name__ == "__main__":
     OUT.mkdir(parents=True, exist_ok=True)
-    for job in (leaves, bark, ground, road, noise, clouds):
-        if not ONLY or job.__name__ in ONLY:
+    for job in (leaves, bark, ground, road, noise, clouds, rough):
+        if not ONLY or job.__name__ in ONLY or (job is clouds and SKY):
             job()

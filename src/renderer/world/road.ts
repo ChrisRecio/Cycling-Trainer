@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import type { Course } from '../../shared/course';
 import type { Ground } from './ground';
 import { hash, smoothstep } from './noise';
+import { grain } from './relief';
 import { light } from './sky';
 
 export const HALF = 3.9;
@@ -14,7 +15,7 @@ export const vergeHeight = (roadHeight: number, road: number) => roadHeight - (r
 
 export interface RoadTextures {
   asphalt: THREE.Texture; asphaltN: THREE.Texture; wear: THREE.Texture;
-  gravel: THREE.Texture; gravelN: THREE.Texture; grass: THREE.Texture; noise: THREE.Texture;
+  gravel: THREE.Texture; gravelN: THREE.Texture; grass: THREE.Texture; noise: THREE.Texture; rough: THREE.Texture;
 }
 
 function surfaceMaterial(t: RoadTextures): THREE.MeshStandardMaterial {
@@ -22,11 +23,12 @@ function surfaceMaterial(t: RoadTextures): THREE.MeshStandardMaterial {
   m.onBeforeCompile = (s) => {
     s.uniforms.tWear = { value: t.wear };
     s.uniforms.tNoise = { value: t.noise };
+    s.uniforms.tRough = { value: t.rough };
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec3 lane; varying vec3 vLane;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvLane = lane;');
     s.fragmentShader = s.fragmentShader
       .replace('#include <common>', `#include <common>
-        uniform sampler2D tWear, tNoise; varying vec3 vLane; float roadGloss; float wetness;
+        uniform sampler2D tWear, tNoise, tRough; varying vec3 vLane; float roadGloss; float wetness;
         float stripe(float x, float at, float halfWidth) { float w = fwidth(x) + 0.004; return 1.0 - smoothstep(halfWidth - w, halfWidth + w, abs(x - at)); }`)
       // vLane: metres right of centre, metres along, and how much overtaking is forbidden.
       .replace('#include <map_fragment>', `#include <map_fragment>
@@ -48,7 +50,7 @@ function surfaceMaterial(t: RoadTextures): THREE.MeshStandardMaterial {
         // Dust and grit gather outside the edge line.
         float dust = smoothstep(3.45, 3.95, abs(x) + (chip.g - 0.5) * 0.35);
         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.2, 0.18, 0.145), dust * 0.55);
-        roadGloss = mix(0.88, 0.62, max(wear.r * 0.5, painted));
+        roadGloss = mix(texture2D(tRough, vMapUv).r + (wear.b - 0.5) * 0.16, 0.58, max(wear.r * 0.6, painted)); // tar and paint are smoother than stone
         ${light.wet ? `// Wet tarmac is darker and shines, with standing water in the worn wheel tracks.
         float pool = smoothstep(0.55, 0.74, slow.g * 0.6 + chip.r * 0.12 + slow.b * 0.35);
         diffuseColor.rgb *= mix(0.62, 0.42, pool);
@@ -66,11 +68,12 @@ function vergeMaterial(t: RoadTextures, tint: THREE.Color): THREE.MeshStandardMa
   m.onBeforeCompile = (s) => {
     s.uniforms.tGrass = { value: t.grass };
     s.uniforms.tNoise = { value: t.noise };
+    s.uniforms.tRough = { value: t.rough };
     s.uniforms.cGrass = { value: tint };
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec3 lane; varying vec3 vLane;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvLane = lane;');
     s.fragmentShader = s.fragmentShader
-      .replace('#include <common>', '#include <common>\nuniform sampler2D tGrass, tNoise; uniform vec3 cGrass; varying vec3 vLane;')
+      .replace('#include <common>', '#include <common>\nuniform sampler2D tGrass, tNoise, tRough; uniform vec3 cGrass; varying vec3 vLane; float vergeRough;')
       .replace('#include <map_fragment>', `#include <map_fragment>
         vec3 n1 = texture2D(tNoise, vLane.xy / 9.0).rgb;
         vec3 n2 = texture2D(tNoise, vLane.xy / 2.0).rgb;
@@ -81,7 +84,9 @@ function vergeMaterial(t: RoadTextures, tint: THREE.Color): THREE.MeshStandardMa
         diffuseColor.rgb = mix(diffuseColor.rgb, turf, green);
         // The broken edge of the tarmac.
         float tar = 1.0 - smoothstep(0.02, 0.07, out_ + (n2.b - 0.5) * 0.35 + (n1.g - 0.5) * 0.2);
-        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.05, 0.05, 0.052), tar * 0.85);`);
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.05, 0.05, 0.052), tar * 0.85);
+        vergeRough = mix(texture2D(tRough, vMapUv).g, 0.86, green);`)
+      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = vergeRough;');
   };
   m.customProgramCacheKey = () => 'verge';
   return m;
@@ -91,7 +96,7 @@ export class Road {
   private readonly surface: THREE.Material;
   private readonly verge: THREE.Material;
   private readonly steel = new THREE.MeshStandardMaterial({ color: 0x9aa0a3, metalness: 0.75, roughness: 0.48, side: THREE.DoubleSide });
-  private readonly timber = new THREE.MeshStandardMaterial({ color: 0x5d4a38, roughness: 0.95 });
+  private readonly timber = new THREE.MeshStandardMaterial({ color: 0x5d4a38, roughness: 1, ...grain('y') });
   private readonly post = new THREE.BoxGeometry(0.15, 1.5, 0.2);
   private readonly delineator: THREE.BufferGeometry;
   private readonly plastic = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.6 });
