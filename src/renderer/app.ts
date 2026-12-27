@@ -56,6 +56,7 @@ let loading = false;
 let summaryOpen = false;
 let update: UpdateStatus = { state: 'off' };
 const workouts = new WorkoutsTab({
+  rides: () => rides,
   settings: () => settings,
   saveFtp: (ftp) => save({ ftp }),
   courses: () => courses, course: () => course(), selectCourse: (c) => selectCourse(c),
@@ -562,15 +563,16 @@ function profileCard(): HTMLElement {
 /** What to ride today: the plan's next ride, or one that suits the last weeks. */
 function todayCard(): HTMLElement | null {
   const next = workouts.nextInPlan();
-  if (!next && !rides.some((r) => !r.demo)) return null;
-  const s = suggestRide(rides, settings.ftp, next && { workoutId: next.workout.id, plan: `${next.plan}, week ${next.week}`, day: next.day });
+  const race = workouts.aroundRace();
+  if (!next && !race && !rides.some((r) => !r.demo)) return null;
+  const s = race ?? suggestRide(rides, settings.ftp, next && { workoutId: next.workout.id, plan: `${next.plan}, week ${next.week}`, day: next.day });
   const workout = LIBRARY.find((w) => w.id === s.workoutId);
-  return h('div', { class: 'panel plan-next' },
+  return h('div', { class: 'today' }, h('div', { class: 'panel plan-next' },
     h('span', {}, 'Today: ', h('b', {}, workout?.name ?? 'Rest'), `. ${s.reason}`),
     h('div', { class: 'row' },
       s.putOff ? h('button', { onClick: () => void workouts.putOffNext() }, `Move ${next!.workout.name} to tomorrow`) : null,
       next?.day ? h('button', { onClick: () => { workouts.showPlan(); go('workouts'); } }, 'Your week') : null,
-      workout ? h('button', { onClick: () => { workouts.open(workout.id); go('workouts'); } }, 'Open workout') : null));
+      workout ? h('button', { onClick: () => { workouts.open(workout.id); go('workouts'); } }, 'Open workout') : null)), workouts.adjustment());
 }
 
 /** Offer to carry on a ride that a crash or power cut ended. It is already saved as it stands. */

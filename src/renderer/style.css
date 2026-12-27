@@ -22,7 +22,7 @@ h3 { font-size: 1rem; }
 b, td, output, .gap { font-variant-numeric: tabular-nums; }
 .small { font-size: .85rem; color: var(--soft); }
 
-button, select, input[type=number], input[type=text], input[type=password] {
+button, select, input[type=number], input[type=text], input[type=password], input[type=date] {
   font: inherit; color: var(--text); background: var(--raised); border: 1px solid var(--line);
   border-radius: 6px; padding: .5rem .9rem;
 }
@@ -353,3 +353,8 @@ section.ride { position: fixed; inset: 0; overflow: hidden; }
 .curve .level { position: absolute; right: 100%; padding-right: .6rem; transform: translateY(-50%); white-space: nowrap; color: var(--soft); font-size: .8rem; }
 .curve .marks { height: 1.3rem; color: var(--soft); font-size: .8rem; }
 .curve .marks span { position: absolute; white-space: nowrap; }
+input[type=date] { color-scheme: dark; }
+.today { display: grid; gap: .6rem; }
+.adjustment { display: grid; gap: .6rem; justify-items: start; border: 1px solid var(--gold); padding: .9rem 1rem; }
+.adjustment ul { margin: 0; padding-left: 1.2rem; }
+.day .race-day { color: #1d1a08; background: var(--gold); border-radius: 6px; padding: .4rem .5rem; font-size: .92rem; }

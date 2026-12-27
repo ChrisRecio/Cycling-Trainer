@@ -119,6 +119,10 @@ While you ride one, the up and down arrows make the rest of it harder or easier 
 
 The library has 41 workouts, from recovery spins to sprints. After a workout, the ride summary sets the power you rode in each step beside what it asked for. After any ride, the power curve shows the best power you held for each length of time against the six weeks before.
 
+**Plan for a race** builds a plan back from your race date, for a full- or half-distance triathlon or a road race. It starts with base weeks, adds strength and race effort, has an easy week with an FTP test every fourth week, and gets lighter before the race. It needs at least three weeks and covers at most the last thirty.
+
+Every plan with days can adapt. When you miss rides, fall short of the target in a third of the hard steps of a workout, or tire yourself far more than usual, the app says what it noticed and offers a changed plan. Nothing changes until you accept. A race plan never moves past its race: the most useful missed ride moves to a free day and the others are left out.
+
 **Training plans** put the library in order over four to eight weeks, with three rides a week. Choose your three days, and the plan page shows each week as a calendar. Drag a ride to another day, or use its arrows. If you miss some, **Carry on from today** lays out the rest again. After a hard day the **Ride** page suggests an easy ride and offers to move the plan's hard ride to tomorrow. A ride is ticked off when you finish its workout on the trainer, even if you skip the cool-down. Skipping more than a quarter of the workout leaves it open.
 
 Two tests set your FTP for you:

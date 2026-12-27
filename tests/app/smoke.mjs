@@ -449,6 +449,18 @@ try {
   await shot(page, 'home-plan');
   await page.getByRole('button', { name: 'Open workout' }).click();
 
+  // Look at a plan built back from a race, without starting it, then go back to the ramp test.
+  await page.getByRole('button', { name: /^Plan for a race/ }).click();
+  await page.getByLabel('Name of the race').fill('Ironman Lake Placid');
+  await page.getByLabel('Name of the race').press('Tab');
+  const raceDay = new Date(Date.now() + 100 * 86400_000).toISOString().slice(0, 10);
+  await page.getByLabel('Race date').fill(raceDay);
+  await page.getByLabel('Race date').press('Tab');
+  await page.getByText(/^1[345] weeks, from /).waitFor();
+  await page.getByText('Race week', { exact: true }).waitFor();
+  await shot(page, 'race-plan');
+  await page.getByRole('button', { name: /^Raise your FTP/ }).click();
+
   // Ride the ramp test to its result, as if on a trainer.
   await group('FTP tests');
   await page.getByText('Ramp FTP test').first().click();
@@ -548,6 +560,29 @@ try {
   assert.equal(await page.locator('.season-tables > div').nth(1).locator('tbody tr').count(), 15);
   assert.equal(await page.getByText(/^(You|They) lead 1 to 0$/).count(), 14);
   await shot(page, 'season');
+
+  // Follow the race plan, miss a ride, and accept the changed plan.
+  await page.getByRole('navigation').getByRole('button', { name: 'Workouts' }).click();
+  await page.getByRole('button', { name: /^Plan for a race/ }).click();
+  await page.getByRole('button', { name: 'Start plan' }).click();
+  await page.locator('dialog').getByRole('button', { name: 'Start this plan' }).click();
+  await page.getByText(/^Race day is /).waitFor();
+  await page.evaluate(async () => {
+    const plan = await window.api.plan();
+    const d = new Date();
+    d.setDate(d.getDate() - 1);
+    plan.days['1.1'] = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    await window.api.savePlan(plan);
+  });
+  await page.reload();
+  await page.getByText('Change your plan?').waitFor();
+  await page.evaluate(() => { window.requestAnimationFrame = () => 0; });
+  await shot(page, 'plan-change');
+  await page.getByRole('button', { name: 'Change the plan' }).click();
+  await page.getByText('Change your plan?').waitFor({ state: 'detached' });
+  const { race, settled } = await page.evaluate(() => window.api.plan());
+  assert.equal(race.name, 'Ironman Lake Placid');
+  assert.deepEqual(settled, ['missed 1.1']);
 
   // Set off from Keene on connected roads, choose a way at the first junction and end up on that road.
   await page.getByRole('navigation').getByRole('button', { name: 'Ride', exact: true }).click();
