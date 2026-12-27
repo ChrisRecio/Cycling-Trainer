@@ -29,7 +29,8 @@ const node = (title, file, args = [], limit = 5) => run(title, process.execPath,
 
 if (!only.length) {
   node('Types', 'node_modules/typescript/bin/tsc', ['-p', '.']);
-  node('Unit tests', 'node_modules/vitest/vitest.mjs', ['run']);
+  node('Lint', 'node_modules/oxlint/bin/oxlint', ['src', 'tests', 'scripts']);
+  node('Unit tests', 'node_modules/vitest/vitest.mjs', ['run', '--coverage']);
 }
 node('Build', 'scripts/build.mjs');
 if (windows) {

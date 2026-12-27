@@ -15,10 +15,13 @@ const EP_OUT = 0x01;
 
 export class NoStickError extends Error {}
 
-export async function openStick(): Promise<AntTransport> {
+type Open = () => Promise<AntTransport | null>;
+const drivers = (): Open[] => (process.platform === 'win32' ? [() => openLibusb0(), () => openWinUsb()] : [() => openWinUsb()]);
+
+export async function openStick(ways = drivers()): Promise<AntTransport> {
   const problems: string[] = [];
   let present = false;
-  for (const open of process.platform === 'win32' ? [openLibusb0, openWinUsb] : [openWinUsb]) {
+  for (const open of ways) {
     try {
       const t = await open();
       if (t) return t;
@@ -140,14 +143,20 @@ export async function openLibusb0(lib = loadLibusb0()): Promise<AntTransport | n
 
 /* ---------- WinUSB (and Linux) ---------- */
 
-export async function openWinUsb(): Promise<AntTransport | null> {
+type WinUsbStick = Pick<USBDevice, 'open' | 'close' | 'selectConfiguration' | 'claimInterface' | 'transferIn' | 'transferOut'>;
+
+async function findWinUsb(): Promise<WinUsbStick | undefined> {
   const { WebUSB } = require('usb') as typeof import('usb');
   const webusb = new WebUSB({ allowAllDevices: true });
   let device: Awaited<ReturnType<typeof webusb.findDeviceByIds>>;
   for (const product of PRODUCTS) device ??= await webusb.findDeviceByIds(VENDOR, product);
-  if (!device) return null;
   // The package adds the WebUSB transfer methods at run time without typing them.
-  const dev = device as typeof device & Pick<USBDevice, 'transferIn' | 'transferOut'>;
+  return device as typeof device & WinUsbStick;
+}
+
+export async function openWinUsb(find = findWinUsb): Promise<AntTransport | null> {
+  const dev = await find();
+  if (!dev) return null;
   await dev.open();
   await dev.selectConfiguration(1).catch(() => {}); // already selected on Windows
   await dev.claimInterface(0);

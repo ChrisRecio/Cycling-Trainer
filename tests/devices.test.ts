@@ -4,7 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { AntStick, type AntDevice, type AntTransport } from '../src/main/ant/stick';
-import { loadLibusb0, openLibusb0 } from '../src/main/ant/usb';
+import { loadLibusb0, openLibusb0, openStick, openWinUsb } from '../src/main/ant/usb';
 import { AntParser, encodeAnt, ID } from '../src/shared/antMessage';
 import { decodeHeartRate, decodeIndoorBike, ftmsLoad, ftmsSimulation, tacxFrame } from '../src/shared/ble';
 import { Calibration } from '../src/shared/calibration';
@@ -317,5 +317,49 @@ describe('Garmin USB driver (libusb-win32)', () => {
 
   it('is skipped quietly when the driver is not installed', () => {
     expect(loadLibusb0('no-such-driver.dll')).toBeNull();
+  });
+});
+
+describe('WinUSB driver', () => {
+  /** A stick as the `usb` package gives it, that answers with whatever `replies` holds. */
+  const stick = (replies: (() => Promise<unknown>)[]) => ({
+    open: vi.fn(async () => {}), selectConfiguration: vi.fn(async () => { throw new Error('already selected'); }), claimInterface: vi.fn(async () => {}),
+    transferOut: vi.fn(async () => {}), close: vi.fn(async () => {}),
+    transferIn: () => replies.shift()?.() ?? new Promise(() => {}),
+  });
+  const reads = (...b: number[]) => async () => ({ data: new DataView(Uint8Array.of(...b).buffer) });
+
+  it('opens the stick, reads on after a quiet moment, and tells when it is pulled out', async () => {
+    const dev = stick([reads(1, 2), async () => { throw new Error('LIBUSB_TRANSFER_TIMED_OUT, a timeout'); }, reads(3), async () => { throw new Error('gone'); }]);
+    const usb = (await openWinUsb(async () => dev as never))!;
+    const got: number[] = [];
+    const lost = new Promise<Error>((r) => { usb.onLost = r; });
+    usb.onData = (b) => got.push(...b);
+    await usb.write(Uint8Array.of(9));
+    expect(dev.transferOut).toHaveBeenCalledWith(1, Uint8Array.of(9));
+    expect((await lost).message).toContain('unplugged');
+    expect(got).toEqual([1, 2, 3]);
+    await expect(usb.write(Uint8Array.of(9))).rejects.toThrow('closed');
+  });
+
+  it('says nothing more once it is closed', async () => {
+    let fail: (e: Error) => void = () => {};
+    const dev = stick([() => new Promise((_, no) => { fail = no; })]);
+    const usb = (await openWinUsb(async () => dev as never))!;
+    usb.onLost = vi.fn();
+    await tick(5);
+    await usb.close();
+    fail(new Error('closed'));
+    await tick(5);
+    expect(usb.onLost).not.toHaveBeenCalled();
+    expect(dev.close).toHaveBeenCalled();
+  });
+
+  it('tells a missing stick from one that will not open', async () => {
+    expect(await openWinUsb(async () => undefined)).toBeNull();
+    await expect(openStick([async () => null])).rejects.toThrow('No USB ANT+ stick found.');
+    await expect(openStick([async () => { throw new Error('busy'); }, async () => null])).rejects.toThrow(/could not be opened.*busy/);
+    const working = { driver: 'x' } as AntTransport;
+    expect(await openStick([async () => { throw new Error('busy'); }, async () => working])).toBe(working);
   });
 });

@@ -724,7 +724,8 @@ async function finishRide(ride: Ride): Promise<void> {
   }
   // The ride is safe by now, so a plan that cannot be saved must not hold up its summary.
   if (saved) await planDone(ride);
-  rides = await window.api.rides();
+  // The summary can do with the list as it was.
+  rides = await window.api.rides().catch(() => rides);
   riding = null;
   showSummary(ride, saved, note, ride.race?.season ? 'races' : 'ride', failed ? () => void finishRide(ride) : undefined);
 }
@@ -1280,4 +1281,7 @@ async function main(): Promise<void> {
   await devices.connectAnt();
 }
 
-void main();
+main().catch((e: Error) => {
+  root.replaceChildren(h('main', { class: 'loading', role: 'alert' },
+    h('p', {}, `Cycling Trainer could not start: ${e.message} Your rides are safe on this PC. Close the app and start it again.`)));
+});

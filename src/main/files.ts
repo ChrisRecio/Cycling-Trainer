@@ -45,5 +45,6 @@ export function fileName(d: Date, courseName: string): string {
   const two = (n: number) => String(n).padStart(2, '0');
   const day = `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}`;
   const time = `${two(d.getHours())}${two(d.getMinutes())}${two(d.getSeconds())}`;
+  // eslint-disable-next-line no-control-regex -- Windows does not allow them
   return `${day} ${time} ${courseName.replace(/[<>:"/\\|?*\u0000-\u001f]/g, ' ').trim().slice(0, 60)}`;
 }
