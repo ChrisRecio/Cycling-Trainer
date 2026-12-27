@@ -2,8 +2,9 @@ import { DEFAULT_SETTINGS, RIDE_NUMBERS, type Api, type RecoveredRide, type Ride
 import { BIKES, type BikeId } from '../shared/bikes';
 import type { Course, CourseFile, CourseKind } from '../shared/course';
 import { PACE_RANGE } from '../shared/pace';
-import { PACING_RANGE, PacingPlan } from '../shared/pacing';
+import { PacingPlan } from '../shared/pacing';
 import { stepSpeed } from '../shared/physics';
+import { cleanConditions, type Conditions } from '../shared/raceDay';
 import { raceEffort, RACE_LEVELS, type RaceLevel, type RaceRecord, type RaceSetup } from '../shared/race';
 import { rivalOf, startList } from '../shared/rivals';
 import { seasonEntries } from '../shared/season';
@@ -16,6 +17,7 @@ import { asRidden, openCourse, Roads, Trail } from '../shared/roads';
 import { suggestRide } from '../shared/suggest';
 import { ftpShown, rideStats } from '../shared/training';
 import { LIBRARY } from '../shared/workoutLibrary';
+import { CUES } from '../shared/cues';
 import { VOLUMES } from '../shared/sounds';
 import { Devices, type Link } from './devices';
 import { dot, drawMap, drawNetwork, drawStretch, drawProfile, drawSteps, drawTrace } from './ui/charts';
@@ -24,6 +26,7 @@ import { WEATHERS, type WeatherChoice } from '../shared/weather';
 import { FTP_RANGE, onTarget, WorkoutRun, type StepResult, type Workout } from '../shared/workout';
 import { fmt, h, numberField, percentField, setUnits } from './ui/dom';
 import { garminPanel, garminRide, startGarmin } from './ui/garmin';
+import { pacingCard, pacingField, pacingResult } from './ui/pacing';
 import { RacesTab } from './ui/races';
 import { RouteMap } from './ui/routeMap';
 import { remotePanel, startRemote } from './ui/remote';
@@ -31,6 +34,7 @@ import { RiderPreview } from './ui/riderPreview';
 import { RideScreen } from './ui/rideScreen';
 import { rideCurve } from './ui/powerCurve';
 import { goalText, trainingView } from './ui/training';
+import { localVoices, onVoices, pickVoice, Voice } from './ui/voice';
 import { WorkoutsTab } from './ui/workouts';
 import { loadWorld, type WorldAssets } from './world/world';
 
@@ -75,7 +79,7 @@ const races = new RacesTab({
   redraw: () => render(), confirm: (text, label, act) => confirmDelete(text, label, act, 'Keep this one'),
 });
 /** `finish` is null for the end of the last lap. */
-const choice = { courseId: '', laps: 1, start: 0, finish: null as number | null, ghostId: '', race: '' as RaceLevel | '', pacing: 0, place: 0, way: 0 };
+const choice = { courseId: '', laps: 1, start: 0, finish: null as number | null, ghostId: '', race: '' as RaceLevel | '', pacing: 0, rehearse: false, place: 0, way: 0 };
 const root = document.getElementById('app')!;
 
 /** The course to show when none was chosen, or the chosen one is gone. */
@@ -89,6 +93,7 @@ function selectCourse(c: Course): void {
   choice.finish = null;
   choice.ghostId = '';
   choice.pacing = 0;
+  choice.rehearse = false;
   choice.place = 0;
   choice.way = 0;
 }
@@ -499,12 +504,9 @@ function rideTab(): HTMLElement {
             h('option', { value: '' }, 'No'),
             ...RACE_LEVELS.map((l) => h('option', { value: l.id, selected: l.id === choice.race }, l.name)))),
         ...companyFields(!!choice.race),
-        h('label', {}, 'Pacing plan',
-          h('select', { onChange: (e: Event) => { choice.pacing = (e.target as HTMLSelectElement).value ? usualEffort(c) : 0; render(); } },
-            h('option', { value: '' }, 'None'), h('option', { value: 'on', selected: !!choice.pacing }, 'Show target watts'))),
-        choice.pacing ? numberField('Effort (% of FTP)', choice.pacing, PACING_RANGE.min, PACING_RANGE.max, (v) => { choice.pacing = Math.round(v); render(); }) : null,
+        pacingField(choice, () => usualEffort(c), render),
         weatherField(), seasonField()),
-      choice.pacing ? pacingCard(c) : null,
+      choice.pacing ? pacingCard(pacingPlan(c, choice.pacing, chosen(c), settings.raceDay), choice, settings, (patch) => { void save(patch); render(); }, render) : null,
       goRow(),
       c.file.attribution ? h('p', { class: 'small' }, c.file.attribution) : null));
 }
@@ -516,21 +518,11 @@ function usualEffort(c: Course): number {
 }
 
 let lastPlan: { key: string; plan: PacingPlan } | null = null;
-function pacingPlan(c: Course, effort: number, { start, finish }: Section): PacingPlan {
+function pacingPlan(c: Course, effort: number, { start, finish }: Section, conditions: Conditions): PacingPlan {
   const { riderKg, bikeKg, cda, crr, ftp } = settings;
-  const key = [c.file.id, effort, start, finish, riderKg, bikeKg, cda, crr, ftp].join();
-  if (lastPlan?.key !== key) lastPlan = { key, plan: new PacingPlan({ course: c, start, finish, body: { riderKg, bikeKg, cda, crr }, ftp, effort }) };
+  const key = [c.file.id, effort, start, finish, riderKg, bikeKg, cda, crr, ftp, JSON.stringify(conditions)].join();
+  if (lastPlan?.key !== key) lastPlan = { key, plan: new PacingPlan({ course: c, start, finish, body: { riderKg, bikeKg, cda, crr }, ftp, effort, conditions }) };
   return lastPlan.plan;
-}
-
-function pacingCard(c: Course): HTMLElement {
-  const plan = pacingPlan(c, choice.pacing, chosen(c));
-  const { climbs, flat, descents } = plan.byRoad();
-  const parts = [climbs !== null && `about ${climbs} W on climbs`, flat !== null && `${flat} W on the flat`, descents !== null && `${descents} W downhill`].filter(Boolean);
-  return h('div', { class: 'panel plan-pacing' },
-    h('strong', {}, `Predicted time: ${fmt.time(plan.seconds)}`),
-    h('p', {}, `Ride ${parts.join(', ')}. That averages ${Math.round(plan.average)} W.`),
-    h('p', { class: 'small' }, 'Worked out from your weight, bike and air drag in Settings, with no wind and nobody to shelter behind. The ride screen shows the target and how far ahead or behind you are.'));
 }
 
 /** Why the ride cannot start yet, or nothing when the trainer is heard. */
@@ -685,7 +677,8 @@ async function openRide(c: Course, assets: WorldAssets, demo: boolean, workout?:
     if (past && Ghost.covers(past, choice.start)) ghost = new Ghost(past, choice.start);
   }
   const effort = workout ? 0 : resume ? resume.pacing?.effort ?? 0 : choice.pacing;
-  const plan = effort ? pacingPlan(c, effort, { start, finish: finishOf(c, laps, finishDistance) }) : null;
+  const plan = effort ? pacingPlan(c, effort, { start, finish: finishOf(c, laps, finishDistance) }, resume ? cleanConditions(resume.pacing?.raceDay) : settings.raceDay) : null;
+  const fuel = !plan ? null : resume ? resume.pacing?.fuel ?? null : choice.rehearse ? settings.fuel : null;
   const session = new RideSession({
     course: path, laps, resume: resume ? { ride: resume, away } : null, workout: cutOff?.run ? WorkoutRun.restore(cutOff.run) : workout ? new WorkoutRun(workout, settings.ftp) : null, botCount: settings.bots, ftp: settings.ftp, ghost,
     body: { riderKg: settings.riderKg, bikeKg: settings.bikeKg, cda: settings.cda, crr: settings.crr }, drafting: settings.drafting,
@@ -695,11 +688,11 @@ async function openRide(c: Course, assets: WorldAssets, demo: boolean, workout?:
     header: {
       id: resume?.id ?? `ride-${Date.now()}`, courseId: c.file.id, courseName: c.file.name,
       startedAt: resume?.startedAt ?? new Date().toISOString(), startDistance: start, ...(finishDistance && { finishDistance }), demo, laps, ftp: resume?.ftp ?? settings.ftp,
-      ...(plan && { pacing: { effort, seconds: Math.round(plan.seconds) } }),
+      ...(plan && { pacing: plan.record(fuel) }),
     },
   });
   riding = new RideScreen({
-    session, plan, course: path, scenery: c, assets, settings: { ...settings }, devices, demo,
+    session, plan, fuel, course: path, scenery: c, assets, settings: { ...settings }, devices, demo,
     times: new Map([...leaderboards(rides, c.file.id)].map(([id, board]) => [id, board.map((e) => e.seconds)])),
     onSettings: save,
     onDone: (ride) => void finishRide(ride),
@@ -789,8 +782,7 @@ function summary(ride: Ride, saved: boolean, note: string, close: () => void, re
     ride.workout ? workoutResult(ride.workout, ride.demo) : null,
     ride.race ? raceResult(ride.race, ride.demo) : null,
     routeResult(ride, c),
-    ride.pacing && !ride.turned ? h('div', { class: 'workout-result' }, h('strong', {}, `Pacing plan: ${fmt.time(ride.pacing.seconds)} at ${ride.pacing.effort}% of FTP`),
-      h('p', {}, !ride.finish ? 'You stopped before the finish.' : `You finished ${fmt.time(Math.abs(ride.finish.seconds - ride.pacing.seconds))} ${ride.finish.seconds > ride.pacing.seconds ? 'slower' : 'faster'} than planned.`)) : null,
+    pacingResult(ride, chart),
     ftpSuggestion(ride),
     saved && !ride.demo ? goalLine(ride) : null,
     ride.workout?.steps?.length ? stepResults(ride.workout.steps, charts) : null,
@@ -1155,6 +1147,23 @@ function lookFields(): HTMLElement[] {
   ];
 }
 
+/** The voice for spoken cues, with a button to hear it. */
+function voicePanel(): HTMLElement {
+  const { voice } = settings;
+  const set = (patch: Partial<Settings['voice']>) => save({ voice: { ...settings.voice, ...patch } });
+  const voices = localVoices();
+  const now = pickVoice(voices, voice.name);
+  return h('section', { class: 'panel settings-form' }, h('h2', {}, 'Voice'),
+    h('span', { class: 'small' }, now ? 'Tells you what comes next, so you do not have to read it. Set the loudness to 0% for no voice.'
+      : 'Windows has no English voice installed, so nothing is spoken. Add one in the Windows settings, under Time and language, Speech.'),
+    percentField('Voice loudness', voice.loudness, (v) => void set({ loudness: v })),
+    now ? h('label', {}, 'Speaker', h('select', { onChange: (e: Event) => void set({ name: (e.target as HTMLSelectElement).value }) },
+      ...voices.map((v) => h('option', { value: v.name, selected: v === now }, v.name)))) : null,
+    ...CUES.map(({ id, name }) => h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: !voice.off.includes(id),
+      onChange: (e: Event) => void set({ off: (e.target as HTMLInputElement).checked ? settings.voice.off.filter((x) => x !== id) : [...settings.voice.off, id] }) }), name)),
+    now ? h('div', {}, h('button', { onClick: () => new Voice({ ...settings.voice, off: [] }, settings.loudness).say({ kind: 'climbs', text: 'Climb in 300 metres. 2.4 kilometres at 6 percent.' }) }, 'Hear the voice')) : null);
+}
+
 function settingsTab(): HTMLElement {
   const group = (title: string, ...fields: HTMLElement[]) => h('section', { class: 'panel settings-form' }, h('h2', {}, title), ...fields);
   const note = (text: string) => h('span', { class: 'small' }, text);
@@ -1183,6 +1192,7 @@ function settingsTab(): HTMLElement {
         ...VOLUMES.map(({ id, name }) => percentField(name, settings.volumes[id], (v) => void save({ volumes: { ...settings.volumes, [id]: v } }))),
         h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: settings.sound,
           onChange: (e: Event) => void save({ sound: (e.target as HTMLInputElement).checked }) }), 'Play a chime for segments and workout steps')),
+      voicePanel(),
       group('Picture',
         h('label', {}, 'Graphics', h('select', { onChange: (e: Event) => void save({ graphics: (e.target as HTMLSelectElement).value as Settings['graphics'] }) },
           h('option', { value: 'full', selected: settings.graphics === 'full' }, 'Full detail'),
@@ -1231,6 +1241,7 @@ async function main(): Promise<void> {
   await startRemote();
   window.api.onBleFound((list) => { bleFound = list; if (blePicking) render(); });
   window.reconnectBle = async (kind) => { await devices.connectBle(kind, () => devices.saved(kind)?.id ?? ''); };
+  onVoices(() => { if (tab === 'settings') refresh(); });
   await loadCourses();
   await workouts.load();
   rides = await window.api.rides();

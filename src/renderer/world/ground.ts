@@ -47,6 +47,7 @@ export class Ground {
   runs: RunMap | null = null;
   /** Spots kept clear, by the squares they touch. */
   private readonly sites = new Map<number, [x: number, y: number, reach: number][]>();
+  private readonly lakesNear = new Map<number, Lake[]>();
 
   constructor(private readonly course: Course, private readonly model: HeightModel | null = null) {
     for (let i = 0; i < course.n - 1; i++) if (!course.gapAt(i)) push(this.cells, key(course.x[i], course.y[i], CELL), i);
@@ -89,7 +90,10 @@ export class Ground {
         for (const k of seen) push(near, k, edge);
       }
     }
-    this.lakes.push({ level, rings, near, rows, box: [Math.min(...xs) - SHORE, Math.min(...ys) - SHORE, Math.max(...xs) + SHORE, Math.max(...ys) + SHORE] });
+    const lake: Lake = { level, rings, near, rows, box: [Math.min(...xs) - SHORE, Math.min(...ys) - SHORE, Math.max(...xs) + SHORE, Math.max(...ys) + SHORE] };
+    this.lakes.push(lake);
+    const cell = (v: number) => Math.floor(v / COARSE);
+    for (let a = cell(lake.box[0]); a <= cell(lake.box[2]); a++) for (let b = cell(lake.box[1]); b <= cell(lake.box[3]); b++) push(this.lakesNear, a * 100003 + b, lake);
   }
 
   private nearRoad(x: number, y: number): { d: number; z: number } {
@@ -176,7 +180,7 @@ export class Ground {
     if (far > 0) height += far * this.regional(x, y);
     height += this.model ? (fbm(x / 70, y / 70, 3) - 0.5) * 5 * smoothstep(12, 90, d) : this.hills(x, y, d);
     let lake: Lake | undefined;
-    for (const l of this.lakes) {
+    for (const l of this.lakesNear.get(key(x, y, COARSE)) ?? []) {
       if (x < l.box[0] || x > l.box[2] || y < l.box[1] || y > l.box[3]) continue;
       const s = this.shore(l, x, y);
       if (s > SHORE) continue;

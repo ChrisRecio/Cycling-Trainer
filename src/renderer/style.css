@@ -83,6 +83,7 @@ dialog.board { max-width: min(860px, 92vw); width: max-content; }
 /* Always in view, however long the page above it is. */
 .course-view > .go:not(:has(+ .plan-weeks)) { position: sticky; bottom: -1.3rem; background: var(--ground); margin: 0 -1.6rem; padding: .9rem 1.6rem; border-top: 1px solid var(--line); z-index: 1; }
 .panel.plan-pacing { padding: .9rem 1.1rem; gap: .4rem; }
+.plan-pacing .options { width: 100%; margin: .5rem 0; }
 .panel.plan-next { display: flex; justify-content: space-between; align-items: center; padding: .7rem 1rem; }
 .go p { color: var(--soft); }
 
@@ -192,6 +193,7 @@ section.ride { position: fixed; inset: 0; overflow: hidden; }
 .workout-card { width: 21.5rem; padding: .8rem 1.1rem; display: grid; grid-template-columns: minmax(0, 1fr); gap: .5rem; }
 .workout-text { display: grid; gap: .15rem; }
 .workout-text span { color: var(--soft); font-size: .92rem; }
+.workout-text .fuel-now { color: var(--gold); }
 .workout-text .now { display: flex; justify-content: space-between; }
 .workout-text b { font-size: 2.1rem; line-height: 1.15; }
 .workout-text .now b:first-child { color: var(--gold); }
@@ -219,6 +221,7 @@ section.ride { position: fixed; inset: 0; overflow: hidden; }
 .way.on { border-color: var(--gold); }
 .way:disabled { opacity: .4; }
 .way span { color: var(--soft); font-size: .85rem; }
+.way .towards { color: var(--text); }
 .way-arrow { font-style: normal; font-size: 2rem; line-height: 1.1; font-weight: 700; }
 .way.on .way-arrow { color: var(--gold); }
 .segment-card { padding: .7rem 1.2rem; border-left: 6px solid var(--warm); display: grid; grid-template-columns: 1fr auto; gap: .1rem 1.8rem; min-width: 25rem; }
@@ -335,8 +338,9 @@ section.ride { position: fixed; inset: 0; overflow: hidden; }
 .step-results canvas { height: 110px; }
 .step-results summary { cursor: pointer; }
 .step-results td.good { color: var(--good); }
-.step-results td.low { color: #ff9c80; }
-.step-results td.high { color: #8fe9ff; }
+.pacing-review > .traces { width: 100%; }
+:is(.step-results, .pacing-review) td.low { color: #ff9c80; }
+:is(.step-results, .pacing-review) td.high { color: #8fe9ff; }
 .power-curve { display: grid; gap: .5rem; }
 .curve-head { display: flex; justify-content: space-between; gap: 1rem; }
 .curve-head span { color: var(--gold); font-size: .92rem; }

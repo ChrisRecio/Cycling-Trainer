@@ -1,8 +1,10 @@
 import type { PacingPlan } from '../../shared/pacing';
 import type { RideNumber, Settings } from '../../shared/api';
 import type { Course } from '../../shared/course';
+import { Announcer, JUNCTION_SEEN, type Cue } from '../../shared/cues';
 import { LOCK_STEP, PowerLock } from '../../shared/powerHold';
 import { placeOf, SAMPLE_KEYS, type Ride, type RideSamples } from '../../shared/rides';
+import { FuelReminders, reminderText, type Fuel, type Reminder } from '../../shared/rehearsal';
 import type { PaceState } from '../../shared/pace';
 import type { RemoteCommand, RemoteState } from '../../shared/remote';
 import { rivalOf } from '../../shared/rivals';
@@ -18,13 +20,14 @@ import { LANE, ownLook, World, type WorldAssets } from '../world/world';
 import { dot, drawEffort, drawHeart, drawMap, drawProfile, drawRoads, drawTicks, drawWorkout, effortColor, gradeColor, zoneName } from './charts';
 import { fmt, h, percentField } from './dom';
 import { RideSound } from './sound';
+import { Voice } from './voice';
 
 const LOG_EVERY = 5; // seconds of riding between crash-safe saves
 const AHEAD = 4000;
 const MAX_STEP = 0.1;
 const ATTACK_SEEN = 150; // metres
-const JUNCTION_SEEN = { metres: 400, seconds: 40 }; // the choice shows this far ahead, whichever is more
 const PEEK = 8000; // ms that a far junction shows after pressing an arrow
+const REMINDER_FOR = 60; // seconds of riding that a reminder stays on the plan's card
 const HINTS_FOR = 40; // seconds of riding before the list of keys goes away
 /** Shortest time between drawn frames, ms. A 60 Hz screen draws every frame; a 144 Hz one every second frame, so the graphics card can rest. */
 const FRAME_GAP = 13;
@@ -32,6 +35,8 @@ const FRAME_GAP = 13;
 export interface RideScreenOptions {
   session: RideSession;
   plan: PacingPlan | null;
+  /** What to be reminded to eat and drink while on the plan. */
+  fuel: Fuel | null;
   course: Course;
   /** What the world is drawn from: the course, or all the roads it is part of. */
   scenery: Course;
@@ -89,6 +94,8 @@ export class RideScreen {
   private readonly lock = new PowerLock();
   private readonly lockCard = h('div', { class: 'workout-card', hidden: true });
   private readonly planCard = h('div', { class: 'workout-card', hidden: true });
+  private readonly reminders: FuelReminders | null;
+  private reminded: { text: string; until: number } | null = null;
   private readonly finishCard = h('div', { class: 'workout-card', hidden: true });
   private readonly workoutChart = h('canvas', { class: 'workout-progress' });
   private readonly effort = h('canvas', { class: 'effort', title: 'Your power over the last five minutes. The dashed line is your FTP.' });
@@ -104,11 +111,14 @@ export class RideScreen {
   private readonly endTest = h('button', { hidden: true, onClick: () => { this.togglePause(); this.finishRamp(); } }, 'I am done, work out my FTP');
   private readonly pauseMenu: HTMLElement;
   private readonly sound: RideSound;
+  private readonly voice: Voice;
+  private readonly announcer: Announcer;
 
   constructor(private readonly o: RideScreenOptions) {
     const { session } = o;
     this.demoPower = Math.round(o.settings.ftp * 0.7);
     this.startedAt = session.time;
+    this.reminders = o.fuel && new FuelReminders(o.fuel, session.time);
     const weather = pickWeather(o.settings.weather);
     const shown = (id: RideNumber) => !o.settings.hidden.includes(id);
     const cell = (key: RideNumber | 'power', label: string, cls = '') => {
@@ -125,7 +135,8 @@ export class RideScreen {
         this.endTest,
         h('button', { onClick: () => this.end() }, 'End and save ride'),
         this.feel,
-        percentField('Sound', o.settings.loudness, (v) => { this.sound.loudness = v; this.change({ loudness: v }); }),
+        percentField('Sound', o.settings.loudness, (v) => { this.sound.loudness = v; this.voice.loudness = v; this.change({ loudness: v }); }),
+        percentField('Voice', o.settings.voice.loudness, (v) => { this.voice.settings = { ...this.voice.settings, loudness: v }; this.change({ voice: this.voice.settings }); }),
         this.keys));
     const top = [
       cell('speed', fmt.speedUnit()), cell('avgSpeed', `avg ${fmt.speedUnit()}`), cell('grade', 'gradient', 'grade'), cell('dist', `${fmt.distUnit()} ridden`),
@@ -152,6 +163,8 @@ export class RideScreen {
     this.world = new World(o.scenery, session, host, o.assets, o.settings.graphics, ownLook(o.settings), weather, pickSeason(o.settings.timeOfYear, o.scenery.file.points[0][1]));
     const { heard } = this.world;
     this.sound = new RideSound(new AudioContext(), o.settings.volumes, heard.weather, o.settings.loudness, heard.birds);
+    this.voice = new Voice(o.settings.voice, o.settings.loudness, (talking) => { this.sound.talking = talking; });
+    this.announcer = new Announcer(session, o.settings.units === 'imperial');
     this.tuckButton.hidden = !this.world.canTuck;
     this.world.preload(session);
     window.addEventListener('keydown', this.key);
@@ -230,7 +243,10 @@ export class RideScreen {
       const effort = session.tick(Math.min(MAX_STEP, left), input);
       if (effort) this.celebrate(effort.segmentId, effort.seconds);
       for (const e of session.workoutEvents.splice(0)) this.onWorkout(e);
+      const due = this.planned && this.reminders?.due(session.time);
+      if (due) this.remind(due);
     }
+    this.say(this.announcer.update());
     this.lock.tick(seconds, input);
     if (performance.now() - this.gradeAt > 400) {
       this.gradeAt = performance.now();
@@ -239,6 +255,24 @@ export class RideScreen {
     if (session.samples.t.length - this.logged >= LOG_EVERY && !this.logging) void this.log();
     if (session.crossed && this.finishCard.hidden) this.atFinish(session.crossed.time);
     if (session.finished) this.end();
+  }
+
+  /** Time to eat or drink. */
+  private remind(r: Reminder): void {
+    const text = reminderText(r);
+    this.reminded = { text, until: this.o.session.time + REMINDER_FOR };
+    this.toast(text, true);
+    this.chime(false);
+    this.voice.say({ kind: 'fuel', text: `${text}.` });
+  }
+
+  /** The reminder just given, or how long until the next. */
+  private fuelLine(): HTMLElement | null {
+    const { time } = this.o.session;
+    if (this.reminded && time < this.reminded.until) return h('strong', { class: 'fuel-now' }, this.reminded.text);
+    const { carbs, fluid } = this.reminders?.next(time) ?? { carbs: null, fluid: null };
+    const wait = [carbs !== null && `Eat in ${fmt.time(Math.ceil(carbs))}`, fluid !== null && `drink in ${fmt.time(Math.ceil(fluid))}`].filter(Boolean).join(', ');
+    return wait ? h('span', {}, wait.charAt(0).toUpperCase() + wait.slice(1)) : null;
   }
 
   /** The ride goes on, so nobody has to stop dead at the line. */
@@ -279,6 +313,7 @@ export class RideScreen {
     const best: number | undefined = earlier[0];
     const isBest = best === undefined || seconds < best;
     const place = `${fmt.place(placeOf(seconds, earlier))} of ${earlier.length + 1}`;
+    this.say(this.announcer.effort(segment, seconds, best));
     this.o.times.set(id, [...earlier, seconds].sort((a, b) => a - b));
     this.toast(best === undefined ? `${segment.name}: ${fmt.time(seconds)}, first time on the board`
       : isBest ? `${segment.name}: ${fmt.time(seconds)}, new best by ${fmt.time(best - seconds)}`
@@ -288,6 +323,7 @@ export class RideScreen {
 
   private onWorkout(e: RunEvent): void {
     const run = this.o.session.workout!;
+    this.say(this.announcer.event(e));
     if (e.type === 'block') this.chime(false);
     else if (e.type === 'done') {
       this.toast('Workout complete. Keep riding if you like, or press Esc to end and save.', true);
@@ -366,6 +402,8 @@ export class RideScreen {
     setTimeout(() => t.remove(), 7000);
   }
 
+  private say(cues: Cue[]): void { for (const c of cues) this.voice.say(c); }
+
   private chime(good: boolean): void {
     if (!this.o.settings.sound) return;
     this.sound.chime(good);
@@ -431,7 +469,7 @@ export class RideScreen {
       goal: run && !run.done ? {
         title: run.block.label, value: run.target === null ? 'Free' : `${run.target} W`,
         detail: `${fmt.time(Math.ceil(run.remaining))} left${run.adjustable ? `, at ${Math.round(run.scale * 100)}%` : ''}${run.next ? `. Next: ${run.next.label}` : '. Last step'}`,
-      } : this.planned && watts === null ? { title: 'Pacing plan', value: `${this.o.plan!.target(session.distance)} W`, detail: 'Aim for this' } : watts !== null ? { title: 'Holding your power', value: `${watts} W`, detail: 'The hills are left out' } : null,
+      } : this.planned && watts === null ? { title: 'Pacing plan', value: `${this.o.plan!.target(session.distance)} W`, detail: this.reminded && session.time < this.reminded.until ? this.reminded.text : 'Aim for this' } : watts !== null ? { title: 'Holding your power', value: `${watts} W`, detail: 'The hills are left out' } : null,
       holding: this.inWorkout ? !!run?.hold : watts !== null, tucked: this.world.tuck,
     };
   }
@@ -473,7 +511,7 @@ export class RideScreen {
     this.endTest.hidden = !session.workout?.inRamp;
     this.feel.hidden = this.o.demo || this.inWorkout;
     this.keys.replaceChildren(...this.keyList().map(([k, what]) => h('li', {}, h('b', {}, k), ` ${what}`)));
-    if (session.paused) this.pauseMenu.querySelector('button')?.focus();
+    if (session.paused) { this.voice.stop(); this.pauseMenu.querySelector('button')?.focus(); }
   }
 
   private set(key: string, value: string): void {
@@ -604,7 +642,7 @@ export class RideScreen {
     this.turnKey = key;
     this.turnCard.classList.toggle('final', final);
     this.turnWays.replaceChildren(...ways.map((w, i) => h('button', { class: i === picked ? 'way on' : 'way', disabled: final && i !== picked, 'aria-pressed': i === picked, onClick: () => this.pickWay(i) },
-      arrow(w), h('strong', {}, w.name), h('span', {}, `${w.deadEnd ? 'Dead end after' : 'Next junction:'} ${fmt.distU(w.length)}`), h('span', {}, `${fmt.height(w.climb)} up`))));
+      arrow(w), h('strong', {}, w.name), w.towards ? h('span', { class: 'towards' }, `towards ${w.towards}`) : null, h('span', {}, `${w.deadEnd ? 'Dead end after' : 'Next junction:'} ${fmt.distU(w.length)}`), h('span', {}, `${fmt.height(w.climb)} up`))));
   }
 
   private heart: Link | null = null;
@@ -684,7 +722,7 @@ export class RideScreen {
       h('strong', {}, 'Pacing plan'),
       h('div', { class: 'now' }, h('b', {}, `${target} W`), h('b', { class: lead < -5 ? '' : 'good' }, `${lead >= 0 ? '+' : '−'}${fmt.time(Math.abs(lead))}`)),
       h('span', {}, `${fmt.time(Math.abs(lead))} ${lead >= 0 ? 'ahead of' : 'behind'} the plan. Finish in about ${fmt.time(plan.seconds - lead)}`),
-      next && next.distance < 3000 ? h('span', {}, `${next.watts} W in ${fmt.near(next.distance)}`) : ''));
+      next && next.distance < 3000 ? h('span', {}, `${next.watts} W in ${fmt.near(next.distance)}`) : '', this.fuelLine() ?? ''));
   }
 
   private drawRace(distance: number): void {
@@ -694,7 +732,10 @@ export class RideScreen {
     const of = race.bots.length + 1;
     const ahead = race.bots.filter((b) => b.d > distance).sort((p, q) => p.d - q.d).at(0);
     const style = ahead && race.o.entries && rivalOf(ahead.name)?.style.name.toLowerCase();
-    for (const b of race.attacks.splice(0)) if (session.racing && Math.abs(b.d - distance) < ATTACK_SEEN) this.toast(`${b.name} attacks`);
+    for (const b of race.attacks.splice(0)) if (session.racing && Math.abs(b.d - distance) < ATTACK_SEEN) {
+      this.toast(`${b.name} attacks`);
+      this.voice.say({ kind: 'race', text: `${b.name} attacks.` });
+    }
     this.raceCard.replaceChildren(h('strong', {}, `Race: ${fmt.place(session.place!)} of ${of}`),
       h('span', {}, session.crossed ? 'You have finished' : ahead ? `${ahead.name}${style ? `, ${style},` : ''} ${fmt.near(ahead.d - distance)} ahead` : 'You are in the lead'));
   }
@@ -703,7 +744,10 @@ export class RideScreen {
     const { pace } = this.o.session;
     if (!pace) return;
     const state = pace.state(distance);
-    if (state === 'slipping' && this.paceState === 'with') this.toast('You are dropping off the group');
+    if (state === 'slipping' && this.paceState === 'with') {
+      this.toast('You are dropping off the group');
+      this.voice.say({ kind: 'race', text: 'You are dropping off the group.' });
+    }
     this.paceState = state;
     const gap = fmt.near(Math.abs(pace.gap(distance)));
     this.paceCard.className = `pace-card ${state}`;
@@ -744,6 +788,7 @@ export class RideScreen {
     clearInterval(this.forPhones);
     window.api.remoteShow(null);
     window.removeEventListener('keydown', this.key);
+    this.voice.stop();
     this.sound.close();
     this.world.dispose();
     this.el.remove();

@@ -18,6 +18,7 @@ ROOT = f"overturemaps-us-west-2/release/{fr.RELEASE}/theme=base/type=water"
 COURSES = pathlib.Path(__file__).resolve().parents[2] / "courses"
 KM = 1 / 111.2
 REACH = 2.2 * KM
+SMALL_REACH = 0.5 * KM
 VIEW = 10 * KM  # a great lake is cut off here, beyond what the ride draws
 KINDS = {"ocean", "lake", "pond", "reservoir", "water", "lagoon", "basin"}
 
@@ -73,6 +74,8 @@ if __name__ == "__main__":
                     hectares = poly.area * 111200 ** 2 * 0.7 / 1e4
                     if hectares < 0.6 or poly.distance(line) > REACH:
                         continue
+                    if "network" in course and hectares < 4 and poly.distance(line) > SMALL_REACH:
+                        continue  # a whole area has hundreds of ponds that nobody sees behind the trees
                     simple = simplify(poly, near)
                     name = (row["names"] or {}).get("primary")
                     rings = [[[round(x, 5), round(y, 5)] for x, y in ring.coords[:-1]]

@@ -18,6 +18,8 @@ export interface Way {
   angle: number;
   side: 'left' | 'straight' | 'right';
   name: string;
+  /** The nearest place that this is the shortest way to, if there is one. */
+  towards?: string;
   /** Metres to the next junction, and metres climbed on the way there. */
   length: number;
   climb: number;
@@ -37,6 +39,7 @@ export class Roads extends Course {
   declare readonly edges: RoadEdge[];
   private declare edgeOf: Uint16Array;
   private readonly waysOut = new Map<string, Way[]>();
+  private toPlaces: { name: string; metres: number[] }[] | null = null;
   private readonly found = new Map<string, Segment[]>();
 
   constructor(file: CourseFile) {
@@ -118,13 +121,34 @@ export class Roads extends Course {
     return ways;
   }
 
+  /** The nearest place to start from that lies this way, as a road sign would name it. */
+  private towards(edge: number, dir: 1 | -1): string | undefined {
+    this.toPlaces ??= this.file.network!.starts.map(({ name, junction }) => ({ name, metres: this.distancesTo(junction) }));
+    const e = this.edges[edge];
+    const [here, next] = dir > 0 ? [e.from, e.to] : [e.to, e.from];
+    return this.toPlaces.filter(({ metres }) => metres[here] > 0 && Math.abs(metres[next] + e.length - metres[here]) < 1)
+      .sort((a, b) => a.metres[here] - b.metres[here])[0]?.name;
+  }
+
+  /** Metres by road from every junction to this one. */
+  private distancesTo(junction: number): number[] {
+    const metres = this.file.network!.junctions.map((_, j) => (j === junction ? 0 : Infinity));
+    for (let changed = true; changed;) {
+      changed = false;
+      for (const { from, to, length } of this.edges) {
+        for (const [a, b] of [[from, to], [to, from]]) if (metres[a] + length < metres[b]) { metres[b] = metres[a] + length; changed = true; }
+      }
+    }
+    return metres;
+  }
+
   way(edge: number, dir: 1 | -1, angle = 0): Way {
     const e = this.edges[edge];
     let climb = 0;
     for (let i = e.first; i < e.last; i++) climb += Math.max(0, dir * (this.z[i + 1] - this.z[i]));
     return {
       edge, dir, angle, side: Math.abs(angle) < STRAIGHT ? 'straight' : angle > 0 ? 'left' : 'right',
-      name: this.nameOf(edge, dir), length: e.length, climb, deadEnd: this.arms(dir > 0 ? e.to : e.from).length === 1,
+      name: this.nameOf(edge, dir), towards: this.towards(edge, dir), length: e.length, climb, deadEnd: this.arms(dir > 0 ? e.to : e.from).length === 1,
     };
   }
 

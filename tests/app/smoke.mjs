@@ -105,6 +105,39 @@ try {
   const { look } = await page.evaluate(() => window.api.settings());
   assert.deepEqual([look.jersey, look.helmet, look.jerseyColor], ['hoops', 'timetrial', '#c21f30']);
   await shot(page, 'settings');
+  // On Windows a real voice has to say something, unheard. After that a stand-in takes over, so checks are quiet and the same everywhere.
+  if (process.platform === 'win32') {
+    const spoke = await page.evaluate(() => new Promise((resolve) => {
+      const voice = speechSynthesis.getVoices().find((v) => v.localService && /^en/i.test(v.lang));
+      if (!voice) { resolve('no English voice on this PC'); return; }
+      const u = new SpeechSynthesisUtterance('Climb ahead.');
+      Object.assign(u, { voice, volume: 0, onend: () => resolve('spoke'), onerror: (e) => resolve(e.error) });
+      window.__utterance = u;
+      setTimeout(() => resolve('never finished'), 15000);
+      speechSynthesis.speak(u);
+    }));
+    assert.equal(spoke, 'spoke');
+  }
+  const standIn = () => {
+    window.__spoken = [];
+    window.SpeechSynthesisUtterance = class { constructor(text) { this.text = text; } };
+    const voices = [{ name: 'Online voice', lang: 'en-US', localService: false }, { name: 'Anna', lang: 'de-DE', localService: true, default: true }, { name: 'Test voice', lang: 'en-US', localService: true }];
+    Object.defineProperty(window, 'speechSynthesis', { configurable: true, value: Object.assign(new EventTarget(), {
+      getVoices: () => voices, cancel: () => {},
+      speak: (u) => { window.__spoken.push([u.text, u.voice.name, u.volume]); u.onend(); }, // at once, because checks ride minutes in one go
+    }) });
+  };
+  await page.addInitScript(standIn);
+  await page.evaluate(standIn);
+  await page.getByRole('navigation').getByRole('button', { name: 'Settings' }).click();
+  assert.deepEqual(await page.getByLabel(/^Speaker/).locator('option').allTextContents(), ['Anna', 'Test voice']);
+  await page.getByLabel(/^Voice loudness/).fill('50');
+  await page.getByLabel('Climbs and sprints').uncheck();
+  await page.getByRole('button', { name: 'Hear the voice' }).click();
+  assert.deepEqual(await page.evaluate(() => window.__spoken.at(-1)), ['Climb in 300 metres. 2.4 kilometres at 6 percent.', 'Test voice', 0.5]);
+  assert.deepEqual((await page.evaluate(() => window.api.settings())).voice, { loudness: 0.5, name: '', off: ['climbs'] });
+  await page.getByRole('heading', { name: 'Voice' }).scrollIntoViewIfNeeded();
+  await shot(page, 'voice');
   await page.getByLabel('Let a paired phone steer the ride').check();
   await page.getByRole('button', { name: 'Pair a phone' }).click();
   await page.locator('.square-code').waitFor();
@@ -307,6 +340,53 @@ try {
   await shot(page, 'home-today');
   await page.evaluate(() => { window.requestAnimationFrame = () => 0; }); // the reload brought it back
 
+  // Rehearse a race: race-day weather moves its time, reminders come up, and the summary reviews the watts.
+  await page.getByRole('button', { name: /^Lookout Mountain/ }).click();
+  await page.getByLabel('Pacing plan').selectOption('rehearse');
+  await page.getByText(/^Predicted time: /).waitFor();
+  await page.getByLabel(/^Race-day wind/).fill('20');
+  await page.getByLabel(/^Race-day wind/).press('Tab');
+  await page.getByLabel('Wind from').selectOption('North');
+  await page.getByLabel(/^Temperature/).fill('32');
+  await page.getByLabel(/^Temperature/).press('Tab');
+  await page.getByText(/^Predicted race-day time: /).waitFor();
+  await page.getByText(/The heat takes about 6% off/).waitFor();
+  await page.getByLabel(/^Used to the heat/).selectOption('yes');
+  await page.getByText(/The heat takes about 1% off/).waitFor();
+  await page.locator('.plan-pacing').scrollIntoViewIfNeeded();
+  await shot(page, 'rehearsal-plan');
+  await page.getByRole('button', { name: 'Try without a trainer' }).click();
+  await page.locator('section.ride canvas').first().waitFor({ timeout: 120000 });
+  const reminded = await page.evaluate(() => {
+    const ride = window.__ride;
+    ride.hold();
+    const { plan, session } = ride.o;
+    const texts = [];
+    const { remind } = Object.getPrototypeOf(ride);
+    ride.remind = (r) => { texts.push(r); remind.call(ride, r); };
+    const until = (seconds) => { while (session.time < seconds && !session.crossed) ride.step(1, { power: plan.target(session.distance) + (session.distance > 3000 ? 40 : 0), cadence: 88, hr: 150 }); };
+    until(1210);
+    ride.drawOnce();
+    return texts;
+  });
+  assert.deepEqual(reminded, [{ carbs: 0, fluid: 150 }, { carbs: 20, fluid: 0 }]);
+  assert.ok(await page.evaluate(() => window.__spoken.some(([text]) => text === 'Eat 20 grams of carbs.')), 'says when to eat');
+  await page.locator('.fuel-now', { hasText: 'Eat 20 grams of carbs' }).waitFor();
+  await drawn(page);
+  await shot(page, 'rehearsal-ride');
+  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: 'End and save ride' }).click();
+  await page.getByText(/^In the race-day weather you entered, the plan takes /).waitFor();
+  await page.getByText(/^You were close to the target \d+% of the time, over it \d\d% /).waitFor();
+  assert.equal(await page.locator('.pacing-review tbody td.high').count(), 2, 'shows where it was too hard');
+  await page.locator('.pacing-review').scrollIntoViewIfNeeded();
+  await shot(page, 'rehearsal-review');
+  await page.getByRole('button', { name: 'Delete ride' }).click();
+  await page.locator('dialog').getByRole('button', { name: 'Delete ride' }).click();
+  await page.getByRole('navigation').waitFor();
+  await page.getByRole('navigation').getByRole('button', { name: 'Ride', exact: true }).click();
+  await page.getByRole('button', { name: /^Ironman Mont-Tremblant/ }).click();
+
   // Set an FTP, build a workout and save it.
   await page.getByRole('navigation').getByRole('button', { name: 'Workouts' }).click();
   const group = async (name) => {
@@ -393,6 +473,8 @@ try {
   assert.deepEqual(loads.at(-1), { watts: 360 });
   await drawn(page);
   await page.locator('.workout-card .average .good').waitFor();
+  const steps = await page.evaluate(() => window.__spoken.map(([text]) => text));
+  assert.ok(steps.some((t) => /^Next: Ramp step \d+\. 1 minute, 360 watts\.$/.test(t)), `said ${steps.join(' ')}`);
   await shot(page, 'ramp-ride');
   await page.evaluate(() => { window.__ride.step(8, { power: 0, cadence: 0, hr: 150 }); });
   await page.getByText('Your FTP is now 260 W. It was 250 W.').waitFor();
@@ -458,6 +540,7 @@ try {
   await page.evaluate(() => { window.__ride.drawOnce(); });
   await drawn(page);
   await page.getByRole('button', { name: 'End and save ride' }).first().click(); // on the finish card
+  assert.ok(await page.evaluate(() => window.__spoken.some(([text]) => /^You finished \d+\w\w in /.test(text))), 'says the result');
   await page.getByText(/^Season race 1: /).waitFor();
   await shot(page, 'race-summary');
   await page.getByRole('button', { name: 'Done' }).click();
