@@ -4,7 +4,7 @@ import { Course, type CourseFile, type CourseKind } from '../shared/course';
 import { PACE_RANGE } from '../shared/pace';
 import { stepSpeed } from '../shared/physics';
 import { HAIRS, HELMETS, JERSEYS, SKINS, type RiderLook } from '../shared/riderLook';
-import { caloriesFor, Ghost, leaderboards, placeOf, routeTimes, rideTotals, type BoardEntry, type Ride } from '../shared/rides';
+import { caloriesFor, Ghost, leaderboards, placeOf, interpolate, routeTimes, rideTotals, ridden, type BoardEntry, type Ride } from '../shared/rides';
 import { RideSession } from '../shared/session';
 import { findSegments, type Segment } from '../shared/segments';
 import { suggestRide } from '../shared/suggest';
@@ -17,6 +17,8 @@ import { WEATHERS, type WeatherChoice } from '../shared/weather';
 import { FTP_RANGE, onTarget, WorkoutRun, type StepResult, type Workout } from '../shared/workout';
 import { fmt, h, numberField, percentField, setUnits } from './ui/dom';
 import { garminPanel, garminRide, startGarmin } from './ui/garmin';
+import { RouteMap } from './ui/routeMap';
+import { remotePanel, startRemote } from './ui/remote';
 import { RiderPreview } from './ui/riderPreview';
 import { RideScreen } from './ui/rideScreen';
 import { goalText, trainingView } from './ui/training';
@@ -108,7 +110,7 @@ function render(): void {
   if (riding || loading || summaryOpen) return;
   stale = false;
   if (tab !== 'settings') preview.close();
-  const body = { ride: rideTab, workouts: () => workouts.view(), devices: devicesTab, history: historyTab, settings: settingsTab }[tab]();
+  const body = { ride: () => drawing?.el ?? rideTab(), workouts: () => workouts.view(), devices: devicesTab, history: historyTab, settings: settingsTab }[tab]();
   const scrolled = shownTab === tab ? root.querySelector('.course-list')?.scrollTop ?? 0 : 0;
   shownTab = tab;
   root.replaceChildren(
@@ -210,7 +212,7 @@ function estimateLap(c: Course): number {
   return t;
 }
 
-const GROUPS: [CourseKind | undefined, string][] = [['race', 'Race courses'], ['flat', 'Flat'], ['rolling', 'Rolling'], ['climb', 'Climbs'], [undefined, 'Imported']];
+const GROUPS: [CourseKind | undefined, string][] = [['race', 'Race courses'], ['flat', 'Flat'], ['rolling', 'Rolling'], ['climb', 'Climbs'], [undefined, 'Your own routes']];
 
 function rideTab(): HTMLElement {
   const c = course();
@@ -245,7 +247,7 @@ function rideTab(): HTMLElement {
     render();
   });
 
-  const past = rides.filter((r) => r.courseId === c.file.id && !r.demo
+  const past = rides.filter((r) => r.courseId === c.file.id && !r.demo && !r.turned
     && r.startDistance <= choice.start + 20 && r.startDistance + r.distance > choice.start + 500);
   if (!past.some((r) => r.id === choice.ghostId)) choice.ghostId = '';
 
@@ -260,6 +262,7 @@ function rideTab(): HTMLElement {
         h('strong', {}, x.file.name), h('em', { title: `At ${Math.round(settings.ftp * 0.7)} W` }, fmt.about(estimateLap(x))), h('span', {}, x.file.location),
         h('span', {}, `${fmt.distU(x.lapLength)}${x.maxLaps > 1 ? ' a lap' : ''}, ${fmt.height(x.gainPerLap)} up`)))] : [];
       }),
+      h('button', { onClick: drawRoute }, 'Draw a route…'),
       h('button', { onClick: () => void importGpx() }, 'Import a GPX route…')),
     h('section', { class: 'course-view' },
       settings.profileSet ? null : profileCard(),
@@ -268,7 +271,7 @@ function rideTab(): HTMLElement {
         h('div', {}, h('h2', {}, c.file.name),
           h('p', {}, `${fmt.distU(finish)}, ${fmt.height(c.gainPerLap * choice.laps)} of climbing. About ${fmt.about(estimateLap(c) * choice.laps)} at ${Math.round(settings.ftp * 0.7)} W.`),
           bestRoute(c, choice.laps)),
-        c.file.id.startsWith('gpx-') ? h('button', {
+        !c.file.kind ? h('button', {
           class: 'danger', onClick: () => confirmDelete(`Remove "${c.file.name}"? Rides on it stay, but can no longer be raced or exported.`, 'Remove route', async () => {
             await window.api.deleteCourse(c.file.id);
             await loadCourses();
@@ -362,6 +365,25 @@ function offerToContinue({ ride, run }: RecoveredRide): void {
   });
   document.body.append(d);
   d.showModal();
+}
+
+let drawing: RouteMap | null = null;
+
+/** Opens the map near the route on screen. */
+function drawRoute(): void {
+  const [lon, lat] = course().file.points[0];
+  const leave = () => { drawing?.close(); drawing = null; render(); };
+  drawing = new RouteMap({
+    at: [lon, lat], onClose: leave,
+    onSaved: async (made) => {
+      await loadCourses();
+      const c = courses.find((x) => x.file.id === made.id);
+      if (c) { selectCourse(c); void save({ courseId: made.id }); }
+      leave();
+      root.querySelector('.course-list .on')?.scrollIntoView({ block: 'nearest' });
+    },
+  });
+  render();
 }
 
 async function importGpx(): Promise<void> {
@@ -481,13 +503,14 @@ function summary(ride: Ride, saved: boolean, note: string, close: () => void, re
     charts.push([canvas, draw]);
     return h('figure', {}, h('figcaption', {}, h('strong', {}, title), h('span', {}, detail)), canvas);
   };
-  const from = s.d[0];
+  // Along the road as it was ridden, so the way back after turning around follows the way out.
+  const along = ridden(s.d);
   const to = s.d[s.d.length - 1];
-  const figures = to - from < 50 ? null : h('div', { class: 'traces' },
-    c && chart('Elevation', `${fmt.height(ride.ascent)} climbed`, (v) => void drawProfile(v, c, from, to)),
-    chart('Power', `average ${ride.avgPower} W, highest ${totals.maxPower} W`, (v) => drawTrace(v, s.d, s.power, '#ffc22e')),
-    ride.avgHr ? chart('Heart rate', `average ${ride.avgHr} bpm, highest ${totals.maxHr} bpm`, (v) => drawTrace(v, s.d, s.hr, '#ff8f77')) : null,
-    chart('Speed', `highest ${fmt.speed(totals.maxSpeed)} ${fmt.speedUnit()}`, (v) => drawTrace(v, s.d, s.speed, '#8fe9ff')),
+  const figures = along.at(-1)! < 50 ? null : h('div', { class: 'traces' },
+    c && chart('Elevation', `${fmt.height(ride.ascent)} climbed`, (v) => void drawProfile(v, { lapLength: Infinity, elevation: (d) => c.elevation(interpolate(along, s.d, d)) }, 0, along.at(-1)!)),
+    chart('Power', `average ${ride.avgPower} W, highest ${totals.maxPower} W`, (v) => drawTrace(v, along, s.power, '#ffc22e')),
+    ride.avgHr ? chart('Heart rate', `average ${ride.avgHr} bpm, highest ${totals.maxHr} bpm`, (v) => drawTrace(v, along, s.hr, '#ff8f77')) : null,
+    chart('Speed', `highest ${fmt.speed(totals.maxSpeed)} ${fmt.speedUnit()}`, (v) => drawTrace(v, along, s.speed, '#8fe9ff')),
     h('p', { class: 'small' }, `Left to right: the ${fmt.distU(ride.distance)} you rode.`));
 
   const el = h('section', { class: 'panel' },
@@ -526,7 +549,7 @@ function summary(ride: Ride, saved: boolean, note: string, close: () => void, re
     h('div', { class: 'row' },
       retry ? h('button', { class: 'primary', onClick: retry }, 'Try saving again') : null,
       h('button', { class: retry ? '' : 'primary', onClick: close }, 'Done'),
-      c && saved && !ride.finished && !ride.workout && to < c.lapLength * c.maxLaps - 500 ? h('button', { onClick: () => {
+      c && saved && !ride.finished && !ride.workout && to > 100 && to < c.lapLength * c.maxLaps - 500 ? h('button', { onClick: () => {
         selectCourse(c);
         choice.start = Math.floor(to / 100) * 100;
         close();
@@ -855,7 +878,8 @@ function settingsTab(): HTMLElement {
           h('input', { type: 'checkbox', checked: !settings.hidden.includes(id), onChange: (e: Event) => void save({
             hidden: (e.target as HTMLInputElement).checked ? settings.hidden.filter((x) => x !== id) : [...settings.hidden, id] }) }), name))))),
     h('div', {},
-      group('Your look in the ride', ...lookFields())),
+      group('Your look in the ride', ...lookFields()),
+      remotePanel()),
     h('div', {},
       group('Sound',
         percentField('Everything', settings.loudness, (v) => void save({ loudness: v })),
@@ -899,6 +923,7 @@ async function main(): Promise<void> {
     else refresh();
   };
   window.api.onEndRide(() => riding?.end());
+  window.api.onRemote((c) => riding?.remote(c));
   window.api.onUpdate((s) => {
     update = s;
     if (tab === 'settings') refresh();
@@ -906,6 +931,7 @@ async function main(): Promise<void> {
   });
   update = await window.api.updateStatus();
   await startGarmin();
+  await startRemote();
   window.api.onBleFound((list) => { bleFound = list; if (blePicking) render(); });
   window.reconnectBle = async (kind) => { await devices.connectBle(kind, () => devices.saved(kind)?.id ?? ''); };
   await loadCourses();

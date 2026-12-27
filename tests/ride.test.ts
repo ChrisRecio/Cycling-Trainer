@@ -7,9 +7,10 @@ import { Store } from '../src/main/store';
 import { Course } from '../src/shared/course';
 import { encodeFit } from '../src/shared/fit';
 import { CDA, CRR, steadySpeed } from '../src/shared/physics';
-import { caloriesFor, effortStats, Ghost, leaderboards, placeOf, rideTotals, routeTimes, type RideHeader } from '../src/shared/rides';
+import { caloriesFor, effortStats, Ghost, leaderboards, placeOf, rideTotals, routeTimes, type Ride, type RideHeader } from '../src/shared/rides';
 import { WorkoutRun } from '../src/shared/workout';
 import { LIBRARY } from '../src/shared/workoutLibrary';
+import { findSegments, SegmentTimer } from '../src/shared/segments';
 import { RideSession } from '../src/shared/session';
 import { bundled, straight } from './helpers';
 
@@ -79,11 +80,79 @@ describe('ride session', () => {
     expect(matched.bots.bots).toHaveLength(8);
     const weak = go(150);
     expect(weak.pace!.state(weak.distance)).toBe('dropped');
-    weak.pace!.rejoin(weak.distance, weak.speed);
+    weak.pace!.rejoin(weak.distance, weak.speed, 1);
     expect(weak.pace!.state(weak.distance)).toBe('with');
     ride(weak, 60, 150);
     expect(weak.pace!.gap(weak.distance)).toBeGreaterThan(-9);
     expect(go(230).pace!.state(go(230).distance)).toBe('ahead');
+  });
+
+  it('turns around on the road, with the hills and the metres right', () => {
+    const c = straight(9000, (d) => 100 + 0.04 * d);
+    const make = (resume?: Ride) => new RideSession({
+      course: c, header: header(), body, laps: 1, botCount: 6, ftp: 200, ghost: null, seed: 3, paceWkg: 2.4, resume: resume ? { ride: resume, away: 5 } : null,
+    });
+    const s = make();
+    expect(s.turnAround()).toBe(false); // no road behind the start line
+    ride(s, 300, 200);
+    const far = s.distance;
+    const climbed = s.ascent;
+    expect(s.road(1).grade).toBeCloseTo(4, 1);
+    expect(s.turnAround()).toBe(true);
+    expect(s.turnAround()).toBe(false); // not twice at once
+    expect(s.road(1).grade).toBeCloseTo(-4, 1);
+    expect(s.pace!.state(s.distance)).toBe('with');
+    ride(s, 60, 150);
+    expect(s.speed).toBeGreaterThan(9);
+    expect(s.distance).toBeLessThan(far - 300);
+    expect(s.left).toBe(s.distance);
+    expect(s.ridden).toBeCloseTo(far + (far - s.distance), 3);
+    expect(s.ascent).toBeCloseTo(climbed, 5);
+    const cut = s.toRide();
+    expect(cut.distance).toBeCloseTo(s.ridden, -0.5);
+    expect(cut.turned).toBe(true);
+
+    // Cut off here, it goes on the same way.
+    const back = make(cut);
+    expect([back.dir, Math.round(back.grade * 100)]).toEqual([-1, -4]);
+    expect(back.ridden).toBeCloseTo(cut.distance, 3);
+    ride(back, 900, 150);
+    expect(back.finished).toBe(true); // at the start line
+    const whole = back.toRide();
+    expect(whole.finished).toBe(false);
+    expect(whole.distance).toBeCloseTo(2 * far, -0.7);
+    expect(routeTimes([{ ...whole, finished: true }], { id: whole.courseId, lapLength: 100 }).size).toBe(0);
+  });
+
+  it('meets riders after turning around, and then has company again', () => {
+    const s = session(straight(20000, () => 100), { bots: 8, start: 9000 });
+    ride(s, 120, 200);
+    s.turnAround();
+    expect(s.bots.bots.every((b) => b.dir === 1)).toBe(true);
+    ride(s, 420, 200);
+    expect(s.bots.bots.filter((b) => b.dir === -1).length).toBeGreaterThan(5);
+    const near = s.bots.bots.filter((b) => b.dir === -1).map((b) => Math.abs(b.d - s.distance));
+    expect(Math.min(...near)).toBeLessThan(900);
+  });
+
+  it('does not time a segment that was turned around on', () => {
+    const c = new Course(bundled('ironman-lake-placid'));
+    const [first] = findSegments(c);
+    const t = new SegmentTimer(c, [first]);
+    t.update(first.start - 5, first.start + 5, 1, 1);
+    expect(t.active).not.toBeNull();
+    t.update(first.start + 5, first.start - 5, 2, 1);
+    expect(t.active).toBeNull();
+    expect(t.update(first.start - 5, first.end + 5, 100, 98)).toBeNull();
+    expect(t.active!.startedAt).toBeGreaterThan(2);
+  });
+
+  it('brakes for corners from both sides', () => {
+    const c = new Course(bundled('ironman-lake-placid'));
+    const i = c.safeSpeed.indexOf(Math.min(...c.safeSpeed.slice(10, -10)));
+    const at = i * c.step;
+    expect(c.safeSpeedAt(at - 60)).toBeLessThan(c.safeSpeedAt(at) + 15);
+    expect(c.safeSpeedAt(at + 60, -1)).toBeLessThan(Math.sqrt(c.safeSpeedAt(at, -1) ** 2 + 5 * 75) + 0.1);
   });
 
   it('records the average power of each second', () => {

@@ -2,7 +2,9 @@ import type { BikeId } from './bikes';
 import { CDA, CRR } from './physics';
 import { DEFAULT_LOOK, type RiderLook } from './riderLook';
 import type { CourseFile } from './course';
+import type { Leg, LonLat, Place } from './drawn';
 import type { GarminStatus } from './garmin';
+import type { RemoteCommand, RemoteState, RemoteStatus } from './remote';
 import type { TrainerData, TrainerLoad } from './fec';
 import type { EffortStats, Ride, RideHeader, RideSamples, RideSummary } from './rides';
 import type { SegmentEffort } from './segments';
@@ -99,6 +101,13 @@ export interface Api {
   settings(): Promise<Settings>;
   saveSettings(s: Settings): Promise<Settings>;
   courses(): Promise<CourseFile[]>;
+  /** A picture of one square of the map. */
+  mapTile(zoom: number, x: number, y: number): Promise<Uint8Array>;
+  findPlace(words: string): Promise<Place[]>;
+  /** The way by bike along roads and paths. */
+  mapRoute(from: LonLat, to: LonLat): Promise<Leg>;
+  /** The drawn route with its real heights. `save` keeps it. */
+  drawCourse(legs: Leg[], name: string, save: boolean): Promise<CourseFile>;
   importGpx(): Promise<{ course?: CourseFile; error?: string }>;
   deleteCourse(id: string): Promise<void>;
   /** The rider's own workouts; the built-in ones are part of the app. */
@@ -131,6 +140,15 @@ export interface Api {
   setUpdateKey(key: string): Promise<void>;
   installUpdate(): Promise<void>;
   showFit(rideId: string): Promise<boolean>;
+  remoteStatus(): Promise<RemoteStatus>;
+  remoteSet(on: boolean): Promise<void>;
+  /** Show a number for pairing a phone, or take it away. */
+  remotePair(on: boolean): Promise<void>;
+  remoteForget(phoneId: string): Promise<void>;
+  /** What paired phones see of the ride; null when there is none. */
+  remoteShow(state: RemoteState | null): void;
+  onRemote(fn: (c: RemoteCommand) => void): void;
+  onRemoteStatus(fn: (s: RemoteStatus) => void): void;
   garminStatus(): Promise<GarminStatus>;
   onGarmin(fn: (s: GarminStatus) => void): void;
   /** Opens Garmin's own sign-in page in a window. */

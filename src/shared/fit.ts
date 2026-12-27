@@ -1,5 +1,5 @@
 import type { Course } from './course';
-import { caloriesFor, rideTotals, type Ride } from './rides';
+import { caloriesFor, rideTotals, ridden, type Ride } from './rides';
 
 /**
  * Writes a ride as a FIT activity file (cycling, virtual activity), the format Garmin
@@ -100,6 +100,7 @@ export function encodeFit(ride: Ride, course: Course): Uint8Array {
   const { samples: s } = ride;
   const n = s.t.length;
   if (n < 2) throw new Error('The ride is too short to save as a FIT file.');
+  const along = ridden(s.d, ride.startDistance);
   const start = Math.round(Date.parse(ride.startedAt) / 1000) - FIT_EPOCH;
   const stamp = (i: number) => start + Math.round(s.wall[i]);
   const end = stamp(n - 1);
@@ -134,7 +135,7 @@ export function encodeFit(ride: Ride, course: Course): Uint8Array {
       [253, 'uint32', stamp(i)],
       [0, 'sint32', lat * SEMICIRCLES],
       [1, 'sint32', lon * SEMICIRCLES],
-      [5, 'uint32', (s.d[i] - ride.startDistance) * 100],
+      [5, 'uint32', along[i] * 100],
       [2, 'uint16', (p.z + 500) * 5],
       [6, 'uint16', s.speed[i] * 1000],
       [7, 'uint16', s.power[i]],
