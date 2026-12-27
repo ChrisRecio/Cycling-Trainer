@@ -120,6 +120,7 @@ const number = (v: unknown, lo: number, hi: number, fallback: number): number =>
 
 export const TARGET_RANGE = { ftp: { min: 10, max: 300 }, watts: { min: 10, max: MAX_TARGET } };
 export const MAX_STEPS = 300;
+export const MAX_REPEAT = 50;
 export const STEP_SECONDS = { min: 5, max: 4 * 3600 };
 
 export function cleanTarget(t: Partial<Target> | undefined): Target {
@@ -139,7 +140,7 @@ export function cleanWorkout(w: Workout): Workout {
       case 'steady': return [{ kind: 'steady', seconds: cleanSeconds(s.seconds), target: cleanTarget(s.target) }];
       case 'free': return [{ kind: 'free', seconds: cleanSeconds(s.seconds) }];
       case 'intervals': return [{
-        kind: 'intervals', repeat: Math.round(number(s.repeat, 1, 50, 1)),
+        kind: 'intervals', repeat: Math.round(number(s.repeat, 1, MAX_REPEAT, 1)),
         on: { seconds: cleanSeconds(s.on?.seconds), target: cleanTarget(s.on?.target) },
         off: { seconds: cleanSeconds(s.off?.seconds, 0), target: cleanTarget(s.off?.target) },
       }];
@@ -151,6 +152,21 @@ export function cleanWorkout(w: Workout): Workout {
     id: String(w.id), name: String(w.name ?? '').trim().slice(0, 80) || 'My workout',
     description: String(w.description ?? '').trim().slice(0, 500), steps,
   };
+}
+
+/** An imported step as several, when it is longer or has more repeats than one step may, so nothing is cut off. */
+export function splitStep(s: Step): Step[] {
+  const parts = <T>(n: number, part: (from: number, to: number) => T) => Array.from({ length: n }, (_, i) => part(i / n, (i + 1) / n));
+  if (s.kind === 'intervals') {
+    const n = Math.ceil(s.repeat / MAX_REPEAT) || 1;
+    return parts(n, (a, b) => ({ ...s, repeat: Math.round(s.repeat * b) - Math.round(s.repeat * a) }));
+  }
+  return parts(Math.ceil(s.seconds / STEP_SECONDS.max) || 1, (a, b): Step => {
+    const seconds = Math.round(s.seconds * b) - Math.round(s.seconds * a);
+    if (!('from' in s)) return { ...s, seconds };
+    const at = (x: number): Target => ({ unit: s.from.unit, value: s.from.value + (s.to.value - s.from.value) * x });
+    return s.from.unit === s.to.unit ? { ...s, seconds, from: at(a), to: at(b) } : { ...s, seconds };
+  });
 }
 
 /* ---------- carrying one out ---------- */

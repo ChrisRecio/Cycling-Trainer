@@ -12,7 +12,7 @@ const all = RIVALS.map((r) => entry(r.name));
 const race = (id: string, seed: number, entries = all) => {
   const course = new Course(bundled(id));
   return new RaceField({ course, start: 0, finish: course.lapLength, body, ftp: 220, drafting: false, level: 'even', riders: entries.length, seed, entries })
-    .results({ seconds: 1e6, wkg: 0 }).filter((r) => !r.you);
+    .results({ seconds: 1e6, avgPower: 0 }).filter((r) => !r.you);
 };
 /** A ride with a race in it, where riders finish so many seconds after you. */
 const raced = (day: number, gaps: Record<string, number>, o: Partial<RidesRaced> = {}, season?: { id: string; stage: number }): RidesRaced => ({
@@ -46,7 +46,7 @@ describe('rivals', () => {
   it('are about as strong as you in an even field', () => {
     const lake = new Course(bundled('presque-isle'));
     const f = new RaceField({ course: lake, start: 0, finish: lake.lapLength, body, ftp: 220, drafting: false, level: 'even', riders: 36, seed: 3, entries: all });
-    const results = f.results({ seconds: 1e6, wkg: 0 }).filter((r) => !r.you);
+    const results = f.results({ seconds: 1e6, avgPower: 0 }).filter((r) => !r.you);
     const wkg = results.reduce((a, r) => a + r.wkg, 0) / results.length;
     expect(wkg / ((220 / 75) * raceEffort(results[18].seconds))).toBeGreaterThan(0.95);
     expect(wkg / ((220 / 75) * raceEffort(results[18].seconds))).toBeLessThan(1.07);

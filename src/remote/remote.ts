@@ -94,6 +94,7 @@ $('pair').addEventListener('submit', (e) => { e.preventDefault(); void pair($<HT
 // The square code in the app holds the number too, so scanning it pairs without typing.
 const scanned = /^#(\d{6})$/.exec(location.hash)?.[1];
 history.replaceState(null, '', '/');
+if (scanned && key) await look(); // forgets a key that the app has removed
 if (scanned && !key) await pair(scanned);
 for (;;) {
   if (!document.hidden) await look();

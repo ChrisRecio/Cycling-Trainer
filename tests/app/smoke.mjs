@@ -228,8 +228,12 @@ try {
   await page.getByText('Holding your power').waitFor();
   await shot(page, 'hold');
   // A phone that scanned the code pauses the ride and goes on.
-  const [phone] = await Promise.all([app.waitForEvent('window'), app.evaluate(({ BrowserWindow }, url) => {
-    void new BrowserWindow({ width: 390, height: 844, useContentSize: true }).loadURL(url);
+  // It was paired once before and then removed, so its old key means nothing any more.
+  const [phone] = await Promise.all([app.waitForEvent('window'), app.evaluate(async ({ BrowserWindow }, url) => {
+    const w = new BrowserWindow({ width: 390, height: 844, useContentSize: true });
+    await w.loadURL(url.replace(/#.*/, 'remote.css'));
+    await w.webContents.executeJavaScript("localStorage.setItem('cycling-trainer-key', 'removed')");
+    void w.loadURL(url);
   }, scanned)]);
   await phone.getByRole('button', { name: 'Back to the hills' }).waitFor();
   await shot(phone, 'phone');

@@ -188,6 +188,7 @@ async function askToClose(): Promise<void> {
     if (!win) return;
     rideOver();
     recoverRide();
+    if (recovered) garmin.finished(recovered.ride); // it goes out at the next start
     win.destroy();
   }, 10_000);
 }
@@ -275,7 +276,11 @@ function registerIpc(): void {
     return saved;
   });
   handle('recovered', () => recovered);
-  handle('recoveredSeen', () => { recovered = null; });
+  handle('recoveredSeen', (carryOn: boolean) => {
+    // A ride that goes on is sent when it ends.
+    if (recovered && !carryOn) garmin.finished(recovered.ride);
+    recovered = null;
+  });
   handle('updateStatus', () => updates.status);
   handle('checkForUpdate', () => updates.check());
   handle('setUpdateKey', (key: string) => updates.setKey(key));
