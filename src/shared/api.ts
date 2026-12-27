@@ -177,6 +177,10 @@ export interface Api {
   savePhoto(jpeg: Uint8Array, courseName: string): Promise<string>;
   /** Opens the folder with the photos of rides. */
   showPhotos(): Promise<void>;
+  /** Saves an MP4 clip of a replay and answers where it went. */
+  saveClip(mp4: Uint8Array, courseName: string): Promise<string>;
+  /** Opens the folder with the clips. */
+  showClips(): Promise<void>;
   antScan(): Promise<void>;
   antConnect(): Promise<void>;
   antStop(): Promise<void>;

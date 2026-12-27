@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { ALL_FORMATS, BufferSource, Input } from 'mediabunny';
 import { cutOff, launch } from './launch.mjs';
 import { mapStandIn } from './mapStandIn.mjs';
 
@@ -581,6 +582,33 @@ try {
   assert.ok(await page.evaluate(() => window.__spoken.some(([text]) => /^You finished \d+\w\w in /.test(text))), 'says the result');
   await page.getByText(/^Season race 1: /).waitFor();
   await shot(page, 'race-summary');
+
+  // Watch the race back with everyone in it, and keep a clip.
+  await page.getByRole('button', { name: 'Watch replay' }).click();
+  await page.locator('.replay-bar').waitFor({ timeout: 120000 });
+  const replayed = await page.evaluate(() => {
+    const replay = window.__replay;
+    replay.hold();
+    replay.film('roadside');
+    replay.seek(100);
+    replay.advance(1);
+    const { playback, world } = replay;
+    return { distance: playback.distance, riders: playback.bots.bots.length, triangles: world.drawn.triangles, camera: world.camera.position.length() };
+  });
+  assert.equal(replayed.riders, 14, 'the riders of the race are back');
+  assert.ok(replayed.distance > 300 && replayed.triangles > 100000, `replayed ${JSON.stringify(replayed)}`);
+  assert.ok(replayed.camera > 6, 'the camera stands beside the road, away from the rider');
+  await page.evaluate(() => { window.__replay.world.renderer.getContext().finish(); });
+  await shot(page, 'replay');
+  await page.evaluate(() => window.__replay.saveClip(0.1));
+  await page.getByText('Clip saved in your Videos folder').waitFor();
+  const [clip, ...others] = fs.readdirSync(path.join(dir, 'clips'));
+  assert.match(clip, /^\d{4}-\d\d-\d\d \d{6} .+\.mp4$/);
+  assert.equal(others.length, 0);
+  const video = await new Input({ formats: ALL_FORMATS, source: new BufferSource(fs.readFileSync(path.join(dir, 'clips', clip))) }).getPrimaryVideoTrack();
+  assert.deepEqual([video.codec, video.displayWidth, video.displayHeight, (await video.computePacketStats()).packetCount], ['avc', 1920, 1080, 3]);
+  await page.keyboard.press('Escape');
+  await page.locator('section.replay').waitFor({ state: 'detached' });
   await page.getByRole('button', { name: 'Done' }).click();
   await page.getByRole('heading', { name: /^Race 2 of 6: / }).waitFor();
   assert.equal(await page.locator('.season-tables > div').nth(1).locator('tbody tr').count(), 15);

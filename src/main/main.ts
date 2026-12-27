@@ -243,10 +243,13 @@ function registerIpc(): void {
   handle('garminSend', (id: string) => garmin.send(id));
   handle('garminSendWaiting', () => garmin.sendWaiting());
   handle('savePhoto', (jpeg: Uint8Array, courseName: string) => store.savePhoto(jpeg, courseName));
-  handle('showPhotos', async () => {
-    const problem = await shell.openPath(store.photos());
+  const open = async (folder: string) => {
+    const problem = await shell.openPath(folder);
     if (problem) throw new Error(problem);
-  });
+  };
+  handle('showPhotos', () => open(store.photos()));
+  handle('saveClip', (mp4: Uint8Array, courseName: string) => store.saveClip(mp4, courseName));
+  handle('showClips', () => open(store.clips()));
   handle('antScan', () => ant.mode('scan'));
   handle('antConnect', () => ant.mode('connect'));
   handle('antStop', () => ant.mode('off'));
@@ -262,7 +265,8 @@ void app.whenReady().then(() => {
   Menu.setApplicationMenu(null);
   const fitDir = TEST_DIR ? path.join(TEST_DIR, 'fit') : path.join(app.getPath('documents'), 'Cycling Trainer');
   const photoDir = TEST_DIR ? path.join(TEST_DIR, 'photos') : path.join(app.getPath('pictures'), 'Cycling Trainer');
-  store = new Store(app.getPath('userData'), path.join(app.getAppPath(), 'courses'), fitDir, photoDir);
+  const clipDir = TEST_DIR ? path.join(TEST_DIR, 'clips') : path.join(app.getPath('videos'), 'Cycling Trainer');
+  store = new Store(app.getPath('userData'), path.join(app.getAppPath(), 'courses'), fitDir, photoDir, clipDir);
   recoverRide();
   updates = new Updates(app.getPath('userData'), (s) => { if (win && !win.isDestroyed()) win.webContents.send('update', s); });
   garmin = new Garmin(app.getPath('userData'), store, (s) => { if (win && !win.isDestroyed()) win.webContents.send('garmin', s); });
