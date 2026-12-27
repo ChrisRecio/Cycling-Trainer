@@ -522,7 +522,7 @@ function summary(ride: Ride, saved: boolean, note: string, close: () => void, re
 
   const el = h('section', { class: 'panel' },
     h('div', {},
-      h('h2', {}, ride.finished ? `${ride.courseName} finished` : ride.courseName),
+      h('h2', {}, ride.finished ? `${ride.courseName} finished${ride.finish ? ` in ${fmt.time(ride.finish.seconds)}` : ''}` : ride.courseName),
       h('p', { class: 'small' }, new Date(ride.startedAt).toLocaleString(undefined, { dateStyle: 'full', timeStyle: 'short' }))),
     h('div', { class: 'stats' },
       stat(fmt.dist(ride.distance), fmt.distUnit()), stat(fmt.time(ride.seconds), 'ride time'),

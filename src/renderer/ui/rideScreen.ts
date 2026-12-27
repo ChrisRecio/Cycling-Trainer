@@ -481,7 +481,7 @@ export class RideScreen {
     const workoutLeft = session.workout?.left ?? null;
     this.set('left', workoutLeft === null ? fmt.dist(session.crossed ? session.ridden - session.crossed.ridden : session.left) : fmt.time(Math.ceil(workoutLeft)));
     const leftLabel = this.text.get('left')!.nextElementSibling;
-    if (leftLabel) leftLabel.textContent = workoutLeft !== null ? 'workout left' : `${fmt.distUnit()} ${session.crossed ? 'since finish' : 'to go'}`;
+    if (leftLabel) leftLabel.textContent = workoutLeft !== null ? 'workout left' : `${fmt.distUnit()} ${session.crossed ? 'extra' : 'to go'}`;
     this.set('time', fmt.time(session.time));
     this.set('ascent', fmt.height(session.ascent));
 
