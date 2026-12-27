@@ -2,13 +2,13 @@ import { app, BrowserWindow, dialog, ipcMain, Menu, powerSaveBlocker, shell } fr
 import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import type { AntEvent, SavedDevice, Settings } from '../shared/api';
+import type { AntEvent, RecoveredRide, SavedDevice, Settings } from '../shared/api';
 import type { TrainerData, TrainerLoad } from '../shared/fec';
 import { parseGpx } from '../shared/gpx';
 import type { Ride, RideHeader, RideSamples } from '../shared/rides';
 import type { SegmentEffort } from '../shared/segments';
 import type { PlanProgress } from '../shared/plans';
-import type { Workout } from '../shared/workout';
+import type { RunState, Workout } from '../shared/workout';
 import { parseZwo } from '../shared/zwo';
 import { AntStick, type AntDevice } from './ant/stick';
 import { openStick } from './ant/usb';
@@ -23,7 +23,7 @@ let win: BrowserWindow | null = null;
 let store: Store;
 let updates: Updates;
 /** The ride the last crash cut off, until the screen has asked for it. */
-let recovered: Ride | null = null;
+let recovered: RecoveredRide | null = null;
 let riding = false;
 let awake: number | null = null;
 
@@ -248,7 +248,7 @@ function registerIpc(): void {
     awake ??= powerSaveBlocker.start('prevent-display-sleep');
     store.beginRide(h);
   });
-  handle('logRide', (rows: RideSamples, efforts: SegmentEffort[]) => store.logRide(rows, efforts));
+  handle('logRide', (rows: RideSamples, efforts: SegmentEffort[], run?: RunState | null) => store.logRide(rows, efforts, run));
   handle('endRide', (ride: Ride) => {
     rideOver();
     if (closing) setImmediate(() => win?.close());

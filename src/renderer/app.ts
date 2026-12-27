@@ -1,4 +1,4 @@
-import type { Api, RideWithEfforts, SavedDevice, Settings, UpdateStatus } from '../shared/api';
+import type { Api, RecoveredRide, RideWithEfforts, SavedDevice, Settings, UpdateStatus } from '../shared/api';
 import { BIKES, type BikeId } from '../shared/bikes';
 import { Course, type CourseFile, type CourseKind } from '../shared/course';
 import { PACE_RANGE } from '../shared/pace';
@@ -309,21 +309,26 @@ function planCard(): HTMLElement | null {
 }
 
 /** Offer to carry on a ride that a crash or power cut ended. It is already saved as it stands. */
-function offerToContinue(ride: Ride): void {
+function offerToContinue({ ride, run }: RecoveredRide): void {
   const c = courses.find((x) => x.file.id === ride.courseId);
-  // A workout's clock cannot be picked up partway.
-  const possible = !!c && !ride.workout;
+  // A test cannot be picked up partway.
+  const possible = !!c && (!ride.workout || !!run);
+  let carryingOn = false;
   const d = h('dialog', {},
     h('h3', {}, 'Your last ride was cut off'),
-    h('p', {}, `${ride.courseName}, ${fmt.distU(ride.distance)} in ${fmt.time(ride.seconds)}, has been saved.${possible ? ' You can carry on from where it stopped.' : ''}`),
+    h('p', {}, `${ride.workout ? `${ride.workout.name}, ` : ''}${ride.courseName}, ${fmt.distU(ride.distance)} in ${fmt.time(ride.seconds)}, has been saved.${possible ? ' You can carry on from where it stopped.' : ''}`),
     h('div', { class: 'row' },
       possible ? h('button', { class: 'primary', onClick: () => {
+        carryingOn = true;
         d.close();
         selectCourse(c);
-        void startRide(ride.demo, undefined, ride);
+        void startRide(ride.demo, run?.workout, { ride, run });
       } }, 'Carry on riding') : null,
       h('button', { onClick: () => d.close() }, possible ? 'Leave it there' : 'OK')));
-  d.addEventListener('close', () => d.remove());
+  d.addEventListener('close', () => {
+    d.remove();
+    if (!carryingOn) void planDone(ride);
+  });
   document.body.append(d);
   d.showModal();
 }
@@ -338,7 +343,7 @@ async function importGpx(): Promise<void> {
   render();
 }
 
-async function startRide(demo: boolean, workout?: Workout, resume?: Ride): Promise<void> {
+async function startRide(demo: boolean, workout?: Workout, resume?: RecoveredRide): Promise<void> {
   if (loading) return;
   const c = course();
   if (settings.courseId !== c.file.id) void save({ courseId: c.file.id });
@@ -358,7 +363,8 @@ async function startRide(demo: boolean, workout?: Workout, resume?: Ride): Promi
   render();
 }
 
-async function openRide(c: Course, assets: WorldAssets, demo: boolean, workout?: Workout, resume?: Ride): Promise<void> {
+async function openRide(c: Course, assets: WorldAssets, demo: boolean, workout?: Workout, cutOff?: RecoveredRide): Promise<void> {
+  const resume = cutOff?.ride;
   let ghost: Ghost | null = null;
   // A workout is set by time, so it always gets the whole course.
   const start = workout ? 0 : resume?.startDistance ?? choice.start;
@@ -369,7 +375,7 @@ async function openRide(c: Course, assets: WorldAssets, demo: boolean, workout?:
     if (past && Ghost.covers(past, choice.start)) ghost = new Ghost(past, choice.start);
   }
   const session = new RideSession({
-    course: c, laps, resume: resume ? { ride: resume, away } : null, workout: workout ? new WorkoutRun(workout, settings.ftp) : null, botCount: settings.bots, ftp: settings.ftp, ghost,
+    course: c, laps, resume: resume ? { ride: resume, away } : null, workout: cutOff?.run ? WorkoutRun.restore(cutOff.run) : workout ? new WorkoutRun(workout, settings.ftp) : null, botCount: settings.bots, ftp: settings.ftp, ghost,
     body: { riderKg: settings.riderKg, bikeKg: settings.bikeKg, cda: settings.cda, crr: settings.crr }, drafting: settings.drafting,
     // A workout sets your power, so a group holding its own would only be lost.
     paceWkg: workout ? 0 : settings.paceWkg,
@@ -402,10 +408,15 @@ async function finishRide(ride: Ride): Promise<void> {
     note = `The ride could not be saved: ${(e as Error).message} Free some disk space and try again. Closing the app is safe too: it keeps a backup and tries again at the next start.`;
   }
   // The ride is safe by now, so a plan that cannot be saved must not hold up its summary.
-  if (saved && !ride.demo && ride.workout?.mainDone && ride.workout.id) await Promise.resolve(workouts.finished(ride.workout.id)).catch(() => {});
+  if (saved) await planDone(ride);
   rides = await window.api.rides();
   riding = null;
   showSummary(ride, saved, note, 'ride', failed ? () => void finishRide(ride) : undefined);
+}
+
+/** Tick a finished workout off in the training plan. */
+async function planDone(ride: Ride): Promise<void> {
+  if (!ride.demo && ride.workout?.mainDone && ride.workout.id) await Promise.resolve(workouts.finished(ride.workout.id)).catch(() => {});
 }
 
 async function openPastRide(id: string, back: Tab = 'history'): Promise<void> {
@@ -494,7 +505,7 @@ function summary(ride: Ride, saved: boolean, note: string, close: () => void, re
 function workoutResult(w: NonNullable<Ride['workout']>, demo: boolean): HTMLElement {
   const { ftpBefore: before, ftpAfter: after } = w;
   const text = h('p', {});
-  const box = h('div', { class: 'workout-result' }, h('strong', {}, `${w.name}${w.completed || after !== undefined ? '' : ', stopped early'}`), text);
+  const box = h('div', { class: 'workout-result' }, h('strong', {}, `${w.name}${w.completed || after !== undefined ? '' : w.mainDone ? ', shortened' : ', not finished'}`), text);
   if (!w.test) text.textContent = `Ridden with your FTP at ${before} W.`;
   else if (after === undefined) text.textContent = 'The test was not finished, so your FTP stays as it was.';
   else if (demo) text.textContent = `This try-out came to ${after} W. Your FTP has not been changed.`;

@@ -35,7 +35,7 @@ The ride screen shows average speed and kilojoules as you go. Afterwards you get
 
 During a ride, `A` moves you on and off the aero bars if your bike has them, `C` changes the camera, `H` hides the numbers, `F` shows the frame rate, `F11` fills the screen and `Esc` pauses. The pause menu lists these keys again, and changes the sound and how strongly the trainer imitates the hills. `L` makes the trainer hold the power you are riding at instead of following the hills: the up and down arrows change it by 5 W, and `L` again brings the hills back. **Try without a trainer** lets you look around, with the arrow keys setting your power.
 
-A ride is written to disk every few seconds. If the app or the PC stops, the ride is saved at the next start and you can carry on where it was cut off. A workout is saved too, but cannot be carried on. The summary of an unfinished ride can start a new one from where you stopped.
+A ride is written to disk every few seconds. If the app or the PC stops, the ride is saved at the next start and you can carry on where it was cut off. A workout carries on at the same step. An FTP test is saved, but has to be ridden again. The summary of an unfinished ride can start a new one from where you stopped.
 
 ## Routes
 
@@ -57,11 +57,13 @@ The list shows how long each lap takes at 70% of your FTP. Loops can be ridden f
 
 Open **Workouts**, choose one and a route to ride it on, then **Start workout**. Targets are fixed watts or a percentage of your FTP, and the watts follow when your FTP changes. Set your FTP on the same page. The workout's clock waits when you stop pedalling. The ride screen shows your average power for the current step: green within 5% of the target, orange below it and blue above.
 
+While you ride one, the up and down arrows make the rest of it harder or easier in steps of 5%, `M` adds a minute to the current step and `N` skips the rest of it. `T` switches the trainer's hold off, so the road sets the load and you keep to the target yourself, and on again. The buttons under the workout do the same. FTP tests cannot be changed this way, because their result depends on the steps.
+
 **Build a workout** puts together warm-ups, steady blocks, intervals, cool-downs and free riding. **Copy and edit** starts from a library workout.
 
 **Import Zwift workouts** reads `.zwo` files, one or many at a time. On-screen messages and cadence targets in them are left out, and an FTP test inside one does not change your FTP.
 
-**Training plans** put the library in order over four to eight weeks, with three rides a week and no fixed dates. A ride is ticked off when you finish its workout on the trainer, even if you skip the cool-down.
+**Training plans** put the library in order over four to eight weeks, with three rides a week and no fixed dates. A ride is ticked off when you finish its workout on the trainer, even if you skip the cool-down. Skipping more than a quarter of the workout leaves it open.
 
 Two tests set your FTP for you:
 

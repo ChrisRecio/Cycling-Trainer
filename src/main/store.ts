@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { BIKES } from '../shared/bikes';
-import { DEFAULT_SETTINGS, type RideWithEfforts, type SavedRide, type Settings } from '../shared/api';
+import { DEFAULT_SETTINGS, type RecoveredRide, type RideWithEfforts, type SavedRide, type Settings } from '../shared/api';
 import { Course, type CourseFile } from '../shared/course';
 import { encodeFit } from '../shared/fit';
 import { cleanProgress, type PlanProgress } from '../shared/plans';
@@ -12,7 +12,7 @@ import type { SegmentEffort } from '../shared/segments';
 import { VOLUMES, type Volumes } from '../shared/sounds';
 import { rideStats } from '../shared/training';
 import { isWeather } from '../shared/weather';
-import { cleanWorkout, FTP_RANGE, type Workout } from '../shared/workout';
+import { cleanWorkout, FTP_RANGE, WorkoutRun, type RunState, type Workout } from '../shared/workout';
 
 const MIN_RIDE_SECONDS = 30;
 
@@ -138,9 +138,9 @@ export class Store {
     fs.writeFileSync(this.journal, `${JSON.stringify({ header })}\n`, { flush: true });
   }
 
-  logRide(rows: RideSamples, efforts: SegmentEffort[]): void {
+  logRide(rows: RideSamples, efforts: SegmentEffort[], run: RunState | null = null): void {
     // Starts on a new line, in case the write before it was cut short.
-    fs.appendFileSync(this.journal, `\n${JSON.stringify({ rows, efforts })}\n`, { flush: true });
+    fs.appendFileSync(this.journal, `\n${JSON.stringify({ rows, efforts, ...(run && { run }) })}\n`, { flush: true });
   }
 
   endRide(ride: Ride): SavedRide | null {
@@ -160,38 +160,43 @@ export class Store {
   }
 
   /** Save rides left behind by a crash or power cut. Returns the newest one. */
-  recover(): Ride | null {
-    const rides: Ride[] = [];
+  recover(): RecoveredRide | null {
+    const found: RecoveredRide[] = [];
     for (const f of fs.readdirSync(this.dataDir).filter((n) => /^ride-in-progress.*\.jsonl$/.test(n))) {
       const p = path.join(this.dataDir, f);
       try {
-        const ride = this.readJournal(p);
+        const cutOff = this.readJournal(p);
+        const ride = cutOff?.ride;
         // A ride that was carried on may already be saved with more in it than its new log.
         const known = ride ? this.ride(ride.id)?.samples.t.length ?? 0 : 0;
-        if (ride && ride.samples.t.length > known && this.saveRide(ride)) rides.push(ride);
+        if (ride && ride.samples.t.length > known && this.saveRide(ride)) found.push(cutOff!);
         fs.rmSync(p, { force: true });
       } catch (e) {
         console.error(`Could not recover ${f}, so it stays for the next start:`, e);
       }
     }
-    return rides.sort((a, b) => b.startedAt.localeCompare(a.startedAt))[0] ?? null;
+    return found.sort((a, b) => b.ride.startedAt.localeCompare(a.ride.startedAt))[0] ?? null;
   }
 
-  private readJournal(p: string): Ride | null {
+  private readJournal(p: string): RecoveredRide | null {
     let header: RideHeader | null = null;
+    let run: RunState | null = null;
     let efforts: SegmentEffort[] = [];
     const samples = emptySamples();
     for (const line of fs.readFileSync(p, 'utf8').split('\n').filter(Boolean)) {
-      let entry: { header?: RideHeader; rows?: RideSamples; efforts?: SegmentEffort[] };
+      let entry: { header?: RideHeader; rows?: RideSamples; efforts?: SegmentEffort[]; run?: RunState };
       try { entry = JSON.parse(line); } catch { continue; } // the last line may be cut short
       if (entry.header) header = entry.header;
       if (entry.rows) for (const k of SAMPLE_KEYS) samples[k].push(...entry.rows[k]);
       if (entry.efforts) efforts = entry.efforts;
+      if (entry.run) run = entry.run;
     }
     if (!header || samples.t.length < 2) return null;
     const file = this.courses().find((c) => c.id === header!.courseId);
     const course = file && new Course(file);
-    return summarize(header, samples, efforts, (d) => course?.elevation(d) ?? 0, false);
+    if (run) header = { ...header, workout: WorkoutRun.restore(run).record() };
+    const ride = summarize(header, samples, efforts, (d) => course?.elevation(d) ?? 0, false);
+    return { ride, run };
   }
 
   /** The ride's FIT file, written again if it was moved or deleted. */

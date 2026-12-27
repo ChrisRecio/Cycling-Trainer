@@ -144,6 +144,25 @@ const RAMP_MISS = 0.75; // below this share of the target the step is being lost
 const RAMP_MISS_SECONDS = 10;
 const RAMP_STOP_SECONDS = 4;
 
+export const SCALE = { min: 0.5, max: 1.5, step: 0.05 };
+/** A workout with more than this share skipped does not count as done. */
+const SKIP_LIMIT = 0.25;
+
+/** Everything needed to carry on a workout that was cut off. */
+export interface RunState {
+  workout: Workout;
+  ftp: number;
+  blocks: Block[];
+  time: number;
+  index: number;
+  scale: number;
+  hold: boolean;
+  skipped: number;
+  done: boolean;
+  previous: WorkoutRun['previous'];
+  step: { time: number; joules: number; asked: number };
+}
+
 export interface RunInput { power: number; cadence: number; /** The trainer cannot be heard. */ lost?: boolean }
 export type RunEvent = { type: 'block' } | { type: 'ftp'; ftp: number } | { type: 'done' };
 
@@ -152,6 +171,11 @@ export class WorkoutRun {
   blocks: Block[];
   time = 0;
   done = false;
+  /** How hard the rest of the workout is, against how it was written. */
+  scale = 1;
+  /** The trainer holds the target. When off, the road sets the load and the target is only shown. */
+  hold = true;
+  private skipped = 0;
   /** The FTP a test arrived at. */
   result: number | null = null;
   /** The step before this one, with the power it averaged. */
@@ -200,6 +224,7 @@ export class WorkoutRun {
    */
   get command(): { watts: number } | { grade: number } | null {
     const { target } = this;
+    if (!this.hold) return null;
     if (target !== null) return { watts: this.easing.of(target) };
     // The hills of a course would spoil an all-out effort, so tests are ridden on an even, gentle slope.
     return !this.done && this.workout.test ? { grade: 1 } : null;
@@ -243,10 +268,53 @@ export class WorkoutRun {
     return this.advance();
   }
 
+  /** A test's result depends on its steps, so only other workouts can be changed on the way. */
+  get adjustable(): boolean { return !this.done && !this.workout.test; }
+
+  /** Make this step and all after it harder or easier. */
+  setScale(scale: number): void {
+    if (!this.adjustable) return;
+    const to = Math.min(SCALE.max, Math.max(SCALE.min, Math.round(scale * 100) / 100));
+    // Always from the written watts, so going up and down again ends where it began.
+    const written = blocksOf(this.workout, this.ftp);
+    const at = (w: number | null) => (w === null ? null : Math.min(MAX_TARGET, Math.round(w * to)));
+    this.blocks = this.blocks.map((b, i) => (i < this.index ? b : { ...b, from: at(written[i].from), to: at(written[i].to) }));
+    this.scale = to;
+  }
+
+  /** Leave the rest of this step out. */
+  skip(): RunEvent[] {
+    if (!this.adjustable) return [];
+    const cut = this.remaining;
+    // Leaving out the cool-down does not make a workout any less done.
+    if (this.next || this.workout.steps.at(-1)?.kind !== 'cooldown') this.skipped += cut;
+    this.stretch(-cut);
+    return this.advance();
+  }
+
+  extend(seconds: number): void { if (this.adjustable) this.stretch(seconds); }
+
+  private stretch(by: number): void {
+    this.blocks = this.blocks.map((b, i) => (i < this.index ? b : { ...b, start: i === this.index ? b.start : b.start + by, end: b.end + by }));
+  }
+
+  /** Tests are left out: their result cannot be trusted after a break. */
+  save(): RunState | null {
+    const { workout, ftp, blocks, time, index, scale, hold, skipped, done, previous, step } = this;
+    return workout.test ? null : { workout, ftp, blocks, time, index, scale, hold, skipped, done, previous, step: { ...step } };
+  }
+
+  static restore(s: RunState): WorkoutRun {
+    const run = new WorkoutRun(s.workout, s.ftp);
+    const { workout: _workout, ftp: _ftp, ...rest } = structuredClone(s);
+    return Object.assign(run, rest, { started: true });
+  }
+
   record(): WorkoutRecord {
     const { workout: { id, name, test }, done, ftp, result } = this;
-    const mainDone = done || (!this.next && this.workout.steps.at(-1)?.kind === 'cooldown');
-    return { id, mainDone, name, ...(test && { test }), completed: done, ftpBefore: ftp, ...(result !== null && { ftpAfter: result }) };
+    const mainDone = (done || (!this.next && this.workout.steps.at(-1)?.kind === 'cooldown'))
+      && this.skipped <= SKIP_LIMIT * lengthOf(blocksOf(this.workout, ftp));
+    return { id, mainDone, name, ...(test && { test }), completed: done && !this.skipped, ftpBefore: ftp, ...(result !== null && { ftpAfter: result }) };
   }
 
   private advance(): RunEvent[] {

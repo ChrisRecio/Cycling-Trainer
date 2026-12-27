@@ -6,7 +6,7 @@ import type { PaceState } from '../../shared/pace';
 import type { RiderInput, RideSession } from '../../shared/session';
 import type { Heard } from '../../shared/sounds';
 import { pickWeather } from '../../shared/weather';
-import { lengthOf, previewBlocks, type RunEvent } from '../../shared/workout';
+import { lengthOf, previewBlocks, SCALE, type RunEvent } from '../../shared/workout';
 import type { Devices, Link } from '../devices';
 import { LANE, World, type WorldAssets } from '../world/world';
 import { dot, drawEffort, drawMap, drawProfile, drawWorkout, effortColor, gradeColor, zoneName } from './charts';
@@ -72,6 +72,13 @@ export class RideScreen {
   private readonly workoutChart = h('canvas', { class: 'workout-progress' });
   private readonly effort = h('canvas', { class: 'effort', title: 'Your power over the last five minutes. The dashed line is your FTP.' });
   private readonly workoutText = h('div', { class: 'workout-text' });
+  private readonly intensity = h('b', {});
+  private readonly holdButton = h('button', { title: 'Let the trainer hold the target, or follow the road (T)', onClick: () => this.workoutKey('t') });
+  private readonly workoutKeys = h('div', { class: 'workout-keys' },
+    h('button', { title: 'Easier (down arrow)', 'aria-label': 'Easier', onClick: () => this.workoutKey('arrowdown') }, '−'), this.intensity,
+    h('button', { title: 'Harder (up arrow)', 'aria-label': 'Harder', onClick: () => this.workoutKey('arrowup') }, '+'),
+    h('button', { title: 'Add a minute to this step (M)', onClick: () => this.workoutKey('m') }, '+1 min'),
+    h('button', { title: 'Skip the rest of this step (N)', onClick: () => this.workoutKey('n') }, 'Skip'), this.holdButton);
   private readonly endTest = h('button', { hidden: true, onClick: () => { this.togglePause(); this.finishRamp(); } }, 'I am done, work out my FTP');
   private readonly pauseMenu: HTMLElement;
   private readonly sound: RideSound;
@@ -104,7 +111,7 @@ export class RideScreen {
           cell('hr', 'bpm', 'hr'), cell('cadence', 'rpm'),
           cell('kj', 'kJ'), cell('avgPower', 'avg watts'),
           cell('wkg', 'W/kg'), cell('zone', 'power zone', 'zone'), this.effort),
-        session.workout ? h('div', { class: 'workout-card' }, this.workoutText, this.workoutChart) : null,
+        session.workout ? h('div', { class: 'workout-card' }, this.workoutText, this.workoutChart, this.workoutKeys) : null,
         this.lockCard),
       h('div', { class: 'hud-top' },
         cell('speed', fmt.speedUnit()), cell('avgSpeed', `avg ${fmt.speedUnit()}`), cell('grade', 'gradient', 'grade'), cell('dist', `${fmt.distUnit()} ridden`),
@@ -207,12 +214,12 @@ export class RideScreen {
 
   /** Seconds that could not be written are sent again with the next ones. */
   private async log(): Promise<void> {
-    const { samples, timer } = this.o.session;
+    const { samples, timer, workout } = this.o.session;
     const upTo = samples.t.length;
     const rows = Object.fromEntries(SAMPLE_KEYS.map((k) => [k, samples[k].slice(this.logged, upTo)])) as unknown as RideSamples;
     this.logging = true;
     try {
-      await window.api.logRide(rows, [...timer.efforts]);
+      await window.api.logRide(rows, [...timer.efforts], workout?.save());
       this.logged = upTo;
     } catch { this.notBackedUp(); }
     this.logging = false;
@@ -264,7 +271,10 @@ export class RideScreen {
   private keyList(): [string, string][] {
     const { demo, session } = this.o;
     const list: [string | false, string][] = [
-      [demo && '↑ ↓', this.inWorkout ? 'free power' : 'power'], [!this.inWorkout && 'L', 'hold power'],
+      [demo && !this.inWorkout && '↑ ↓', 'power'],
+      [!!session.workout?.adjustable && '↑ ↓', 'intensity'], [!!session.workout?.adjustable && 'M', 'minute more'],
+      [!!session.workout?.adjustable && 'N', 'next step'], [!!session.workout?.adjustable && 'T', 'trainer hold on or off'],
+      [!this.inWorkout && 'L', 'hold power'],
       [this.world.canTuck && 'A', 'aero bars'], [!!session.pace && 'G', 'bring group back'],
       ['C', 'camera'], ['H', 'hide numbers'], ['F', 'frame rate'], ['F11', 'full screen'], ['Esc', 'pause'],
     ];
@@ -273,6 +283,23 @@ export class RideScreen {
 
   /** A workout decides the load itself until it is over. */
   private get inWorkout(): boolean { return !!this.o.session.workout && !this.o.session.workout.done; }
+
+  /** Change the workout. True when the key meant something. */
+  private workoutKey(key: string): boolean {
+    const run = this.o.session.workout;
+    (document.activeElement as HTMLElement | null)?.blur(); // so Space does not press a button again
+    if (!run?.adjustable) return false;
+    if (key === 'arrowup') run.setScale(run.scale + SCALE.step);
+    else if (key === 'arrowdown') run.setScale(run.scale - SCALE.step);
+    else if (key === 'm') run.extend(60);
+    else if (key === 'n') for (const e of run.skip()) this.onWorkout(e);
+    else if (key === 't') {
+      run.hold = !run.hold;
+      this.toast(run.hold ? 'The trainer holds your target power' : 'The trainer follows the road. Keep to the target yourself.');
+    } else return false;
+    this.drawWorkoutCard();
+    return true;
+  }
 
   private toggleLock(): void {
     this.lock.toggle(this.o.session.power3s, this.o.settings.ftp * 0.7);
@@ -306,7 +333,9 @@ export class RideScreen {
   private key = (e: KeyboardEvent): void => {
     if (e.key === 'Escape') this.togglePause();
     else if (e.target instanceof HTMLInputElement) return; // a slider in the pause menu
-    else if (e.key.toLowerCase() === 'a') { if (!e.repeat) this.toggleTuck(); }
+    else if (!this.o.session.paused && !e.ctrlKey && this.o.session.workout?.adjustable && ['arrowup', 'arrowdown', 'm', 'n', 't'].includes(e.key.toLowerCase())) {
+      if (!e.repeat) this.workoutKey(e.key.toLowerCase());
+    } else if (e.key.toLowerCase() === 'a') { if (!e.repeat) this.toggleTuck(); }
     else if (e.key.toLowerCase() === 'c') this.world.nextView();
     else if (e.key.toLowerCase() === 'e' && this.o.session.workout?.inRamp && !this.o.session.paused) this.finishRamp();
     else if (e.key.toLowerCase() === 'g' && this.o.session.pace) this.o.session.pace.rejoin(this.o.session.distance, this.o.session.speed);
@@ -420,6 +449,9 @@ export class RideScreen {
   private drawWorkoutCard(): void {
     const run = this.o.session.workout;
     if (!run) return;
+    this.workoutKeys.hidden = !run.adjustable;
+    this.intensity.textContent = `${Math.round(run.scale * 100)}%`;
+    this.holdButton.textContent = run.hold ? 'Hold: on' : 'Hold: off';
     if (run.done) {
       this.workoutText.replaceChildren(h('strong', {}, 'Workout complete'), h('span', {}, 'Esc to end and save'));
       this.workoutChart.hidden = true;

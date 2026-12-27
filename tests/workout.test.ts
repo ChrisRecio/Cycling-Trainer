@@ -109,6 +109,61 @@ describe('riding a workout', () => {
     expect(run.time).toBe(time);
   });
 
+  it('skips, stretches and scales steps without losing its place', () => {
+    const run = new WorkoutRun(mine, 200);
+    go(run, 40, follow);
+    run.extend(60);
+    expect(run.remaining).toBeCloseTo(120, 5);
+    run.setScale(1.1);
+    expect(run.skip()).toEqual([{ type: 'block' }]);
+    expect(run.target).toBe(275);
+    expect(run.remaining).toBeCloseTo(60, 5);
+    run.setScale(9);
+    expect(run.scale).toBe(1.5);
+    run.setScale(1);
+    expect(run.blocks.slice(1).map((b) => [b.from, b.to])).toEqual(blocksOf(mine, 200).slice(1).map((b) => [b.from, b.to]));
+    run.blocks.slice(1).forEach((b, i) => expect(b.start).toBeCloseTo(run.blocks[i].end, 5));
+    go(run, 400, follow);
+    expect(run.done).toBe(true);
+    // 120 of 340 seconds were left out, too many for the plan.
+    expect(run.record()).toMatchObject({ completed: false, mainDone: false });
+  });
+
+  it('still counts when only the cool-down is left out', () => {
+    const run = new WorkoutRun(mine, 200);
+    go(run, 281, follow);
+    expect(run.skip()).toEqual([{ type: 'done' }]);
+    expect(run.record()).toMatchObject({ completed: true, mainDone: true });
+  });
+
+  it('leaves the load to the road while the hold is off', () => {
+    const run = new WorkoutRun(mine, 200);
+    go(run, 50, follow);
+    run.hold = false;
+    expect(run.command).toBeNull();
+    expect(run.target).toBe(150);
+  });
+
+  it('keeps tests as they were written', () => {
+    const run = new WorkoutRun(find('ftp-ramp'), 200);
+    run.setScale(1.2); run.extend(60);
+    expect(run.skip()).toEqual([]);
+    expect(run.blocks).toEqual(blocksOf(find('ftp-ramp'), 200));
+    expect(run.save()).toBeNull();
+  });
+
+  it('carries on from where it was cut off', () => {
+    const run = new WorkoutRun(mine, 200);
+    go(run, 110, follow);
+    run.setScale(0.9);
+    const back = WorkoutRun.restore(JSON.parse(JSON.stringify(run.save())));
+    expect(back.target).toBe(225);
+    expect(back.remaining).toBeCloseTo(run.remaining, 5);
+    go(run, 400, follow); go(back, 400, follow);
+    expect(back.record()).toEqual(run.record());
+    expect(back.time).toBeCloseTo(run.time, 5);
+  });
+
   it('runs inside a ride and is kept with it', () => {
     const run = new WorkoutRun(mine, 200);
     const s = new RideSession({

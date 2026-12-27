@@ -8,7 +8,7 @@ import type { PlanProgress } from './plans';
 import type { Volumes } from './sounds';
 import type { RideStats } from './training';
 import type { WeatherChoice } from './weather';
-import type { Workout } from './workout';
+import type { RunState, Workout } from './workout';
 
 export interface SavedDevice { kind: 'trainer' | 'heartRate'; via: 'ant' | 'ble'; id: string; name: string }
 
@@ -66,6 +66,9 @@ export interface SavedRide { fitPath: string | null; fitError?: string }
 
 export type RideWithEfforts = RideSummary & { efforts: EffortStats[]; kilojoules: number; stats: RideStats };
 
+/** A ride that was cut off, with the place it had reached in its workout. */
+export interface RecoveredRide { ride: Ride; run: RunState | null }
+
 /** Everything the screens may ask of the desktop side. */
 export interface Api {
   settings(): Promise<Settings>;
@@ -87,11 +90,11 @@ export interface Api {
   deleteRide(id: string): Promise<void>;
   /** Starts the crash-safe log for a ride. */
   beginRide(header: RideHeader): Promise<void>;
-  logRide(rows: RideSamples, efforts: SegmentEffort[]): Promise<void>;
+  logRide(rows: RideSamples, efforts: SegmentEffort[], run?: RunState | null): Promise<void>;
   /** Saves the finished ride and its FIT file; null when it was too short to keep. */
   endRide(ride: Ride): Promise<SavedRide | null>;
   /** The ride that was cut off last time and has since been saved. Answers once. */
-  recovered(): Promise<Ride | null>;
+  recovered(): Promise<RecoveredRide | null>;
   /** The window is closing and the rider chose to end the ride. */
   onEndRide(fn: () => void): void;
   updateStatus(): Promise<UpdateStatus>;
