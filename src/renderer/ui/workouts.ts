@@ -22,6 +22,7 @@ export interface WorkoutsHost {
   courses(): Course[];
   course(): Course;
   selectCourse(c: Course): void;
+  /** A trainer is set up. It may still be asleep. */
   trainerReady(): boolean;
   /** What is missing before a ride with the trainer can start. */
   trainerHint(): HTMLElement | null;
@@ -122,6 +123,11 @@ export class WorkoutsTab {
   private all(): Workout[] { return [...LIBRARY, ...this.own]; }
   private current(): Workout { return this.all().find((w) => w.id === this.selected) ?? LIBRARY[0]; }
 
+  /** Where to ride a workout: the chosen course, or the first one that is long enough. */
+  courseFor(w: Workout): Course | null {
+    return [this.host.course(), ...this.host.courses()].find((c) => this.fits(c, w)) ?? null;
+  }
+
   view(): HTMLElement { return this.draft ? this.builder(this.draft) : this.library(); }
 
   /* ---------- library ---------- */
@@ -170,7 +176,7 @@ export class WorkoutsTab {
         h('ol', { class: 'workout-steps' }, ...w.steps.map((s) => h('li', {}, h('strong', {}, s.kind === 'free' ? s.label ?? STEP_NAMES.free : STEP_NAMES[s.kind]), h('span', {}, describe(s, ftp))))),
         h('div', { class: 'options' },
           h('label', {}, 'Ride it on', h('select', { onChange: (e: Event) => { host.selectCourse(host.courses()[Number((e.target as HTMLSelectElement).value)]); host.redraw(); } },
-            ...host.courses().map((c, i) => h('option', { value: i, selected: c === course }, c.file.name))))),
+            ...host.courses().map((c, i) => h('option', { value: i, selected: c === course, disabled: c !== course && !this.fits(c, w) }, c.file.name))))),
         h('div', { class: 'go' },
           h('button', { class: 'primary large', disabled: !ready || !fits, onClick: () => host.start(w, false) }, w.test ? 'Start test' : 'Start workout'),
           h('button', { disabled: !fits, onClick: () => host.start(w, true) }, 'Try without a trainer'),

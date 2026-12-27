@@ -69,7 +69,7 @@ export class RideScreen {
   private readonly hints = h('span', {});
   private readonly keys = h('ul', { class: 'keys' });
   private readonly feel: HTMLElement;
-  private readonly tuckButton = h('button', { class: 'tuck', hidden: true, onClick: () => this.toggleTuck() }, 'Get on the aero bars (A)');
+  private readonly tuckButton = h('button', { hidden: true, onClick: () => this.toggleTuck() }, 'Get on the aero bars (A)');
   private background: ReturnType<typeof setInterval> | undefined;
   private readonly forPhones = setInterval(() => window.api.remoteShow(this.remoteState()), 500);
   private hudAt = 0;
@@ -161,7 +161,8 @@ export class RideScreen {
       h('div', { class: 'centre-cards' }, this.segmentCard, this.turnCard),
       h('div', { class: 'hud-right' }, this.map, session.race ? this.raceCard : null, session.pace ? this.paceCard : null, this.nearby),
       h('div', { class: 'hud-bottom' }, this.aheadProfile, session.trail ? null : this.lapProfile),
-      this.toasts, this.banner, this.tuckButton,
+      this.toasts, this.banner,
+      h('div', { class: 'ride-buttons' }, this.tuckButton, h('button', { class: 'pause-button', onClick: () => { if (!session.paused) this.togglePause(); } }, 'Pause (Esc)')),
       this.hintBar,
       this.pauseMenu);
     this.el.style.visibility = 'hidden'; // until there is something to see
