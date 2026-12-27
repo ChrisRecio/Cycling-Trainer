@@ -307,6 +307,52 @@ try {
   await shot(page, 'home-today');
   await page.evaluate(() => { window.requestAnimationFrame = () => 0; }); // the reload brought it back
 
+  // Rehearse a race: race-day weather moves its time, reminders come up, and the summary reviews the watts.
+  await page.getByRole('button', { name: /^Lookout Mountain/ }).click();
+  await page.getByLabel('Pacing plan').selectOption('rehearse');
+  await page.getByText(/^Predicted time: /).waitFor();
+  await page.getByLabel(/^Race-day wind/).fill('20');
+  await page.getByLabel(/^Race-day wind/).press('Tab');
+  await page.getByLabel('Wind from').selectOption('North');
+  await page.getByLabel(/^Temperature/).fill('32');
+  await page.getByLabel(/^Temperature/).press('Tab');
+  await page.getByText(/^Predicted race-day time: /).waitFor();
+  await page.getByText(/The heat takes about 6% off/).waitFor();
+  await page.getByLabel(/^Used to the heat/).selectOption('yes');
+  await page.getByText(/The heat takes about 1% off/).waitFor();
+  await page.locator('.plan-pacing').scrollIntoViewIfNeeded();
+  await shot(page, 'rehearsal-plan');
+  await page.getByRole('button', { name: 'Try without a trainer' }).click();
+  await page.locator('section.ride canvas').first().waitFor({ timeout: 120000 });
+  const reminded = await page.evaluate(() => {
+    const ride = window.__ride;
+    ride.hold();
+    const { plan, session } = ride.o;
+    const texts = [];
+    const { remind } = Object.getPrototypeOf(ride);
+    ride.remind = (r) => { texts.push(r); remind.call(ride, r); };
+    const until = (seconds) => { while (session.time < seconds && !session.crossed) ride.step(1, { power: plan.target(session.distance) + (session.distance > 3000 ? 40 : 0), cadence: 88, hr: 150 }); };
+    until(1210);
+    ride.drawOnce();
+    return texts;
+  });
+  assert.deepEqual(reminded, [{ carbs: 0, fluid: 150 }, { carbs: 20, fluid: 0 }]);
+  await page.locator('.fuel-now', { hasText: 'Eat 20 grams of carbs' }).waitFor();
+  await drawn(page);
+  await shot(page, 'rehearsal-ride');
+  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: 'End and save ride' }).click();
+  await page.getByText(/^In the race-day weather you entered, the plan takes /).waitFor();
+  await page.getByText(/^You were close to the target \d+% of the time, over it \d\d% /).waitFor();
+  assert.equal(await page.locator('.pacing-review tbody td.high').count(), 2, 'shows where it was too hard');
+  await page.locator('.pacing-review').scrollIntoViewIfNeeded();
+  await shot(page, 'rehearsal-review');
+  await page.getByRole('button', { name: 'Delete ride' }).click();
+  await page.locator('dialog').getByRole('button', { name: 'Delete ride' }).click();
+  await page.getByRole('navigation').waitFor();
+  await page.getByRole('navigation').getByRole('button', { name: 'Ride', exact: true }).click();
+  await page.getByRole('button', { name: /^Ironman Mont-Tremblant/ }).click();
+
   // Set an FTP, build a workout and save it.
   await page.getByRole('navigation').getByRole('button', { name: 'Workouts' }).click();
   const group = async (name) => {

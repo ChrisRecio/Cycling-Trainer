@@ -7,6 +7,8 @@ import type { CourseFile } from '../shared/course';
 import { encodeFit } from '../shared/fit';
 import { cleanProgress, type PlanProgress } from '../shared/plans';
 import { PACE_RANGE } from '../shared/pace';
+import { cleanConditions } from '../shared/raceDay';
+import { cleanFuel } from '../shared/rehearsal';
 import { cleanLook } from '../shared/riderLook';
 import { asRidden, openCourse, type Stretch } from '../shared/roads';
 import { effortStats, emptySamples, rideTotals, SAMPLE_KEYS, summarize, type Ride, type RideHeader, type RideSamples } from '../shared/rides';
@@ -59,6 +61,7 @@ export class Store {
       devices: Array.isArray(s.devices) ? s.devices : [],
       hidden: RIDE_NUMBERS.map((n) => n.id).filter((id) => Array.isArray(s.hidden) && s.hidden.includes(id)), profileSet: !!s.profileSet, courseId: typeof s.courseId === 'string' ? s.courseId : '',
       weeklyGoal: cleanGoal(s.weeklyGoal), season: cleanSeason(s.season),
+      raceDay: cleanConditions(s.raceDay), fuel: cleanFuel(s.fuel),
     };
     writeAtomic(path.join(this.dataDir, 'settings.json'), JSON.stringify(clean, null, 2));
     return clean;
