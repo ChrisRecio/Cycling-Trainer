@@ -69,8 +69,8 @@ export class RideScreen {
   private readonly hints = h('span', {});
   private readonly keys = h('ul', { class: 'keys' });
   private readonly feel: HTMLElement;
-  private readonly tuckButton = h('button', { class: 'tuck', hidden: true, onClick: () => this.toggleTuck() }, 'Get on the aero bars (A)');
-  private readonly background: ReturnType<typeof setInterval>;
+  private readonly tuckButton = h('button', { hidden: true, onClick: () => this.toggleTuck() }, 'Get on the aero bars (A)');
+  private background: ReturnType<typeof setInterval> | undefined;
   private readonly forPhones = setInterval(() => window.api.remoteShow(this.remoteState()), 500);
   private hudAt = 0;
   private gradeAt = 0;
@@ -161,9 +161,11 @@ export class RideScreen {
       h('div', { class: 'centre-cards' }, this.segmentCard, this.turnCard),
       h('div', { class: 'hud-right' }, this.map, session.race ? this.raceCard : null, session.pace ? this.paceCard : null, this.nearby),
       h('div', { class: 'hud-bottom' }, this.aheadProfile, session.trail ? null : this.lapProfile),
-      this.toasts, this.banner, this.tuckButton,
+      this.toasts, this.banner,
+      h('div', { class: 'ride-buttons' }, this.tuckButton, h('button', { class: 'pause-button', onClick: () => { if (!session.paused) this.togglePause(); } }, 'Pause (Esc)')),
       this.hintBar,
       this.pauseMenu);
+    this.el.style.visibility = 'hidden'; // until there is something to see
     document.body.append(this.el);
     this.world = new World(o.scenery, session, host, o.assets, o.settings.graphics, ownLook(o.settings), weather, pickSeason(o.settings.timeOfYear, o.scenery.file.points[0][1]));
     const { heard } = this.world;
@@ -171,7 +173,13 @@ export class RideScreen {
     this.voice = new Voice(o.settings.voice, o.settings.loudness, (talking) => { this.sound.talking = talking; });
     this.announcer = new Announcer(session, o.settings.units === 'imperial');
     this.tuckButton.hidden = !this.world.canTuck;
-    this.world.preload(session);
+  }
+
+  /** Builds the start of the course, then shows it and sets off. */
+  async start(): Promise<void> {
+    const { session } = this.o;
+    await this.world.open(session);
+    this.el.style.visibility = '';
     window.addEventListener('keydown', this.key);
     const { samples: _samples, efforts: _efforts, ...header } = session.toRide();
     window.api.beginRide(header).catch(this.notBackedUp);

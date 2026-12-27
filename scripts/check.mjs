@@ -1,7 +1,7 @@
 /**
  * Every check a change has to pass before it is merged, on this machine.
  *   npm run check            all of it: on Linux with a pretend screen, on Windows with the packaged app
- *   npm run check -- ride    only the named app checks (ride, recovery, garmin), after building
+ *   npm run check -- ride    only the named app checks (start, ride, recovery, garmin), after building
  * Nothing is installed, and the app checks keep their files in a temporary folder.
  */
 import { spawnSync } from 'node:child_process';
@@ -11,7 +11,7 @@ import path from 'node:path';
 const windows = process.platform === 'win32';
 const only = process.argv.slice(2);
 const APP = path.resolve('release/win-unpacked/Cycling Trainer.exe');
-const CHECKS = { ride: 'smoke', recovery: 'recovery', garmin: 'garmin' };
+const CHECKS = { start: 'start', ride: 'smoke', recovery: 'recovery', garmin: 'garmin' };
 const unknown = only.filter((c) => !CHECKS[c]);
 if (unknown.length) throw new Error(`No such check: ${unknown.join(', ')}. Choose from ${Object.keys(CHECKS).join(', ')}.`);
 
@@ -29,7 +29,8 @@ const node = (title, file, args = [], limit = 5) => run(title, process.execPath,
 
 if (!only.length) {
   node('Types', 'node_modules/typescript/bin/tsc', ['-p', '.']);
-  node('Unit tests', 'node_modules/vitest/vitest.mjs', ['run']);
+  node('Lint', 'node_modules/oxlint/bin/oxlint', ['src', 'tests', 'scripts']);
+  node('Unit tests', 'node_modules/vitest/vitest.mjs', ['run', '--coverage']);
 }
 node('Build', 'scripts/build.mjs');
 if (windows) {

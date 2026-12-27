@@ -1,5 +1,8 @@
 import { contextBridge, ipcRenderer } from 'electron';
 import type { Api } from '../shared/api';
+import { CALLS } from '../shared/channels';
+
+declare const __APP_VERSION__: string;
 
 const call = (name: string) => (...args: unknown[]) => ipcRenderer.invoke(name, ...args);
 
@@ -15,14 +18,7 @@ const api = {
   onRemoteStatus: (fn: Parameters<Api['onRemoteStatus']>[0]) => { ipcRenderer.on('remote-status', (_e, v) => fn(v)); },
   remoteShow: (state: unknown) => ipcRenderer.send('remoteShow', state),
   version: __APP_VERSION__,
-  ...Object.fromEntries([
-    'settings', 'saveSettings', 'courses', 'importGpx', 'mapTile', 'findPlace', 'mapRoute', 'drawCourse', 'deleteCourse', 'workouts', 'saveWorkout', 'deleteWorkout', 'importWorkouts', 'plan', 'savePlan',
-    'rides', 'ride', 'deleteRide',
-    'beginRide', 'logRide', 'endRide', 'recovered', 'recoveredSeen', 'showFit', 'savePhoto', 'showPhotos', 'saveClip', 'showClips', 'updateStatus', 'checkForUpdate', 'setUpdateKey', 'installUpdate', 'bleReconnect',
-    'garminStatus', 'garminSignIn', 'garminSignOut', 'garminAuto', 'garminSend', 'garminSendWaiting', 'remoteStatus', 'remoteSet', 'remotePair', 'remoteForget', 'antScan', 'antConnect', 'antStop', 'calibrateAnt',
-  ].map((name) => [name, call(name)])),
+  ...Object.fromEntries(CALLS.map((name) => [name, call(name)])),
 };
 
 contextBridge.exposeInMainWorld('api', api);
-
-declare const __APP_VERSION__: string;
