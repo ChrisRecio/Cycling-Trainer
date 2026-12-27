@@ -268,8 +268,8 @@ export class World {
     this.signs = this.arches ? [] : buildArches(course, session.timer.segments, { start: session.start, finish: session.line });
     for (const sign of this.signs) this.moving.add(sign.object);
 
-    const rider = (look: CyclistLook) => {
-      const c = new Cyclist(assets.riders, look);
+    const rider = (look: CyclistLook, seed?: number) => {
+      const c = new Cyclist(assets.riders, look, undefined, seed);
       this.scene.add(c.group);
       if (look.shadows) c.group.traverse((o) => o.layers.set(MOVING));
       return c;
@@ -284,7 +284,7 @@ export class World {
         // Long tails go with aero bars; elsewhere most helmets have vents.
         helmet: hasAeroBars(bike) && hash(i, 26) < 0.6 ? 'timetrial' : pick(HELMETS.slice(0, 2), 27).id, helmetColor: pick([b.color, b.color, accent, 0xf1f1ee, 0x16191d], 28),
         skin: pick(SKINS, 23).color, hair: pick(HAIRS, 24).color, female: WOMEN.has(b.name), shadows: true,
-      }));
+      }, i));
     });
     if (session.ghost) this.ghost = rider({ ...mine, ghost: true });
 
@@ -472,7 +472,10 @@ export class World {
 
     this.pose(this.player, me, me);
     this.player.group.visible = !!this.away || this.view !== 'rider';
-    this.player.animate(running ? dt : 0, session.speed, session.input.cadence || (session.input.power > 0 ? 80 : 0), this.tuck);
+    const { cadence, power } = session.input;
+    this.player.animate(running ? dt : 0, {
+      speed: session.speed, cadence: cadence || (power > 0 ? 80 : 0), power, tuck: this.tuck, grade: session.dir * course.gradeAt(distance),
+    });
     session.bots.bots.forEach((b, i) => {
       const own = b.on ?? course; // riders who took another way at a junction
       const near = own === course ? Math.abs(b.d - distance) < 700 : Math.hypot(own.centre(b.d).x - me.x, own.centre(b.d).y - me.y) < 700;
@@ -483,7 +486,7 @@ export class World {
       const lane = b.offset + (b.offset < LANE ? -1 : 1) * Math.max(0, 0.9 - Math.abs(b.offset - LANE)) * level;
       this.pose(this.bots[i], this.place(own, b.d, lane, b.dir), me);
       this.bots[i].seenFrom(this.bots[i].group.position.distanceTo(this.camera.position));
-      this.bots[i].cruise(running ? dt : 0, b.speed, b.cadence, b.dir * own.gradeAt(b.d));
+      this.bots[i].cruise(running ? dt : 0, { speed: b.speed, cadence: b.cadence, power: b.power, grade: b.dir * own.gradeAt(b.d) });
     });
     if (this.ghost && !session.ghost) this.ghost.group.visible = false;
     if (this.ghost && session.ghost) {
@@ -493,7 +496,7 @@ export class World {
       if (near) {
         this.pose(this.ghost, this.place(course, d, 0.5), me);
         this.ghost.seenFrom(this.ghost.group.position.distanceTo(this.camera.position));
-        this.ghost.cruise(running ? dt : 0, session.speed, 82, course.gradeAt(d));
+        this.ghost.cruise(running ? dt : 0, { speed: session.speed, cadence: 82, grade: course.gradeAt(d) });
       }
     }
     this.rain?.update(near, dt);

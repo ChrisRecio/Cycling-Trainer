@@ -294,7 +294,7 @@ The routes are listed in `tools/courses/routes.py`, and each script takes route 
 
 `tools/graphics` turns openly licensed models and photos into the files the ride draws. Each script says at its top which npm package it reads.
 
-- **Riders:** `build_riders.py` poses [MakeHuman](http://www.makehumancommunity.org) bodies (CC0) on the bike and dresses them.
+- **Riders:** `build_riders.py` poses [MakeHuman](http://www.makehumancommunity.org) bodies (CC0) on the bike and dresses them. `riderMotion.ts` in `src/renderer/world` moves them: hips, back, shoulders and head follow each pedal stroke, the elbows give, the chest breathes, and riders look around, lean into bends, coast with level pedals and get out of the saddle now and then on slopes over 4.5% or above 600 watts. The movements are made up from your speed, cadence, power and the road, so standing up on screen does not mean you did.
 - **Sounds:** made while you ride by `src/renderer/ui/sound.ts`, from noise and clicks. There are no recordings, so nothing to license. Settings has a loudness for each kind.
 - **Voice:** `src/shared/cues.ts` decides what to say and when, and `src/renderer/ui/voice.ts` says it with Windows' own voices. A new kind of cue needs a line in `CUES`, which gives it a checkbox in Settings, and a call to `voice.say`.
 - **Seasons:** each ride takes place in the season it is outside, or in the one picked under Time of year. `season.ts` in `src/renderer/world` says what a season does to each kind of country: maples turn red in the Adirondacks, winter is green by the Pacific and white above about 560 metres, and nothing changes on the lava of Kona. Rain falls as snow where snow lies. Only small lakes freeze.
