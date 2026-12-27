@@ -14,7 +14,7 @@ const api = {
   ...Object.fromEntries([
     'settings', 'saveSettings', 'courses', 'importGpx', 'deleteCourse', 'workouts', 'saveWorkout', 'deleteWorkout', 'importWorkouts', 'plan', 'savePlan',
     'rides', 'ride', 'deleteRide',
-    'beginRide', 'logRide', 'endRide', 'recovered', 'showFit', 'updateStatus', 'checkForUpdate', 'setUpdateKey', 'installUpdate', 'bleReconnect', 'antScan', 'antConnect', 'antStop',
+    'beginRide', 'logRide', 'endRide', 'recovered', 'showFit', 'updateStatus', 'checkForUpdate', 'setUpdateKey', 'installUpdate', 'bleReconnect', 'antScan', 'antConnect', 'antStop', 'calibrateAnt',
   ].map((name) => [name, call(name)])),
 };
 

@@ -88,6 +88,9 @@ dialog.board { max-width: min(860px, 92vw); width: max-content; }
 .panel { background: var(--panel); border-radius: 10px; padding: 1.4rem; display: grid; gap: .9rem; align-content: start; justify-items: start; }
 .device-layout { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; max-width: 1000px; }
 .wide { grid-column: 1 / -1; }
+.calibrate { display: flex; align-items: center; gap: .9rem; }
+.calibration { width: 460px; }
+.calibration .speed { font-size: 2.6rem; color: var(--gold); }
 .found { list-style: none; width: 100%; }
 .found li { display: flex; justify-content: space-between; align-items: center; padding: .4rem 0; border-bottom: 1px solid var(--line); }
 .settings-form { justify-items: stretch; grid-template-columns: minmax(0, 1fr); }

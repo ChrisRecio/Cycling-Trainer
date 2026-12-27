@@ -7,6 +7,8 @@ import { AntStick, type AntDevice, type AntTransport } from '../src/main/ant/sti
 import { loadLibusb0, openLibusb0 } from '../src/main/ant/usb';
 import { AntParser, encodeAnt, ID } from '../src/shared/antMessage';
 import { decodeHeartRate, decodeIndoorBike, ftmsLoad, ftmsSimulation, tacxFrame } from '../src/shared/ble';
+import { Calibration } from '../src/shared/calibration';
+import { CrankCounter, decodeCyclingPower, decodeSpeedCadence } from '../src/shared/cranks';
 import { decodeTrainerPage, targetPowerPage, trackResistancePage, userConfigPage, type TrainerData } from '../src/shared/fec';
 
 /** Behaves like an ANT+ stick with a trainer (channel 0) and a heart rate strap (channel 1) in range. */
@@ -42,7 +44,8 @@ class FakeStick implements AntTransport {
   }
 }
 
-const TRAINER_PAGE = [0x19, 1, 88, 0, 0, 0xfa, 0x10, 0x20]; // 88 rpm, 250 W
+const TRAINER_PAGE = [0x19, 1, 88, 0, 0, 0xfa, 0x10, 0x20]; // 88 rpm, 250 W, wants to be calibrated
+const POWER_PAGE = [0x10, 1, 0xff, 91, 0, 0, 0x04, 0x01]; // 91 rpm, 260 W
 const HR_PAGE = [4, 0, 0, 0, 0, 0, 1, 143];
 const gradeOf = (p: Uint8Array) => (p[5] | (p[6] << 8)) / 100 - 200;
 const body = { riderKg: 75, bikeKg: 9 };
@@ -62,8 +65,9 @@ describe('ANT+ stick', () => {
     usb.page(0, TRAINER_PAGE, ext(17, 41234));
     usb.page(0, TRAINER_PAGE, ext(17, 41234));
     usb.page(0, HR_PAGE, ext(120, 777));
-    usb.page(0, HR_PAGE, ext(11, 5)); // a power meter, not wanted
-    expect(found).toEqual([{ kind: 'trainer', id: 41234 }, { kind: 'heartRate', id: 777 }]);
+    usb.page(0, POWER_PAGE, ext(11, 5));
+    usb.page(0, HR_PAGE, ext(124, 9)); // a foot pod, not wanted
+    expect(found).toEqual([{ kind: 'trainer', id: 41234 }, { kind: 'heartRate', id: 777 }, { kind: 'power', id: 5 }]);
   });
 
   it('reads live data and sends the rider weight and the hill', async () => {
@@ -77,7 +81,7 @@ describe('ANT+ stick', () => {
     usb.page(0, TRAINER_PAGE);
     usb.page(1, HR_PAGE);
     await tick();
-    expect(seen).toEqual({ power: 250, cadence: 88, hr: 143 });
+    expect(seen).toEqual({ power: 250, cadence: 88, uncalibrated: true, hr: 143 });
     expect(usb.pages(0x37)[0].subarray(1, 3)).toEqual(Uint8Array.of(7500 & 0xff, 7500 >> 8));
     expect(gradeOf(usb.pages(0x33).at(-1)!)).toBeCloseTo(6.5);
     stick.setLoad({ grade: -3.25 });
@@ -118,6 +122,49 @@ describe('ANT+ stick', () => {
     await stick.connect([{ kind: 'heartRate', id: 777 }], body);
     for (const [beats, hr] of [[9, 72], [9, 72], [9, 72], [10, 75], [10, 75]]) usb.page(1, [4, 0, 0, 0, 0, 0, beats, hr]);
     expect(seen).toEqual([72, 75]);
+  });
+
+  it('reads a power meter and a cadence sensor on their own channels', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    const usb = new FakeStick();
+    stick = new AntStick(usb);
+    const seen: unknown[] = [];
+    stick.on('data', (d, kind) => seen.push([kind, d]));
+    await stick.connect([{ kind: 'power', id: 5 }, { kind: 'cadence', id: 6 }], body);
+    usb.page(2, POWER_PAGE);
+    const crank = (turns: number, time: number) => usb.page(3, [0, 0, 0, 0, time & 0xff, (time >> 8) & 0xff, turns, 0]);
+    crank(10, 65000);
+    crank(12, 65000 + 1365); // two turns in 1.333 s, over the end of the clock
+    vi.setSystemTime(Date.now() + 4000);
+    usb.page(2, POWER_PAGE); crank(12, 65000 + 1365); // both repeat themselves: the cranks have stopped
+    vi.useRealTimers();
+    expect(seen).toEqual([['power', { power: 260, cadence: 91 }], ['cadence', { cadence: 90 }],
+      ['power', { power: 0, cadence: 0 }], ['cadence', { cadence: 0 }]]);
+  });
+
+  it('leaves the trainer alone during a spin-down, then sends the load again', async () => {
+    const usb = new FakeStick();
+    stick = new AntStick(usb);
+    const pages: number[] = [];
+    stick.on('calibration', (p: Uint8Array) => pages.push(p[0]));
+    await stick.connect([{ kind: 'trainer', id: 1 }], body);
+    usb.page(0, TRAINER_PAGE);
+    await tick();
+    usb.failNext = 1;
+    stick.calibrate(true);
+    stick.setLoad({ grade: 5 });
+    await tick(2600);
+    expect(usb.sent.at(-1)!.data[1]).toBe(0x01);
+    expect([...usb.pages(0x01).at(-1)!]).toEqual([1, 0x80, 0, 255, 255, 255, 255, 255]);
+    expect(usb.pages(0x01)).toHaveLength(2); // sent again after the radio message failed
+    usb.page(0, [2, 0x80, 0x40, 0xff, 0, 0, 0, 0]);
+    expect(pages).toEqual([2]);
+    stick.calibrate(true);
+    await tick();
+    expect(usb.pages(0x01)).toHaveLength(3);
+    stick.calibrate(false);
+    await tick();
+    expect(gradeOf(usb.pages(0x33).at(-1)!)).toBeCloseTo(5);
   });
 
   it('sends the hill again when the radio message fails', async () => {
@@ -195,6 +242,57 @@ describe('messages', () => {
     expect(decodeHeartRate(new DataView(Uint8Array.of(1, 128, 0).buffer))).toBe(128);
     expect(decodeHeartRate(new DataView(Uint8Array.of(0b100, 72).buffer))).toBeNull();
     expect([...tacxFrame(trackResistancePage(0))].slice(0, 5)).toEqual([0xa4, 9, 0x4f, 5, 0x33]);
+  });
+});
+
+describe('Bluetooth sensors', () => {
+  const view = (...b: number[]) => new DataView(Uint8Array.from(b).buffer);
+  it('reads power and cadence past the fields it does not need', () => {
+    const cranks = new CrankCounter();
+    // Balance, torque, wheel and crank data; 245 W.
+    const at = (turns: number, time: number) => view(0x35, 0, 245, 0, 50, 9, 9, 1, 1, 1, 1, 2, 2, turns, 0, time & 0xff, time >> 8);
+    expect(decodeCyclingPower(at(1, 1000), cranks, 0)).toEqual({ power: 245 });
+    expect(decodeCyclingPower(at(2, 1000 + 683), cranks, 0.7)).toEqual({ power: 245, cadence: 90 });
+    expect(decodeCyclingPower(view(0, 0, 0xf6, 0xff), cranks, 1)).toEqual({ power: 0 });
+  });
+
+  it('reads cadence from a combined speed and cadence sensor', () => {
+    const cranks = new CrankCounter();
+    const at = (turns: number, time: number) => view(3, 1, 1, 1, 1, 2, 2, turns, 0, time & 0xff, time >> 8);
+    expect(decodeSpeedCadence(at(1, 0), cranks, 0)).toBeNull();
+    expect(decodeSpeedCadence(at(3, 1536), cranks, 1.5)).toEqual({ cadence: 80 });
+    expect(decodeSpeedCadence(at(3, 1536), cranks, 5)).toEqual({ cadence: 0 });
+    expect(decodeSpeedCadence(view(1, 1, 1, 1, 1, 2, 2), cranks, 6)).toBeNull(); // a wheel sensor
+  });
+});
+
+describe('spin-down', () => {
+  it('follows an ANT+ trainer from speeding up to the result', () => {
+    const c = new Calibration(0);
+    const page = (...p: number[]) => { c.page(Uint8Array.from(p)); return c.step; };
+    expect(page(0x19, 0, 0, 0, 0, 0, 0, 0)).toBe('waiting');
+    expect(page(2, 0x80, 0x40, 0xff, 0x8c, 0x28, 0xff, 0xff)).toBe('faster');
+    expect(c.target! * 3.6).toBeCloseTo(37.4, 1);
+    expect(page(2, 0x80, 0x80, 0xff, 0x8c, 0x28, 0xff, 0xff)).toBe('coast');
+    expect(page(2, 0x80, 0x40, 0xff, 0x8c, 0x28, 0xff, 0xff)).toBe('coast');
+    expect(page(1, 0x80, 0, 0x5a, 0xff, 0xff, 0x10, 0x20)).toBe('done');
+    expect(page(1, 0, 0, 0, 0, 0, 0, 0)).toBe('done');
+  });
+
+  it('follows a Bluetooth fitness machine, and notices one that cannot do it', () => {
+    const v = (...b: number[]) => new DataView(Uint8Array.from(b).buffer);
+    const c = new Calibration(0);
+    c.controlReply(v(0x80, 0x11, 1)); // the answer to a slope
+    expect(c.step).toBe('waiting');
+    c.controlReply(v(0x80, 0x13, 1, 0xac, 0x0d, 0x74, 0x0e));
+    expect([c.step, Math.round(c.target! * 36)]).toEqual(['faster', 370]);
+    c.status(v(0x14, 4)); expect(c.step).toBe('coast');
+    c.status(v(0x14, 3)); expect(c.step).toBe('failed');
+    const other = new Calibration(0);
+    other.controlReply(v(0x80, 0x13, 2)); expect(other.step).toBe('noAnswer');
+    const silent = new Calibration(0);
+    silent.tick(19); expect(silent.step).toBe('waiting');
+    silent.tick(21); expect(silent.step).toBe('noAnswer');
   });
 });
 

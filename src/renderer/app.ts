@@ -545,7 +545,7 @@ let picked = '';
 let bleFound: { id: string; name: string }[] = [];
 
 function devicesTab(): HTMLElement {
-  const block = (kind: SavedDevice['kind'], title: string) => {
+  const block = (kind: SavedDevice['kind'], title: string, extra: HTMLElement | null = null) => {
     const saved = devices.saved(kind);
     const found = devices.found.filter((d) => d.kind === kind && d.id !== saved?.id);
     return h('section', { class: 'panel' },
@@ -562,20 +562,66 @@ function devicesTab(): HTMLElement {
           h('button', { onClick: () => { picked = d.id; window.api.pickBle(d.id); } }, 'Use this one')))),
         h('p', {}, 'Searching over Bluetooth…'),
         h('button', { onClick: () => window.api.pickBle('') }, 'Stop searching'))
-        : h('button', { disabled: blePicking !== null, onClick: () => void pairBle(kind) }, 'Search Bluetooth'));
+        : h('button', { disabled: blePicking !== null, onClick: () => void pairBle(kind) }, 'Search Bluetooth'),
+      extra);
   };
   const { state, message } = devices.antState;
   return h('div', { class: 'device-layout' },
     h('section', { class: 'panel wide' },
       h('h2', {}, 'ANT+ stick'),
       h('p', { class: state === 'error' ? 'status lost' : 'status' }, state === 'error' ? message ?? '' : {
-        off: 'Search to find your trainer and heart rate monitor.',
+        off: 'Search to find your trainer and sensors.',
         scanning: 'Searching. Turn the pedals and wear the heart rate strap so both wake up.',
         connected: 'Following your chosen devices.',
       }[state]),
       h('button', { class: 'primary', disabled: state === 'scanning', onClick: () => void devices.scanAnt() }, 'Search ANT+')),
-    block('trainer', 'Smart trainer'), block('heartRate', 'Heart rate monitor'),
+    block('trainer', 'Smart trainer', devices.link.trainer === 'live' ? calibrationRow() : null), block('heartRate', 'Heart rate monitor'),
+    block('power', 'Power meter (optional)', h('p', { class: 'small' }, 'Its watts and cadence are used instead of the trainer’s.')),
+    block('cadence', 'Cadence sensor (optional)', h('p', { class: 'small' }, 'Worth adding if your trainer’s cadence is missing or jumps about.')),
     bleNote ? h('p', { class: 'status lost wide' }, bleNote) : null);
+}
+
+function calibrationRow(): HTMLElement {
+  return h('div', { class: 'calibrate' },
+    h('button', { class: devices.uncalibrated ? 'primary' : undefined, onClick: calibrate }, 'Calibrate…'),
+    h('p', { class: 'small' }, devices.uncalibrated ? 'Your trainer asks to be calibrated.'
+      : 'Do this now and then, after riding for ten minutes, so the power is right.'));
+}
+
+/** Guides the rider through a spin-down. */
+function calibrate(): void {
+  const text = h('p', { role: 'status' });
+  const speed = h('b', { class: 'speed' });
+  const again = h('button', { hidden: true, onClick: () => begin() }, 'Try again');
+  const close = h('button', { onClick: () => d.close() }, 'Cancel');
+  const d = h('dialog', { class: 'calibration' }, h('h2', {}, 'Calibrate the trainer'), speed, text, h('div', { class: 'row' }, again, close));
+  const show = () => {
+    const c = devices.calibration;
+    if (!c) return;
+    c.tick(performance.now() / 1000);
+    speed.textContent = `${fmt.speed(devices.wheelSpeed)} ${fmt.speedUnit()}`;
+    const goal = c.target ? ` to ${fmt.speed(c.target)} ${fmt.speedUnit()}` : '';
+    text.textContent = {
+      waiting: 'Keep pedalling. Waiting for the trainer to answer…', faster: `Speed up${goal}.`,
+      coast: 'Stop pedalling now, and let the wheel slow down by itself.',
+      done: 'Done. The trainer keeps the result.',
+      failed: 'That did not work. Speed up smoothly, then stop pedalling completely as soon as you are told to.',
+      noAnswer: 'Your trainer did not answer. Calibrate it in its own app instead, such as Tacx Training. The trainer keeps the result, so it counts here too.',
+    }[c.step];
+    speed.hidden = c.over;
+    again.hidden = !c.over || c.step === 'done';
+    close.textContent = c.over ? 'Close' : 'Cancel';
+  };
+  const begin = () => { devices.calibrate().catch(() => {}).finally(show); };
+  const timer = setInterval(show, 200);
+  d.addEventListener('close', () => {
+    clearInterval(timer);
+    d.remove();
+    void devices.endCalibration().finally(render);
+  });
+  document.body.append(d);
+  d.showModal();
+  begin();
 }
 
 async function useDevice(kind: SavedDevice['kind'], d: SavedDevice | null): Promise<void> {
@@ -718,7 +764,7 @@ async function main(): Promise<void> {
   let last = '';
   devices.onChange = () => {
     // Redraw only on real changes, so a slider being dragged is not replaced under the pointer.
-    const now = JSON.stringify([devices.link, devices.antState, devices.found]);
+    const now = JSON.stringify([devices.link, devices.antState, devices.found, devices.uncalibrated]);
     if (now === last) return;
     last = now;
     // The builder holds half-typed values, so only the connection buttons above it are renewed.

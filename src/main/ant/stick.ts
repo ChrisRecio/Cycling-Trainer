@@ -1,4 +1,7 @@
 import { EventEmitter } from 'node:events';
+import type { DeviceKind } from '../../shared/api';
+import { spinDownPage } from '../../shared/calibration';
+import { CadencePages, PowerMeterPages } from '../../shared/cranks';
 import { AntParser, encodeAnt, ID, type AntMessage } from '../../shared/antMessage';
 import {
   decodeHeartRatePage, decodeTrainerPage, loadPage, sameLoad, userConfigPage, windResistancePage, type TrainerLoad,
@@ -13,12 +16,13 @@ export interface AntTransport {
   close(): Promise<void>;
 }
 
-export type DeviceKind = 'trainer' | 'heartRate';
 export interface AntDevice { kind: DeviceKind; id: number }
 
 const PROFILE: Record<DeviceKind, { type: number; period: number; channel: number }> = {
   trainer: { type: 17, period: 8192, channel: 0 },
   heartRate: { type: 120, period: 8070, channel: 1 },
+  power: { type: 11, period: 8182, channel: 2 },
+  cadence: { type: 122, period: 8102, channel: 3 },
 };
 const ANT_PLUS_KEY = [0xb9, 0xa5, 0x21, 0xfb, 0xbd, 0x72, 0xc3, 0x45];
 const ANT_PLUS_RF = 57;
@@ -34,7 +38,7 @@ const delay = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
 /**
  * Speaks the ANT+ protocol on one USB stick.
- * Events: found(AntDevice), data(TrainerData | {hr}), signal(kind, boolean), lost(Error)
+ * Events: found(AntDevice), data(TrainerData | {hr}, kind), calibration(page), signal(kind, boolean), lost(Error)
  */
 export class AntStick extends EventEmitter {
   private parser = new AntParser();
@@ -51,6 +55,10 @@ export class AntStick extends EventEmitter {
   private sentAt = 0;
   private ticker: ReturnType<typeof setInterval> | null = null;
   private beats = -1;
+  private meter = new PowerMeterPages();
+  private cranks = new CadencePages();
+  /** A spin-down is under way, which a new load would break off. */
+  private calibrating = false;
   private body = { riderKg: 75, bikeKg: 9 };
   private closed = false;
 
@@ -75,7 +83,7 @@ export class AntStick extends EventEmitter {
     await this.command(ID.networkKey, [NETWORK, ...ANT_PLUS_KEY]);
   }
 
-  /** Report every trainer and heart rate monitor in range. */
+  /** Report every trainer and sensor in range. */
   async scan(): Promise<void> {
     await this.init();
     this.seen.clear();
@@ -92,6 +100,9 @@ export class AntStick extends EventEmitter {
     await this.init();
     this.body = body;
     this.beats = -1;
+    this.meter = new PowerMeterPages();
+    this.cranks = new CadencePages();
+    this.calibrating = false;
     this.lastHeard = {};
     this.live = {};
     for (const { kind, id } of devices) {
@@ -121,6 +132,16 @@ export class AntStick extends EventEmitter {
     this.queue(loadPage(load));
   }
 
+  calibrate(on: boolean): void {
+    this.calibrating = false;
+    if (on) {
+      this.outbox = [];
+      this.queue(spinDownPage());
+    }
+    this.calibrating = on;
+    if (!on) this.queue(loadPage(this.load));
+  }
+
   async close(): Promise<void> {
     this.closed = true;
     this.stopTicker();
@@ -143,12 +164,12 @@ export class AntStick extends EventEmitter {
     }
     if (!this.live.trainer) return;
     if (this.sending && now - this.sentAt > 1500) this.sending = null; // no answer from the stick
-    if (now - this.sentAt > RESEND_MS) this.queue(loadPage(this.load));
+    if (now - this.sentAt > RESEND_MS && !this.calibrating) this.queue(loadPage(this.load));
     this.flush();
   }
 
   private queue(page: Uint8Array): void {
-    if (!this.live.trainer) return; // the current load is sent as soon as the trainer appears
+    if (!this.live.trainer || this.calibrating) return; // the current load is sent as soon as the trainer appears
     this.outbox = this.outbox.filter((p) => slot(p) !== slot(page));
     this.outbox.push(page);
     this.flush();
@@ -213,11 +234,15 @@ export class AntStick extends EventEmitter {
       }
     }
     if (kind === 'trainer') {
+      if (page[0] === 0x01 || page[0] === 0x02) this.emit('calibration', page);
       const d = decodeTrainerPage(page);
-      if (d) this.emit('data', d);
-    } else {
+      if (d) this.emit('data', d, kind);
+    } else if (kind === 'heartRate') {
       const { hr } = decodeHeartRatePage(page);
-      if (hr > 0) this.emit('data', { hr });
+      if (hr > 0) this.emit('data', { hr }, kind);
+    } else {
+      const d = (kind === 'power' ? this.meter : this.cranks).read(page, Date.now() / 1000);
+      if (d) this.emit('data', d, kind);
     }
   }
 

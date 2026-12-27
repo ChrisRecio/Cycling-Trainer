@@ -420,7 +420,7 @@ export class RideScreen {
     this.drawWorkoutCard();
     this.drawLock();
 
-    const lost = !demo && (devices.link.trainer !== 'live' || session.input.lost);
+    const lost = !demo && !!session.input.lost;
     const message = session.paused ? '' : lost ? devices.trouble : session.waiting ? 'Start pedalling' : '';
     this.banner.hidden = !message;
     this.banner.textContent = message;

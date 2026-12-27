@@ -2,7 +2,7 @@ import { app, BrowserWindow, dialog, ipcMain, Menu, powerSaveBlocker, shell } fr
 import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import type { AntEvent, RecoveredRide, SavedDevice, Settings } from '../shared/api';
+import { DEVICE_KINDS, DEVICE_NAMES, type AntEvent, type RecoveredRide, type SavedDevice, type Settings } from '../shared/api';
 import type { TrainerData, TrainerLoad } from '../shared/fec';
 import { parseGpx } from '../shared/gpx';
 import type { Ride, RideHeader, RideSamples } from '../shared/rides';
@@ -35,7 +35,7 @@ let retry: ReturnType<typeof setTimeout> | null = null;
 let queue: Promise<void> = Promise.resolve();
 
 const send = (e: AntEvent) => { if (win && !win.isDestroyed()) win.webContents.send('ant', e); };
-const label = (d: AntDevice) => `${d.kind === 'trainer' ? 'Trainer' : 'Heart rate monitor'} ${d.id}`;
+const label = (d: AntDevice) => `${DEVICE_NAMES[d.kind]} ${d.id}`;
 
 /** Requests run one at a time, because the stick can only follow one conversation. */
 function antMode(mode: typeof wanted): Promise<void> {
@@ -60,7 +60,8 @@ async function applyAnt(mode: typeof wanted): Promise<void> {
       stick = new AntStick(await openStick());
       const mine = stick;
       mine.on('found', (d: AntDevice) => send({ type: 'found', device: { kind: d.kind, via: 'ant', id: String(d.id), name: label(d) } }));
-      mine.on('data', (data: TrainerData) => send({ type: 'data', data }));
+      mine.on('data', (data: TrainerData, kind: SavedDevice['kind']) => send({ type: 'data', kind, data }));
+      mine.on('calibration', (page: Uint8Array) => send({ type: 'calibration', page: [...page] }));
       mine.on('signal', (kind: SavedDevice['kind'], live: boolean) => send({ type: 'signal', kind, live }));
       mine.on('lost', (e: Error) => {
         if (stick !== mine) return;
@@ -83,8 +84,7 @@ async function applyAnt(mode: typeof wanted): Promise<void> {
 }
 
 function fail(e: Error): void {
-  send({ type: 'signal', kind: 'trainer', live: false });
-  send({ type: 'signal', kind: 'heartRate', live: false });
+  for (const kind of DEVICE_KINDS) send({ type: 'signal', kind, live: false });
   send({ type: 'status', state: 'error', message: e.message });
   const mode = wanted;
   if (mode !== 'off' && !retry) retry = setTimeout(() => { retry = null; void antMode(mode); }, 4000);
@@ -267,6 +267,7 @@ function registerIpc(): void {
   handle('antScan', () => antMode('scan'));
   handle('antConnect', () => antMode('connect'));
   handle('antStop', () => antMode('off'));
+  handle('calibrateAnt', (on: boolean) => { stick?.calibrate(on); });
   ipcMain.on('setLoad', (_e, load: TrainerLoad) => {
     if (Number.isFinite('watts' in load ? load.watts : load.grade)) stick?.setLoad(load);
   });

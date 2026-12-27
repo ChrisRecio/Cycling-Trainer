@@ -25,7 +25,7 @@ This repository is private, so the app needs a key to see its releases:
 ## First ride
 
 1. Plug in the ANT+ stick and close other cycling programs, because only one can use the stick at a time.
-2. Open **Trainer and sensors**, choose **Search ANT+**, turn the pedals and put on the heart rate strap. Pick your devices from the list. They are remembered.
+2. Open **Trainer and sensors**, choose **Search ANT+**, turn the pedals and put on the heart rate strap. Pick your devices from the list. They are remembered. A power meter or a cadence sensor can be added there too, and is then used instead of the trainer's own numbers. **Calibrate** runs a spin-down after you have ridden for ten minutes. If your trainer does not answer it, use the maker's app: the trainer keeps the result.
 3. On the **Ride** page, check your weight, bike weight and FTP. Speed is only as accurate as these, so see [Matching outdoor riding](#matching-outdoor-riding).
 4. Pick a course and a start point, then choose **Ride**.
 

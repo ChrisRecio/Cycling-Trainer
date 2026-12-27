@@ -10,7 +10,14 @@ import type { RideStats } from './training';
 import type { WeatherChoice } from './weather';
 import type { RunState, Workout } from './workout';
 
-export interface SavedDevice { kind: 'trainer' | 'heartRate'; via: 'ant' | 'ble'; id: string; name: string }
+/** In the order they are listed. Only the trainer is needed; a power meter or cadence sensor takes the place of its numbers. */
+export const DEVICE_KINDS = ['trainer', 'heartRate', 'power', 'cadence'] as const;
+export type DeviceKind = (typeof DEVICE_KINDS)[number];
+export const DEVICE_NAMES: Record<DeviceKind, string> = {
+  trainer: 'Trainer', heartRate: 'Heart rate monitor', power: 'Power meter', cadence: 'Cadence sensor',
+};
+
+export interface SavedDevice { kind: DeviceKind; via: 'ant' | 'ble'; id: string; name: string }
 
 export interface Settings {
   riderKg: number;
@@ -52,7 +59,9 @@ export const DEFAULT_SETTINGS: Settings = {
 
 export type AntEvent =
   | { type: 'found'; device: SavedDevice }
-  | { type: 'data'; data: TrainerData }
+  | { type: 'data'; kind: DeviceKind; data: TrainerData }
+  /** A page about a spin-down, as the trainer sent it. */
+  | { type: 'calibration'; page: number[] }
   | { type: 'signal'; kind: SavedDevice['kind']; live: boolean }
   | { type: 'status'; state: 'off' | 'scanning' | 'connected' | 'error'; message?: string };
 
@@ -108,6 +117,8 @@ export interface Api {
   antConnect(): Promise<void>;
   antStop(): Promise<void>;
   setLoad(load: TrainerLoad): void;
+  /** Ask an ANT+ trainer for a spin-down, or go back to sending it the load. */
+  calibrateAnt(on: boolean): Promise<void>;
   onAnt(fn: (e: AntEvent) => void): void;
   /** Bluetooth devices seen while a search is open. */
   onBleFound(fn: (devices: { id: string; name: string }[]) => void): void;
