@@ -9,6 +9,9 @@ export const ROAD_CHUNK = 20; // samples per piece of road
 const SUB = 10; // drawn slices per sample
 const PATTERN = 36; // metres after which markings, asphalt and wear all line up again
 
+/** Height of the sloping ground drawn beside the road, `road` metres from its middle. */
+export const vergeHeight = (roadHeight: number, road: number) => roadHeight - (road < HALF + 1.6 ? 0.035 + (road - HALF) * 0.128 : 0.24 + (road - HALF - 1.6) * 0.43);
+
 export interface RoadTextures {
   asphalt: THREE.Texture; asphaltN: THREE.Texture; wear: THREE.Texture;
   gravel: THREE.Texture; gravelN: THREE.Texture; grass: THREE.Texture; noise: THREE.Texture;
@@ -30,7 +33,7 @@ function surfaceMaterial(t: RoadTextures): THREE.MeshStandardMaterial {
         vec3 wear = texture2D(tWear, vec2(vLane.x / 7.8 + 0.5, vLane.y / 36.0)).rgb;
         vec3 slow = texture2D(tNoise, vec2(vLane.x / 24.0, vLane.y / 72.0)).rgb;
         vec3 chip = texture2D(tNoise, vLane.xy / 1.5).rgb;
-        diffuseColor.rgb *= vec3(1.0, 0.985, 0.965) * (0.66 + 0.7 * wear.b) * (0.85 + 0.3 * slow.r);
+        diffuseColor.rgb *= vec3(1.1, 1.05, 0.93) * (0.66 + 0.7 * wear.b) * (0.85 + 0.3 * slow.r);
         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.012), wear.r * 0.5);
         diffuseColor.rgb *= 1.0 - 0.6 * wear.g;
         float x = vLane.x;

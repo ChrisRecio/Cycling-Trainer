@@ -33,10 +33,10 @@ const c = (r: number, g: number, b: number) => new THREE.Color(r, g, b);
 const CLOUDS_LIT_FROM = Math.atan2(0.48, -0.62); // where the light comes from in clouds.webp
 
 const DAY: Light = {
-  sun: from(-0.62, 0.62, 0.48), sunColor: c(1, 0.9, 0.76), sunPower: 4.6,
-  haze: c(0.56, 0.69, 0.84), hazeLength: 4200, hazeSun: c(1, 0.88, 0.68),
-  zenith: c(0.075, 0.2, 0.52), rim: c(0.86, 0.88, 0.88), glow: c(1, 0.85, 0.62),
-  cloudLit: c(2.8, 2.576, 2.24), cloudShade: c(0.4284, 0.5304, 0.6732), cover: 0, sky: 1.2, exposure: 0.92, wet: 0,
+  sun: from(-0.62, 0.62, 0.48), sunColor: c(1, 0.89, 0.72), sunPower: 5.6,
+  haze: c(0.55, 0.7, 0.88), hazeLength: 4200, hazeSun: c(1, 0.88, 0.68),
+  zenith: c(0.06, 0.2, 0.6), rim: c(0.86, 0.88, 0.88), glow: c(1, 0.85, 0.62),
+  cloudLit: c(2.8, 2.576, 2.24), cloudShade: c(0.68, 0.78, 0.92), cover: 0, sky: 1.25, exposure: 1.06, wet: 0,
 };
 const LIGHTS: Record<Weather, Light> = {
   day: DAY,
