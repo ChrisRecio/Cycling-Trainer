@@ -4,6 +4,7 @@ import type { Course } from '../../shared/course';
 import { Announcer, JUNCTION_SEEN, type Cue } from '../../shared/cues';
 import { LOCK_STEP, PowerLock } from '../../shared/powerHold';
 import { placeOf, SAMPLE_KEYS, type Ride, type RideSamples } from '../../shared/rides';
+import { FuelReminders, reminderText, type Fuel, type Reminder } from '../../shared/rehearsal';
 import type { PaceState } from '../../shared/pace';
 import type { RemoteCommand, RemoteState } from '../../shared/remote';
 import { rivalOf } from '../../shared/rivals';
@@ -26,6 +27,7 @@ const AHEAD = 4000;
 const MAX_STEP = 0.1;
 const ATTACK_SEEN = 150; // metres
 const PEEK = 8000; // ms that a far junction shows after pressing an arrow
+const REMINDER_FOR = 60; // seconds of riding that a reminder stays on the plan's card
 const HINTS_FOR = 40; // seconds of riding before the list of keys goes away
 /** Shortest time between drawn frames, ms. A 60 Hz screen draws every frame; a 144 Hz one every second frame, so the graphics card can rest. */
 const FRAME_GAP = 13;
@@ -33,6 +35,8 @@ const FRAME_GAP = 13;
 export interface RideScreenOptions {
   session: RideSession;
   plan: PacingPlan | null;
+  /** What to be reminded to eat and drink while on the plan. */
+  fuel: Fuel | null;
   course: Course;
   /** What the world is drawn from: the course, or all the roads it is part of. */
   scenery: Course;
@@ -90,6 +94,8 @@ export class RideScreen {
   private readonly lock = new PowerLock();
   private readonly lockCard = h('div', { class: 'workout-card', hidden: true });
   private readonly planCard = h('div', { class: 'workout-card', hidden: true });
+  private readonly reminders: FuelReminders | null;
+  private reminded: { text: string; until: number } | null = null;
   private readonly finishCard = h('div', { class: 'workout-card', hidden: true });
   private readonly workoutChart = h('canvas', { class: 'workout-progress' });
   private readonly effort = h('canvas', { class: 'effort', title: 'Your power over the last five minutes. The dashed line is your FTP.' });
@@ -112,6 +118,7 @@ export class RideScreen {
     const { session } = o;
     this.demoPower = Math.round(o.settings.ftp * 0.7);
     this.startedAt = session.time;
+    this.reminders = o.fuel && new FuelReminders(o.fuel, session.time);
     const weather = pickWeather(o.settings.weather);
     const shown = (id: RideNumber) => !o.settings.hidden.includes(id);
     const cell = (key: RideNumber | 'power', label: string, cls = '') => {
@@ -236,6 +243,8 @@ export class RideScreen {
       const effort = session.tick(Math.min(MAX_STEP, left), input);
       if (effort) this.celebrate(effort.segmentId, effort.seconds);
       for (const e of session.workoutEvents.splice(0)) this.onWorkout(e);
+      const due = this.planned && this.reminders?.due(session.time);
+      if (due) this.remind(due);
     }
     this.say(this.announcer.update());
     this.lock.tick(seconds, input);
@@ -246,6 +255,24 @@ export class RideScreen {
     if (session.samples.t.length - this.logged >= LOG_EVERY && !this.logging) void this.log();
     if (session.crossed && this.finishCard.hidden) this.atFinish(session.crossed.time);
     if (session.finished) this.end();
+  }
+
+  /** Time to eat or drink. */
+  private remind(r: Reminder): void {
+    const text = reminderText(r);
+    this.reminded = { text, until: this.o.session.time + REMINDER_FOR };
+    this.toast(text, true);
+    this.chime(false);
+    this.voice.say({ kind: 'fuel', text: `${text}.` });
+  }
+
+  /** The reminder just given, or how long until the next. */
+  private fuelLine(): HTMLElement | null {
+    const { time } = this.o.session;
+    if (this.reminded && time < this.reminded.until) return h('strong', { class: 'fuel-now' }, this.reminded.text);
+    const { carbs, fluid } = this.reminders?.next(time) ?? { carbs: null, fluid: null };
+    const wait = [carbs !== null && `Eat in ${fmt.time(Math.ceil(carbs))}`, fluid !== null && `drink in ${fmt.time(Math.ceil(fluid))}`].filter(Boolean).join(', ');
+    return wait ? h('span', {}, wait.charAt(0).toUpperCase() + wait.slice(1)) : null;
   }
 
   /** The ride goes on, so nobody has to stop dead at the line. */
@@ -442,7 +469,7 @@ export class RideScreen {
       goal: run && !run.done ? {
         title: run.block.label, value: run.target === null ? 'Free' : `${run.target} W`,
         detail: `${fmt.time(Math.ceil(run.remaining))} left${run.adjustable ? `, at ${Math.round(run.scale * 100)}%` : ''}${run.next ? `. Next: ${run.next.label}` : '. Last step'}`,
-      } : this.planned && watts === null ? { title: 'Pacing plan', value: `${this.o.plan!.target(session.distance)} W`, detail: 'Aim for this' } : watts !== null ? { title: 'Holding your power', value: `${watts} W`, detail: 'The hills are left out' } : null,
+      } : this.planned && watts === null ? { title: 'Pacing plan', value: `${this.o.plan!.target(session.distance)} W`, detail: this.reminded && session.time < this.reminded.until ? this.reminded.text : 'Aim for this' } : watts !== null ? { title: 'Holding your power', value: `${watts} W`, detail: 'The hills are left out' } : null,
       holding: this.inWorkout ? !!run?.hold : watts !== null, tucked: this.world.tuck,
     };
   }
@@ -695,7 +722,7 @@ export class RideScreen {
       h('strong', {}, 'Pacing plan'),
       h('div', { class: 'now' }, h('b', {}, `${target} W`), h('b', { class: lead < -5 ? '' : 'good' }, `${lead >= 0 ? '+' : '−'}${fmt.time(Math.abs(lead))}`)),
       h('span', {}, `${fmt.time(Math.abs(lead))} ${lead >= 0 ? 'ahead of' : 'behind'} the plan. Finish in about ${fmt.time(plan.seconds - lead)}`),
-      next && next.distance < 3000 ? h('span', {}, `${next.watts} W in ${fmt.near(next.distance)}`) : ''));
+      next && next.distance < 3000 ? h('span', {}, `${next.watts} W in ${fmt.near(next.distance)}`) : '', this.fuelLine() ?? ''));
   }
 
   private drawRace(distance: number): void {

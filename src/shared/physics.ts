@@ -1,5 +1,7 @@
+import type { Wind } from './raceDay';
+
 /**
- * Road cycling physics: rider power against gravity, rolling resistance and air, in still air.
+ * Road cycling physics: rider power against gravity, rolling resistance and air. Rides are in still air.
  *
  * A direct-drive trainer measures power after the chain, so its reading is already what reaches the
  * road. Taking chain losses off again would make you slower than the same reading outdoors.
@@ -34,19 +36,24 @@ export interface StepInput {
   elevation: number;
   maxSpeed: number; // m/s, from the corners ahead
   draft: number; // 1 = no shelter, 0.7 = 30% less drag
+  /** Only for working out a race-day time. */
+  wind?: Wind;
+  /** Air density as a share of the usual, likewise. */
+  air?: number;
 }
 
 /** Speed after `dt` seconds. */
 export function stepSpeed(body: RiderBody, s: StepInput, dt: number): number {
   const mass = body.riderKg + body.bikeKg;
   const slope = Math.atan(s.grade);
-  const drag = 0.5 * airDrag(body, s.elevation, s.draft);
+  const drag = 0.5 * airDrag(body, s.elevation, s.draft) * (s.air ?? 1);
+  const { head, cross } = s.wind ?? { head: 0, cross: 0 };
   const steps = Math.max(1, Math.ceil(dt / 0.05));
   const h = dt / steps;
   let v = s.speed;
   for (let i = 0; i < steps; i++) {
     const drive = Math.max(0, s.power) / Math.max(v, 1.2);
-    const resist = mass * G * Math.sin(slope) + (v > 0.05 ? mass * G * body.crr * Math.cos(slope) : 0) + drag * v * v;
+    const resist = mass * G * Math.sin(slope) + (v > 0.05 ? mass * G * body.crr * Math.cos(slope) : 0) + drag * (s.wind ? Math.hypot(v + head, cross) * (v + head) : v * v);
     v += ((drive - resist) / (mass * WHEEL_INERTIA)) * h;
     if (v > s.maxSpeed) v = Math.max(s.maxSpeed, v - BRAKE * 2 * h);
     if (v < 0) v = 0; // riders put a foot down rather than roll backwards

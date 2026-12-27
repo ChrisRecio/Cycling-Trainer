@@ -74,20 +74,25 @@ export function drawProfile(
 }
 
 /** A sensor trace against ride distance, averaged per few pixels so it reads as a line, not noise. */
-export function drawTrace(canvas: HTMLCanvasElement, d: number[], v: number[], color: string): void {
+/** `target` is a second line over the first, for what was asked. */
+export function drawTrace(canvas: HTMLCanvasElement, d: number[], v: number[], color: string, target: number[] = []): void {
   const { g, w, h } = prepare(canvas);
   const from = d[0];
   const span = Math.max(1, d[d.length - 1] - from);
   const bins = Math.max(1, Math.floor(w / 3));
-  const sum = new Float64Array(bins);
-  const count = new Uint32Array(bins);
-  v.forEach((x, i) => {
-    const b = Math.min(bins - 1, Math.floor(((d[i] - from) / span) * bins));
-    sum[b] += x;
-    count[b]++;
-  });
-  const points = [...sum].flatMap((s, b) => (count[b] ? [{ x: ((b + 0.5) / bins) * w, v: s / count[b] }] : []));
-  const hi = Math.max(1, ...points.map((p) => p.v)) * 1.05;
+  const binned = (values: number[]) => {
+    const sum = new Float64Array(bins);
+    const count = new Uint32Array(bins);
+    values.forEach((x, i) => {
+      const b = Math.min(bins - 1, Math.floor(((d[i] - from) / span) * bins));
+      sum[b] += x;
+      count[b]++;
+    });
+    return [...sum].flatMap((s, b) => (count[b] ? [{ x: ((b + 0.5) / bins) * w, v: s / count[b] }] : []));
+  };
+  const points = binned(v);
+  const asked = binned(target);
+  const hi = Math.max(1, ...[...points, ...asked].map((p) => p.v)) * 1.05;
   const y = (value: number) => h - (value / hi) * (h - 4);
   g.beginPath();
   points.forEach((p, i) => (i ? g.lineTo(p.x, y(p.v)) : g.moveTo(p.x, y(p.v))));
@@ -101,6 +106,12 @@ export function drawTrace(canvas: HTMLCanvasElement, d: number[], v: number[], c
   g.fillStyle = color;
   g.fill();
   g.globalAlpha = 1;
+  if (!asked.length) return;
+  g.beginPath();
+  asked.forEach((p, i) => (i ? g.lineTo(p.x, y(p.v)) : g.moveTo(p.x, y(p.v))));
+  g.strokeStyle = '#fff';
+  g.lineWidth = 1.5;
+  g.stroke();
 }
 
 /** The middle of a course, and the scale that fits it on a map. */

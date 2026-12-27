@@ -10,6 +10,7 @@ export const CUES = [
   { id: 'climbs', name: 'Climbs and sprints' },
   { id: 'race', name: 'Races, past rides and the finish' },
   { id: 'junctions', name: 'Junctions' },
+  { id: 'fuel', name: 'Eating and drinking' },
 ] as const;
 export type CueKind = (typeof CUES)[number]['id'];
 export interface Cue { kind: CueKind; text: string }
