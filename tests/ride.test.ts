@@ -7,7 +7,7 @@ import { Store } from '../src/main/store';
 import { Course } from '../src/shared/course';
 import { encodeFit } from '../src/shared/fit';
 import { CDA, CRR, steadySpeed } from '../src/shared/physics';
-import { caloriesFor, effortStats, Ghost, leaderboards, placeOf, rideTotals, routeTimes, type Ride, type RideHeader } from '../src/shared/rides';
+import { caloriesFor, effortStats, emptySamples, Ghost, leaderboards, placeOf, rideTotals, routeTimes, type Ride, type RideHeader } from '../src/shared/rides';
 import { WorkoutRun } from '../src/shared/workout';
 import { LIBRARY } from '../src/shared/workoutLibrary';
 import { findSegments, SegmentTimer } from '../src/shared/segments';
@@ -430,6 +430,17 @@ describe('saved files', () => {
     expect(found.run!.time).toBeCloseTo(run.time, 5);
     expect(found.ride.workout).toEqual(run.record());
     expect(store.ride('ride-1')).not.toHaveProperty('run');
+  });
+
+  it('reads a log from version 0.20, which said everything in every line', () => {
+    const run = new WorkoutRun(LIBRARY.find((w) => w.id === 'recovery-30')!, 200);
+    const s = session(lakePlacid(), { workout: run }); ride(s, 90, 120);
+    const effort = { segmentId: 'climb-1', lap: 0, seconds: 40, at: 10 };
+    store.beginRide(header({ courseId: 'ironman-lake-placid', workout: run.record() }));
+    for (const rows of [s.samples, emptySamples()]) fs.appendFileSync(path.join(dir, 'data', 'ride-in-progress.jsonl'), `\n${JSON.stringify({ rows, efforts: [effort], run: run.save() })}\n`);
+    const found = store.recover()!;
+    expect(found.ride.efforts).toEqual([effort]);
+    expect(found.run).toEqual(run.save());
   });
 
   it('keeps a ride whose course or FIT folder is gone', () => {

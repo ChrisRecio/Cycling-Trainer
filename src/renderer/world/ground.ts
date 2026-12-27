@@ -229,23 +229,40 @@ export class Ground {
     return { distance: mix(0), height: mix(1) };
   }
 
+  /** Distance to the road and the height around it. The height is left at 0 where the land is measured. */
   private node(i: number, j: number): [number, number] {
     const id = i * 1000003 + j;
     const have = this.lattice.get(id);
     if (have) return have;
     const x = i * LATTICE;
     const y = j * LATTICE;
+    const cx = Math.floor(x / COARSE);
+    const cy = Math.floor(y / COARSE);
+    if (this.model) {
+      // Only the distance is needed, so the search widens ring by ring until nothing farther out can be nearer.
+      const inner = Math.min(x - cx * COARSE, (cx + 1) * COARSE - x, y - cy * COARSE, (cy + 1) * COARSE - y);
+      let near = FAR * FAR;
+      for (let r = 0; r <= 9 && (r === 0 || (inner + (r - 1) * COARSE) ** 2 < near); r++) {
+        for (let a = cx - r; a <= cx + r; a++) {
+          for (let b = cy - r; b <= cy + r; b += Math.abs(a - cx) === r ? 1 : 2 * r) {
+            for (const [px, py] of this.coarse.get(a * 100003 + b) ?? []) near = Math.min(near, (x - px) ** 2 + (y - py) ** 2);
+          }
+        }
+      }
+      const made: [number, number] = [Math.sqrt(near), 0];
+      this.lattice.set(id, made);
+      return made;
+    }
     let best = FAR;
     let wSum = 0;
     let zSum = 0;
-    const cx = Math.floor(x / COARSE);
-    const cy = Math.floor(y / COARSE);
     for (let a = cx - 9; a <= cx + 9; a++) {
       for (let b = cy - 9; b <= cy + 9; b++) {
         for (const [px, py, pz] of this.coarse.get(a * 100003 + b) ?? []) {
           const d2 = (x - px) ** 2 + (y - py) ** 2;
           best = Math.min(best, Math.sqrt(d2));
-          const w = 1 / (d2 + 90000) ** 1.5;
+          const q = d2 + 90000;
+          const w = 1 / (q * Math.sqrt(q));
           wSum += w;
           zSum += w * pz;
         }

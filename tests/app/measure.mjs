@@ -37,6 +37,7 @@ try {
   await page.getByRole('button', { name: 'These are right' }).click();
   await app.evaluate(({ BrowserWindow }, full) => { const w = BrowserWindow.getAllWindows()[0]; if (full) w.setFullScreen(true); }, !process.env.SOFTWARE);
   await watch('Menu', WAIT);
+  if (season !== 'date') await page.getByText('More options').click();
   if (season !== 'date') await page.getByLabel('Time of year').selectOption(season);
   await page.getByRole('button', { name: new RegExp(`^${course}`) }).first().click();
   if (process.env.SOFTWARE) await page.evaluate(() => { window.requestAnimationFrame = () => 0; });
@@ -54,18 +55,46 @@ try {
     const busy = [];
     world.render = function render(...a) { const t = performance.now(); at.push(t); real.apply(world, a); busy.push(performance.now() - t); };
     await new Promise((r) => { setTimeout(r, 4000); });
-    delete world.render;
+    world.render = real;
     const gaps = at.slice(1).map((t, i) => t - at[i]).sort((a, b) => a - b);
     busy.sort((a, b) => a - b);
     return `${(1000 * gaps.length / Math.max(1, at.at(-1) - at[0])).toFixed(1)} fps, 99% of frames within ${gaps[Math.floor(gaps.length * 0.99)]?.toFixed(1)} ms, longest ${gaps.at(-1)?.toFixed(1)} ms, processor ${busy[busy.length >> 1]?.toFixed(2)} ms a frame, sharpness ${Math.round(world.sharpness * 100)}%, detail ${world.detailStep}`;
   });
   if (!process.env.SOFTWARE) {
+    // Every frame of the first two minutes, to find where the picture is late and whether the card or the processor was busy.
+    await page.evaluate(() => {
+      const { world, o } = window.__ride;
+      const own = world.render;
+      const rows = window.__frames = [];
+      let last = 0;
+      world.render = function render(...a) {
+        const from = performance.now();
+        own.apply(world, a);
+        rows.push({ at: from, gap: last ? from - last : 0, busy: performance.now() - from, card: world.cardMs, step: world.detailStep, d: o.session.distance, shadows: world.shade?.drawn ?? 0 });
+        last = from;
+      };
+    });
     await watch('Riding', WAIT);
     console.log('  ', await rate());
     await watch('Riding, half a minute in', WAIT);
     console.log('  ', await rate());
     await watch('Riding, two minutes in', 90);
     console.log('  ', await rate());
+    const trace = await page.evaluate(() => {
+      delete window.__ride.world.render;
+      const rows = window.__frames;
+      const mid = (list) => [...list].sort((a, b) => a - b)[list.length >> 1];
+      const out = [];
+      for (let from = rows[0].at; from < rows.at(-1).at; from += 5000) {
+        const part = rows.filter((x) => x.at >= from && x.at < from + 5000);
+        if (part.length < 2) continue;
+        const cards = part.map((x) => x.card);
+        out.push(`  ${String(Math.round((from - rows[0].at) / 1000)).padStart(4)} s, ${Math.round(part[0].d)} m: ${(1000 * (part.length - 1) / (part.at(-1).at - part[0].at)).toFixed(1)} fps, card ${mid(cards).toFixed(1)} ms (most ${Math.max(...cards).toFixed(1)}), `
+          + `processor ${mid(part.map((x) => x.busy)).toFixed(1)} ms (most ${Math.max(...part.map((x) => x.busy)).toFixed(1)}), late frames ${part.filter((x) => x.gap > 20).length}, detail ${part.at(-1).step}, still shadows drawn ${part.at(-1).shadows - part[0].shadows} times`);
+      }
+      return out;
+    });
+    console.log(['The ride so far:', ...trace].join('\n'));
     await page.keyboard.press('Escape');
     await watch('Paused', WAIT);
     console.log('  ', await rate());
@@ -118,7 +147,7 @@ try {
       const flag = (o, k, v) => () => { const old = o[k]; o[k] = v; return () => { o[k] = old; }; };
       const all = (...f) => () => { const undo = f.map((x) => x()); return () => undo.forEach((u) => u()); };
       const samples = (n) => () => { const old = post.scene.samples; const set = (v) => { post.scene.samples = v; post.scene.dispose(); }; set(n); return () => set(old); };
-      const mapSize = (n) => () => { const old = sun.shadow.mapSize.x; const set = (v) => { sun.shadow.mapSize.set(v, v); sun.shadow.map?.depthTexture?.dispose(); sun.shadow.map?.dispose(); sun.shadow.map = null; }; set(n); return () => set(old); };
+      const mapSize = (n) => () => { const old = sun.shadow.mapSize.x; const set = (v) => { sun.shadow.mapSize.set(v, v); sun.shadow.map?.depthTexture?.dispose(); sun.shadow.map?.dispose(); sun.shadow.map = null; w.shade?.reset(); }; set(n); return () => set(old); };
       const sharp = (k) => () => {
         const { ratio } = w;
         const quality = best && { sharpness: 1, samples: 4, shadow: 4096, grass: 1 };
@@ -128,11 +157,33 @@ try {
       };
       const riders = () => { const old = w.bots.map((b) => b.group); const parents = old.map((g) => g.parent); old.forEach((g) => g.removeFromParent()); return () => old.forEach((g, i) => parents[i].add(g)); };
       const gone = (o) => () => { const p = o.parent; o.removeFromParent(); return () => p.add(o); };
+      const bareLeaves = (level) => () => {
+        const undo = w.forest.pools.map(({ [level]: { veil, leaves } }) => () => {
+          const p = veil.parent;
+          veil.removeFromParent();
+          leaves.material.depthWrite = true;
+          return () => { p.add(veil); leaves.material.depthWrite = false; };
+        }).map((f) => f());
+        return () => undo.forEach((u) => u());
+      };
       const cases = {
         'everything': () => () => {},
         'no shadow drawing': flag(r.shadowMap, 'autoUpdate', false),
         'shadow map 2048': mapSize(2048),
         'nothing receives shadow': flag(sun, 'castShadow', false),
+        ...(w.shade && { 'all shadows drawn every frame': () => { const draw = w.render; w.render = (...a) => { w.shade.stale(); draw.apply(w, a); }; return () => { delete w.render; }; } }),
+        ...(w.forest.pools[0].near.veil && {
+          'no veil on near leaves': bareLeaves('near'),
+          'no veil on farther leaves': bareLeaves('far'),
+          'no veils': all(bareLeaves('near'), bareLeaves('far')),
+        }),
+        'smaller colours': () => {
+          const t = post.scene.texture;
+          const old = [t.format, t.type];
+          const set = (f, k) => { t.format = f; t.type = k; post.scene.dispose(); };
+          set(1022, 35899); // 11, 11 and 10 bits
+          return () => set(...old);
+        },
         'edges smoothed 2x': samples(2),
         'edges not smoothed': samples(0),
         'no contact shadows or beams': flag(post, 'contact', false),
@@ -149,21 +200,34 @@ try {
         '75% sharp': sharp(0.75),
         '50% sharp': sharp(0.5),
       };
+      // Share of the pixels that clearly differ from the first case.
+      let first = null;
+      const differs = () => {
+        w.render(session, 0);
+        const [x, y] = [gl.drawingBufferWidth, gl.drawingBufferHeight];
+        const now = new Uint8Array(x * y * 4);
+        gl.readPixels(0, 0, x, y, gl.RGBA, gl.UNSIGNED_BYTE, now);
+        first ??= now;
+        if (now.length !== first.length) return null;
+        let k = 0;
+        for (let i = 0; i < now.length; i += 4) if (Math.max(Math.abs(now[i] - first[i]), Math.abs(now[i + 1] - first[i + 1]), Math.abs(now[i + 2] - first[i + 2])) > 12) k++;
+        return (400 * k) / now.length;
+      };
       const out = [];
       for (const [name, on] of Object.entries(cases)) {
         const undo = on();
-        out.push({ name, ...(await time()), drawn: { ...w.drawn } });
+        out.push({ name, ...(await time()), drawn: { ...w.drawn }, differs: differs() });
         undo();
         w.render(session, 0); // what was thrown away is made again
       }
-      out.push({ name: 'everything again', ...(await time()), drawn: { ...w.drawn } });
+      out.push({ name: 'everything again', ...(await time()), drawn: { ...w.drawn }, differs: differs() });
       return out;
     }, [d, FRAMES]);
     console.log(`\nAt ${d} m (${rows[0].drawn.triangles.toLocaleString('en')} triangles, ${rows[0].drawn.calls} calls)`);
     for (const x of rows) {
       const base = rows[0];
       const f = (v) => (v === null ? '    ?' : v.toFixed(2).padStart(6));
-      console.log(`  ${x.name.padEnd(30)} card ${f(x.gpu)} ms, whole ${f(x.wall)} ms, saves ${x.gpu === null ? f(base.wall - x.wall) : f(base.gpu - x.gpu)}`);
+      console.log(`  ${x.name.padEnd(30)} card ${f(x.gpu)} ms, whole ${f(x.wall)} ms, saves ${x.gpu === null ? f(base.wall - x.wall) : f(base.gpu - x.gpu)}${x.differs == null ? '' : `, ${x.differs.toFixed(2)}% of the picture differs`}`);
     }
   }
 } finally {

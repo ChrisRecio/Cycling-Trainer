@@ -1,9 +1,10 @@
 import { DEFAULT_SETTINGS, RIDE_NUMBERS, type Api, type RecoveredRide, type RideWithEfforts, type SavedDevice, type Settings, type UpdateStatus } from '../shared/api';
-import { BIKES, type BikeId } from '../shared/bikes';
+import { BIKES, type BikeId, botBike } from '../shared/bikes';
 import type { Course, CourseFile, CourseKind } from '../shared/course';
 import { PACE_RANGE } from '../shared/pace';
 import { PacingPlan } from '../shared/pacing';
 import { stepSpeed } from '../shared/physics';
+import { hasWords, lastSetup, recentCourses, type RideSetup } from '../shared/quickStart';
 import { cleanConditions, type Conditions } from '../shared/raceDay';
 import { raceEffort, RACE_LEVELS, type RaceLevel, type RaceRecord, type RaceSetup } from '../shared/race';
 import { rivalOf, startList } from '../shared/rivals';
@@ -14,6 +15,7 @@ import { caloriesFor, Ghost, leaderboards, placeOf, interpolate, routeTimes, rid
 import { sectionBetween, sectionChoices, SHORTEST, type Section } from '../shared/section';
 import { finishOf, RideSession } from '../shared/session';
 import { findSegments, type Segment } from '../shared/segments';
+import { dayOf } from '../shared/plans';
 import { asRidden, openCourse, Roads, Trail } from '../shared/roads';
 import { suggestRide } from '../shared/suggest';
 import { ftpShown, rideStats } from '../shared/training';
@@ -40,7 +42,7 @@ import { rideCurve } from './ui/powerCurve';
 import { goalText, trainingView } from './ui/training';
 import { localVoices, onVoices, pickVoice, Voice } from './ui/voice';
 import { WorkoutsTab } from './ui/workouts';
-import { loadWorld, type WorldAssets } from './world/world';
+import { loadAhead, loadWorld, type WorldAssets } from './world/world';
 
 declare global { interface Window { api: Api; reconnectBle: (kind: SavedDevice['kind']) => Promise<void> } }
 
@@ -64,7 +66,7 @@ const workouts = new WorkoutsTab({
   settings: () => settings,
   saveFtp: (ftp) => save({ ftp }),
   courses: () => courses, course: () => course(), selectCourse: (c) => selectCourse(c),
-  trainerReady: () => devices.link.trainer === 'live',
+  trainerReady: () => trainerReady(),
   trainerHint: () => trainerHint(),
   start: (w, demo) => void startRide(demo, w),
   redraw: () => render(), whenShown: (fn) => whenShown(fn),
@@ -73,7 +75,7 @@ const workouts = new WorkoutsTab({
 const races = new RacesTab({
   season: () => settings.season, saveSeason: (season) => save({ season }),
   rides: () => rides, courses: () => courses.filter((c) => !c.endless), riders: () => settings.bots || DEFAULT_SETTINGS.bots, lapSeconds: (c) => estimateLap(c),
-  trainerReady: () => devices.link.trainer === 'live', trainerHint: () => trainerHint(),
+  trainerReady: () => trainerReady(), trainerHint: () => trainerHint(),
   start: (stage, demo) => {
     const { courseId, laps } = settings.season!.stages[stage];
     selectCourse(courses.find((c) => c.file.id === courseId)!);
@@ -86,6 +88,10 @@ const races = new RacesTab({
 /** `finish` is null for the end of the last lap. */
 const choice = { courseId: '', laps: 1, start: 0, finish: null as number | null, ghostId: '', race: '' as RaceLevel | '', pacing: 0, rehearse: false, place: 0, way: 0 };
 const root = document.getElementById('app')!;
+/** What the list of routes is narrowed to. `minutes` is the most a lap may take; 0 for any. */
+const find = { words: '', minutes: 0 };
+/** The options that rarely change are unfolded. */
+let moreOpen = false;
 
 /** The course to show when none was chosen, or the chosen one is gone. */
 const firstCourse = () => courses.find((c) => c.file.id === 'ironman-lake-placid') ?? courses[0];
@@ -131,7 +137,7 @@ let committed: EventTarget | null = null;
 /** A redraw now would throw away what is being typed, or take a button from under the pointer. */
 function busy(): boolean {
   const at = document.activeElement;
-  return pressing || (at !== committed && !!at?.matches('main :is(input:not([type=checkbox]), select)'));
+  return pressing || (at !== committed && !!at?.matches('main :is(input:not([type=checkbox], [type=search]), select)'));
 }
 
 /** Redraw for something the rider did not do, such as a sensor waking up. */
@@ -160,6 +166,9 @@ function render(): void {
   stale = false;
   if (tab !== 'settings') preview.close();
   const body = { ride: () => drawing?.el ?? rideTab(), races: () => races.view(), workouts: () => workouts.view(), devices: devicesTab, history: historyTab, settings: settingsTab }[tab]();
+  // Searching goes on through a redraw.
+  const at = document.activeElement;
+  const searching = at instanceof HTMLInputElement && at.type === 'search' ? [at.selectionStart, at.selectionEnd] as const : null;
   const scrolled = shownTab === tab ? root.querySelector('.course-list')?.scrollTop ?? 0 : 0;
   shownTab = tab;
   root.replaceChildren(
@@ -173,6 +182,11 @@ function render(): void {
   // Choosing something redraws the page, so keep a long list where it was.
   const list = root.querySelector('.course-list');
   if (list) list.scrollTop = scrolled;
+  const search = searching && root.querySelector<HTMLInputElement>('input[type=search]');
+  if (search) {
+    search.focus({ preventScroll: true });
+    search.setSelectionRange(...searching);
+  }
   root.dispatchEvent(new Event('shown'));
 }
 
@@ -188,7 +202,7 @@ function go(next: Tab): void {
 }
 
 function linkChip(kind: SavedDevice['kind'], name: string): HTMLElement {
-  return h('button', { class: `chip ${devices.link[kind]}`, onClick: () => go('devices') }, `${name}: ${linkText(kind)}`);
+  return h('button', { class: `chip ${devices.link[kind]}`, onClick: () => (kind === 'trainer' ? toTrainer() : go('devices')) }, `${name}: ${linkText(kind)}`);
 }
 
 /** Draw once the element is on the page and has a size. */
@@ -270,17 +284,55 @@ function estimate(c: Course, { start, finish }: Section): number {
 
 const GROUPS: [CourseKind | undefined, string][] = [[undefined, 'Your own routes'], ['roads', 'Choose your way'], ['race', 'Race courses'], ['flat', 'Flat'], ['rolling', 'Rolling'], ['climb', 'Climbs']];
 
-const courseList = (c: Course): HTMLElement => h('aside', { class: 'course-list' },
-      h('button', { onClick: drawRoute }, 'Draw a route…'),
-      h('button', { onClick: () => void importGpx() }, 'Import a GPX route…'),
-      ...GROUPS.flatMap(([kind, title]) => {
-        const list = courses.filter((x) => x.file.kind === kind);
-        return list.length ? [h('h3', {}, title), ...list.map((x) => h('button', {
-          class: x === c ? 'course on' : 'course', onClick: () => { selectCourse(x); void save({ courseId: x.file.id }); render(); },
-        },
-        h('strong', {}, x.file.name), x instanceof Roads ? null : h('em', { title: `At ${Math.round(settings.ftp * 0.7)} W` }, fmt.about(estimateLap(x))), h('span', {}, x.file.location),
-        h('span', {}, x instanceof Roads ? roadsText(x) : `${fmt.distU(x.lapLength)}${x.maxLaps > 1 ? ' a lap' : ''}, ${fmt.height(x.gainPerLap)} up`)))] : [];
-      }));
+const LAP_TIMES = [0, 30, 60, 90, 120];
+
+function courseList(c: Course): HTMLElement {
+  const recent = recentCourses(rides, courses);
+  const groups: [string, Course[]][] = [
+    ['Ridden lately', recent],
+    ...GROUPS.map(([kind, title]): [string, Course[]] => [title, courses.filter((x) => x.file.kind === kind && !recent.includes(x))]),
+  ];
+  const open = (x: Course) => { selectCourse(x); void save({ courseId: x.file.id }); render(); };
+  const item = (x: Course) => h('button', { class: x === c ? 'course on' : 'course', onClick: () => open(x) },
+    h('strong', {}, x.file.name), x instanceof Roads ? null : h('em', { title: `At ${Math.round(settings.ftp * 0.7)} W` }, fmt.about(estimateLap(x))), h('span', {}, x.file.location),
+    h('span', {}, x instanceof Roads ? roadsText(x) : `${fmt.distU(x.lapLength)}${x.maxLaps > 1 ? ' a lap' : ''}, ${fmt.height(x.gainPerLap)} up`));
+  const shown = groups.filter(([, list]) => list.length).map(([title, list]) => ({ title: h('h3', {}, title), items: list.map((x) => ({ x, el: item(x) })) }));
+  const none = h('p', { class: 'small', role: 'status' }, 'No route fits. ', h('button', { onClick: () => { showAllRoutes(); render(); } }, 'Show all'));
+  const fits = (x: Course) => hasWords(`${x.file.name} ${x.file.location}`, find.words) && (!find.minutes || x instanceof Roads || estimateLap(x) <= find.minutes * 60);
+  /** Hides what does not fit, without a redraw that would interrupt the typing. */
+  const narrow = () => {
+    for (const { title, items } of shown) {
+      for (const { x, el } of items) el.hidden = !fits(x);
+      title.hidden = items.every(({ el }) => el.hidden);
+    }
+    none.hidden = shown.some(({ title }) => !title.hidden);
+  };
+  narrow();
+  return h('aside', { class: 'course-list' },
+    h('div', { class: 'find' },
+      h('input', { type: 'search', placeholder: 'Find a route', 'aria-label': 'Find a route', value: find.words,
+        onInput: (e: Event) => { find.words = (e.target as HTMLInputElement).value; narrow(); },
+        onKeydown: (e: KeyboardEvent) => {
+          const first = e.key === 'Enter' && shown.flatMap(({ items }) => items).find(({ el }) => !el.hidden);
+          if (first) open(first.x);
+        } }),
+      h('select', { 'aria-label': 'Time for a lap', onChange: (e: Event) => { find.minutes = Number((e.target as HTMLSelectElement).value); narrow(); } },
+        ...LAP_TIMES.map((m) => h('option', { value: m, selected: m === find.minutes }, m ? `Up to ${fmt.about(m * 60)} a lap` : 'Laps of any length')))),
+    none,
+    ...shown.flatMap(({ title, items }) => [title, ...items.map(({ el }) => el)]),
+    h('h3', {}, 'Add a route'),
+    h('button', { onClick: drawRoute }, 'Draw a route…'),
+    h('button', { onClick: () => void importGpx() }, 'Import a GPX route…'));
+}
+
+function showAllRoutes(): void { Object.assign(find, { words: '', minutes: 0 }); }
+
+/** Shows a route that was just added, whatever the list was narrowed to. */
+function showNewRoute(c: Course): void {
+  showAllRoutes();
+  selectCourse(c);
+  void save({ courseId: c.file.id });
+}
 
 /** Climbs and sprints with your best times. `where` says where each one is. */
 function segmentList(segments: Segment[], boards: Map<string, BoardEntry[]>, where: (s: Segment) => string): HTMLElement {
@@ -301,7 +353,7 @@ const companyFields = (racing: boolean): HTMLElement[] => [
               const wkg = Math.round((PACE_RANGE.min + i * PACE_RANGE.step) * 10) / 10;
               return h('option', { value: wkg, selected: settings.paceWkg === wkg }, `${wkg.toFixed(1)} W/kg (${Math.round(wkg * settings.riderKg)} W)`);
             }))),
-        numberField(racing ? 'Riders in the race' : 'Simulated riders', settings.bots, 0, 40, (v) => void save({ bots: v }))];
+        numberField(racing ? 'Riders in the race' : 'Other riders on the road', settings.bots, 0, 40, (v) => void save({ bots: v }))];
 
 const weatherField = (): HTMLElement =>
   h('label', {}, 'Weather', h('select', { onChange: (e: Event) => void save({ weather: (e.target as HTMLSelectElement).value as WeatherChoice }) },
@@ -311,8 +363,19 @@ const seasonField = (): HTMLElement =>
   h('label', {}, 'Time of year', h('select', { onChange: (e: Event) => void save({ timeOfYear: (e.target as HTMLSelectElement).value as SeasonChoice }) },
     ...[{ id: 'date', name: 'Same as outside' }, ...SEASONS].map((s) => h('option', { value: s.id, selected: settings.timeOfYear === s.id }, s.name))));
 
+/** Options that rarely change, folded away. `on` names those that are in use, so none works unseen. */
+function moreOptions(on: (string | false)[], ...fields: (HTMLElement | null)[]): HTMLElement {
+  const used = on.filter(Boolean).join(', ');
+  const el = h('details', { class: 'more', open: moreOpen, onToggle: () => { moreOpen = el.open; } },
+    h('summary', {}, h('strong', {}, 'More options'), used ? h('span', {}, `In use: ${used}`) : null),
+    h('div', { class: 'options' }, ...fields));
+  return el;
+}
+const paceInUse = () => settings.paceWkg > 0 && `pace partners at ${settings.paceWkg.toFixed(1)} W/kg`;
+const seasonInUse = () => settings.timeOfYear !== 'date' && SEASONS.find((x) => x.id === settings.timeOfYear)!.name.toLowerCase();
+
 const goRow = (): HTMLElement => h('div', { class: 'go' },
-        h('button', { class: 'primary large', disabled: devices.link.trainer !== 'live', onClick: () => void startRide(false) }, 'Ride'),
+        h('button', { class: 'primary large', disabled: !trainerReady(), onClick: () => void startRide(false) }, 'Ride'),
         h('button', { onClick: () => void startRide(true) }, 'Try without a trainer'),
         trainerHint());
 
@@ -358,7 +421,7 @@ function roadsTab(c: Roads): HTMLElement {
     courseList(c),
     h('section', { class: 'course-view' },
       settings.profileSet ? null : profileCard(),
-      todayCard(),
+      quickStart(),
       h('div', { class: 'course-head' }, h('div', {}, h('h2', {}, c.file.name),
         h('p', {}, `${roadsText(c)}. Choose left, right or straight on at every junction, and ride for as long as you like.`))),
       h('div', { class: 'course-figure' }, map, segmentList(segments, leaderboards(rides, c.file.id), () => '')),
@@ -367,7 +430,8 @@ function roadsTab(c: Roads): HTMLElement {
           ...starts.map((s, i) => h('option', { value: i, selected: i === choice.place }, s.name)))),
         h('label', {}, 'Set off along', h('select', { onChange: (e: Event) => { choice.way = Number((e.target as HTMLSelectElement).value); } },
           ...arms.map((a, i) => h('option', { value: i, selected: i === choice.way }, `${c.nameOf(a.edge, a.dir)}, ${compass(c.leaving(a.edge, a.dir))}`)))),
-        ...companyFields(false), weatherField(), seasonField()),
+        weatherField()),
+      moreOptions([paceInUse(), seasonInUse()], ...companyFields(false), seasonField()),
       goRow(),
       c.file.attribution ? h('p', { class: 'small' }, c.file.attribution) : null));
 }
@@ -472,7 +536,7 @@ function rideTab(): HTMLElement {
     courseList(c),
     h('section', { class: 'course-view' },
       settings.profileSet ? null : profileCard(),
-      todayCard(),
+      quickStart(),
       h('div', { class: 'course-head' },
         h('div', {}, h('h2', {}, c.file.name),
           h('p', {}, `${partly ? `Part of the course, ${partText(part)}: ` : ''}${fmt.distU(part.finish - part.start)}, ${fmt.height(partly ? c.climbing(part.start, part.finish) : c.gainPerLap * choice.laps)} of climbing. About ${fmt.about(partly ? estimate(c, part) : estimateLap(c) * choice.laps)} at ${Math.round(settings.ftp * 0.7)} W.`),
@@ -492,13 +556,11 @@ function rideTab(): HTMLElement {
         c.maxLaps > 1 ? h('label', {}, 'Laps',
           h('select', { onChange: (e: Event) => { choice.laps = Number((e.target as HTMLSelectElement).value); choose(c, sectionBetween(choice.start, choice.finish ?? Infinity, c.lapLength * choice.laps)); render(); } },
             ...Array.from({ length: c.maxLaps }, (_, i) => h('option', { value: i + 1, selected: i + 1 === choice.laps }, String(i + 1))))) : null,
-        h('label', {}, 'Ride',
+        h('label', {}, 'Which part',
           h('select', { onChange: (e: Event) => pick((e.target as HTMLSelectElement).value) },
             h('option', { value: '' }, 'The whole course'),
             picked === 'own' ? h('option', { value: 'own', selected: true }, 'The part you chose') : null,
             ...parts.map((p) => h('option', { value: p.id, selected: p.id === picked }, p.climb ? `${p.climb}, ${fmt.distU(p.at!)}` : `The last ${p.last} ${fmt.distUnit()}`)))),
-        h('label', {}, h('span', {}, 'Start at ', startText), start),
-        h('label', {}, h('span', {}, 'Finish at ', finishText), finish),
         h('label', {}, 'Race a past ride',
           h('select', { disabled: !past.length, onChange: (e: Event) => { choice.ghostId = (e.target as HTMLSelectElement).value; } },
             h('option', { value: '' }, past.length ? 'No' : 'None from this start point yet'),
@@ -508,9 +570,12 @@ function rideTab(): HTMLElement {
           h('select', { onChange: (e: Event) => { choice.race = (e.target as HTMLSelectElement).value as RaceLevel | ''; render(); } },
             h('option', { value: '' }, 'No'),
             ...RACE_LEVELS.map((l) => h('option', { value: l.id, selected: l.id === choice.race }, l.name)))),
+        weatherField()),
+      moreOptions([!choice.race && paceInUse(), !!choice.pacing && 'pacing plan', seasonInUse()],
+        h('label', {}, h('span', {}, 'Start at ', startText), start),
+        h('label', {}, h('span', {}, 'Finish at ', finishText), finish),
         ...companyFields(!!choice.race),
-        pacingField(choice, () => usualEffort(c), render),
-        weatherField(), seasonField()),
+        pacingField(choice, () => usualEffort(c), render), seasonField()),
       choice.pacing ? pacingCard(pacingPlan(c, choice.pacing, chosen(c), settings.raceDay), choice, settings, (patch) => { void save(patch); render(); }, render) : null,
       goRow(),
       c.file.attribution ? h('p', { class: 'small' }, c.file.attribution) : null));
@@ -530,10 +595,22 @@ function pacingPlan(c: Course, effort: number, { start, finish }: Section, condi
   return lastPlan.plan;
 }
 
-/** Why the ride cannot start yet, or nothing when the trainer is heard. */
+/** A ride can start before the trainer is awake: the ride screen waits for it. */
+const trainerReady = () => !!devices.saved('trainer');
+
+/** What to do about the trainer, or nothing when it is heard. */
 function trainerHint(): HTMLElement | null {
   if (devices.link.trainer === 'live') return null;
-  return devices.saved('trainer') ? h('p', {}, 'Turn the pedals to wake the trainer.') : h('button', { onClick: () => go('devices') }, 'Set up your trainer…');
+  const trainer = devices.saved('trainer');
+  if (!trainer) return h('button', { onClick: toTrainer }, 'Set up your trainer…');
+  if (trainer.via === 'ant' && devices.antState.state === 'error') return h('p', { class: 'status lost' }, devices.antState.message ?? '');
+  return h('p', {}, 'Your trainer is asleep. Start now, and turn the pedals when you are ready.');
+}
+
+/** Opens the devices, and starts looking when there is no trainer yet. */
+function toTrainer(): void {
+  go('devices');
+  if (!devices.saved('trainer') && devices.antState.state !== 'scanning') void devices.scanAnt();
 }
 
 /** The best time for the chosen number of laps, which opens all of them. */
@@ -564,6 +641,35 @@ function profileCard(): HTMLElement {
     h('button', { class: 'primary', onClick: () => void save({ profileSet: true }).then(render) }, 'These are right'));
 }
 
+/** The ways to be riding with one press. */
+function quickStart(): HTMLElement | null {
+  const cards = [todayCard(), againCard()].filter((x) => x !== null);
+  return cards.length ? h('div', { class: 'today' }, ...cards) : null;
+}
+
+/** The last ride once more, unless the page already shows it. */
+function againCard(): HTMLElement | null {
+  const last = lastSetup(rides, courses);
+  if (!last) return null;
+  const { course: c, ...setup } = last;
+  const same = c === course() && (Object.keys(setup) as (keyof typeof setup)[]).every((k) => setup[k] === choice[k]);
+  if (same) return null;
+  const demo = !trainerReady();
+  return h('div', { class: 'panel plan-next' },
+    h('span', {}, 'Last time: ', h('b', {}, c.file.name), `, ${setupText(last)}.`),
+    h('button', { onClick: () => { selectCourse(c); Object.assign(choice, setup); void startRide(demo); } }, demo ? 'Ride it again without a trainer' : 'Ride it again'));
+}
+
+function setupText({ course: c, laps, start, finish, race, pacing, rehearse, place }: RideSetup): string {
+  if (c instanceof Roads) return `from ${c.file.network!.starts[place].name}`;
+  const end = c.lapLength * laps;
+  return [
+    start || finish ? partText({ start, finish: finish ?? end }) : c.maxLaps > 1 ? lapsText(laps) : fmt.distU(end),
+    race && 'a race',
+    pacing && (rehearse ? 'as a race rehearsal' : `with target watts at ${pacing}%`),
+  ].filter(Boolean).join(', ');
+}
+
 /** What to ride today: the plan's next ride, or one that suits the last weeks. */
 function todayCard(): HTMLElement | null {
   const next = workouts.nextInPlan();
@@ -571,12 +677,16 @@ function todayCard(): HTMLElement | null {
   if (!next && !race && !rides.some((r) => !r.demo)) return null;
   const s = race ?? suggestRide(rides, settings.ftp, next && { workoutId: next.workout.id, plan: `${next.plan}, week ${next.week}`, day: next.day });
   const workout = LIBRARY.find((w) => w.id === s.workoutId);
-  return h('div', { class: 'today' }, h('div', { class: 'panel plan-next' },
+  const change = workouts.adjustment();
+  const on = workout && trainerReady() ? workouts.courseFor(workout) : null;
+  const today = h('div', { class: 'panel plan-next' },
     h('span', {}, 'Today: ', h('b', {}, workout?.name ?? 'Rest'), `. ${s.reason}`),
     h('div', { class: 'row' },
       s.putOff ? h('button', { onClick: () => void workouts.putOffNext() }, `Move ${next!.workout.name} to tomorrow`) : null,
       next?.day ? h('button', { onClick: () => { workouts.showPlan(); go('workouts'); } }, 'Your week') : null,
-      workout ? h('button', { onClick: () => { workouts.open(workout.id); go('workouts'); } }, 'Open workout') : null)), workouts.adjustment());
+      workout ? h('button', { onClick: () => { workouts.open(workout.id); go('workouts'); } }, 'Open workout') : null,
+      workout && on ? h('button', { title: `On ${on.file.name}`, onClick: () => { if (on !== course()) selectCourse(on); void startRide(false, workout); } }, 'Start workout') : null));
+  return change ? h('div', { class: 'today' }, today, change) : today;
 }
 
 /** Offer to carry on a ride that a crash or power cut ended. It is already saved as it stands. */
@@ -616,7 +726,7 @@ function drawRoute(): void {
     onSaved: async (made) => {
       await loadCourses();
       const c = courses.find((x) => x.file.id === made.id);
-      if (c) { selectCourse(c); void save({ courseId: made.id }); }
+      if (c) showNewRoute(c);
       leave();
       root.querySelector('.course-list .on')?.scrollIntoView({ block: 'nearest' });
     },
@@ -630,8 +740,9 @@ async function importGpx(): Promise<void> {
   if (!r.course) return;
   await loadCourses();
   const c = courses.find((x) => x.file.id === r.course!.id);
-  if (c) selectCourse(c);
+  if (c) showNewRoute(c);
   render();
+  root.querySelector('.course-list .on')?.scrollIntoView({ block: 'nearest' });
 }
 
 /** A race on the chosen course, with riders who remember the earlier ones. `stage` is its number in the season. */
@@ -686,10 +797,11 @@ async function openRide(c: Course, assets: WorldAssets, demo: boolean, workout?:
   const plan = effort ? pacingPlan(c, effort, { start, finish: finishOf(c, laps, finishDistance) }, resume ? cleanConditions(resume.pacing?.raceDay) : settings.raceDay) : null;
   const fuel = !plan ? null : resume ? resume.pacing?.fuel ?? null : choice.rehearse ? settings.fuel : null;
   const body = { riderKg: settings.riderKg, bikeKg: settings.bikeKg, cda: settings.cda, crr: settings.crr };
+  // A ride that was cut off goes on as the same rider, or its race would be a different one.
   const scene = resume?.scene ?? { weather: pickWeather(settings.weather), season: pickSeason(settings.timeOfYear, c.file.points[0][1]), body, drafting: settings.drafting };
   const session = new RideSession({
-    course: path, laps, resume: resume ? { ride: resume, away } : null, workout: cutOff?.run ? WorkoutRun.restore(cutOff.run) : workout ? new WorkoutRun(workout, settings.ftp) : null, botCount: settings.bots, ftp: settings.ftp, ghost,
-    body, drafting: settings.drafting,
+    course: path, laps, resume: resume ? { ride: resume, away } : null, workout: cutOff?.run ? WorkoutRun.restore(cutOff.run) : workout ? new WorkoutRun(workout, settings.ftp) : null, botCount: settings.bots, ftp: resume?.ftp ?? settings.ftp, ghost,
+    body: scene.body, drafting: scene.drafting,
     // A workout sets your power, so a group holding its own would only be lost.
     paceWkg: workout ? 0 : settings.paceWkg,
     race: resume ? resume.race : workout || roads ? null : raceSetup(stage),
@@ -699,12 +811,14 @@ async function openRide(c: Course, assets: WorldAssets, demo: boolean, workout?:
       ...(plan && { pacing: plan.record(fuel) }),
     },
   });
-  riding = new RideScreen({
+  const screen = new RideScreen({
     session, plan, fuel, course: path, scenery: c, assets, settings: { ...settings, weather: scene.weather, timeOfYear: scene.season }, devices, demo,
     times: new Map([...leaderboards(rides, c.file.id)].map(([id, board]) => [id, board.map((e) => e.seconds)])),
     onSettings: save,
     onDone: (ride) => void finishRide(ride),
   });
+  await screen.start();
+  riding = screen;
   (window as unknown as { __ride: unknown }).__ride = riding;
   root.replaceChildren();
 }
@@ -724,14 +838,15 @@ async function finishRide(ride: Ride): Promise<void> {
   }
   // The ride is safe by now, so a plan that cannot be saved must not hold up its summary.
   if (saved) await planDone(ride);
-  rides = await window.api.rides();
+  // The summary can do with the list as it was.
+  rides = await window.api.rides().catch(() => rides);
   riding = null;
   showSummary(ride, saved, note, ride.race?.season ? 'races' : 'ride', failed ? () => void finishRide(ride) : undefined);
 }
 
 /** Tick a finished workout off in the training plan. */
 async function planDone(ride: Ride): Promise<void> {
-  if (!ride.demo && ride.workout?.mainDone && ride.workout.id) await Promise.resolve(workouts.finished(ride.workout.id)).catch(() => {});
+  if (!ride.demo && ride.workout?.mainDone && ride.workout.id) await Promise.resolve(workouts.finished(ride.workout.id, dayOf(new Date(ride.startedAt)))).catch(() => {});
 }
 
 async function watchReplay(ride: Ride, scenery: Course): Promise<void> {
@@ -1232,8 +1347,8 @@ function settingsTab(): HTMLElement {
 
 /* ---------- start-up ---------- */
 
-async function loadCourses(): Promise<void> {
-  courses = (await window.api.courses()).flatMap((f: CourseFile) => {
+async function loadCourses(files = window.api.courses()): Promise<void> {
+  courses = (await files).flatMap((f: CourseFile) => {
     try { return [openCourse(f)]; } catch { return []; }
   });
   // In the order the list shows them, shortest first within a group.
@@ -1242,7 +1357,10 @@ async function loadCourses(): Promise<void> {
 }
 
 async function main(): Promise<void> {
-  settings = await window.api.settings();
+  const asked = window.api.settings();
+  // Asked for now, so that they are read while the rest starts.
+  const [courseFiles, pastRides] = [window.api.courses(), window.api.rides()];
+  settings = await asked;
   setUnits(settings.units);
   devices = new Devices(settings);
   watchTyping();
@@ -1269,15 +1387,19 @@ async function main(): Promise<void> {
   window.api.onBleFound((list) => { bleFound = list; if (blePicking) render(); });
   window.reconnectBle = async (kind) => { await devices.connectBle(kind, () => devices.saved(kind)?.id ?? ''); };
   onVoices(() => { if (tab === 'settings') refresh(); });
-  await loadCourses();
+  await loadCourses(courseFiles);
   await workouts.load();
-  rides = await window.api.rides();
+  rides = await pastRides;
   selectCourse(courses.find((c) => c.file.id === settings.courseId) ?? firstCourse());
   window.addEventListener('resize', () => { if (tab === 'ride' || tab === 'workouts') refresh(); });
   render();
   const cutOff = await window.api.recovered();
   if (cutOff) offerToContinue(cutOff);
+  loadAhead([settings.bike, ...Array.from({ length: settings.bots }, (_, i) => botBike(i).bike)]);
   await devices.connectAnt();
 }
 
-void main();
+main().catch((e: Error) => {
+  root.replaceChildren(h('main', { class: 'loading', role: 'alert' },
+    h('p', {}, `Cycling Trainer could not start: ${e.message} Your rides are safe on this PC. Close the app and start it again.`)));
+});

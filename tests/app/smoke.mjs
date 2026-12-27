@@ -160,7 +160,7 @@ try {
   await page.getByRole('button', { name: /^Ironman Mont-Tremblant/ }).click();
   await page.getByRole('heading', { name: 'Ironman Mont-Tremblant' }).waitFor();
   // Choose a part of the course: from the list, by dragging, and all of it again.
-  await page.getByLabel(/^RideThe whole course/).selectOption('last-30');
+  await page.getByLabel(/^Which partThe whole course/).selectOption('last-30');
   await page.getByText(/^Part of the course, 59\.0 to 89\.0 km: 30\.0 km, /).waitFor();
   await shot(page, 'part-of-course');
   const picture = page.locator('.course-profile');
@@ -171,14 +171,17 @@ try {
   await page.mouse.move(box.x + box.width * 0.5, box.y + 50, { steps: 4 });
   await page.mouse.up();
   await page.getByText(/^Part of the course, 44\.\d to 66\.\d km: 22\.\d km, /).waitFor();
-  await page.getByLabel(/^RideThe whole course/).selectOption('');
+  await page.getByLabel(/^Which partThe whole course/).selectOption('');
   await page.getByText(/^89\.0 km, /).waitFor();
+  await page.getByText('More options').click();
   await page.getByLabel('Pace partners').selectOption('2.5');
   await page.getByLabel('Weather').selectOption('rain');
   // Draw only when asked. Without a graphics card the frame loop would keep the machine busy for minutes.
   await page.evaluate(() => { window.requestAnimationFrame = () => 0; });
   await page.getByRole('button', { name: 'Try without a trainer' }).click({ timeout: 120000 }); // building the course holds the page up
   await page.locator('section.ride canvas').first().waitFor({ timeout: 120000 });
+
+  assert.deepEqual(await page.evaluate(() => window.__ride.world.lateShaders), [], 'the first frame waits for no shader');
 
   // Ride two minutes at once instead of waiting for them.
   const state = await page.evaluate(() => {
@@ -192,6 +195,23 @@ try {
   await drawn(page);
   assert.ok(state.distance > 700, `rode ${state.distance} m`);
   assert.ok(state.triangles > 500000, `drew ${state.triangles} triangles`);
+  // The shadows of trees and houses are kept while nothing changes, and drawn anew once you have moved on.
+  const shades = await page.evaluate(() => {
+    const ride = window.__ride;
+    const { world, o } = ride;
+    world.preload(o.session);
+    ride.drawOnce();
+    const count = [world.shade.drawn];
+    for (const seconds of [0.05, 2]) {
+      ride.step(seconds, { power: 220, cadence: 88, hr: 145 });
+      ride.drawOnce();
+      count.push(world.shade.drawn);
+    }
+    return { count, error: world.renderer.getContext().getError() };
+  });
+  assert.equal(shades.count[1], shades.count[0], 'the kept shadows were drawn again');
+  assert.equal(shades.count[2], shades.count[0] + 1, 'the kept shadows were not drawn anew');
+  assert.equal(shades.error, 0);
   await page.getByText('Pace group: 2.5 W/kg, 188 W').waitFor();
   await page.getByText('You are ahead of them').waitFor();
   await shot(page, 'ride');
@@ -355,6 +375,7 @@ try {
 
   // Rehearse a race: race-day weather moves its time, reminders come up, and the summary reviews the watts.
   await page.getByRole('button', { name: /^Lookout Mountain/ }).click();
+  await page.getByText('More options').click(); // the reload folded them
   await page.getByLabel('Pacing plan').selectOption('rehearse');
   await page.getByText(/^Predicted time: /).waitFor();
   await page.getByLabel(/^Race-day wind/).fill('20');
@@ -598,6 +619,15 @@ try {
   assert.equal(replayed.riders, 14, 'the riders of the race are back');
   assert.ok(replayed.distance > 300 && replayed.triangles > 100000, `replayed ${JSON.stringify(replayed)}`);
   assert.ok(replayed.camera > 6, 'the camera stands beside the road, away from the rider');
+  // The same moment can be chosen twice in a row.
+  const place = () => page.evaluate(() => window.__replay.playback.distance);
+  await page.getByLabel('Go to').selectOption({ index: 1 });
+  const moment = await place();
+  await page.evaluate(() => { window.__replay.seek(100); window.__replay.advance(1); });
+  assert.notEqual(await place(), moment);
+  await page.getByLabel('Go to').selectOption({ index: 1 });
+  assert.equal(await place(), moment);
+  await page.evaluate(() => { window.__replay.seek(100); window.__replay.advance(1); });
   await page.evaluate(() => { window.__replay.world.renderer.getContext().finish(); });
   await shot(page, 'replay');
   await page.evaluate(() => window.__replay.saveClip(0.1));
@@ -621,12 +651,13 @@ try {
   await page.getByRole('button', { name: 'Start plan' }).click();
   await page.locator('dialog').getByRole('button', { name: 'Start this plan' }).click();
   await page.getByText(/^Race day is /).waitFor();
-  await page.evaluate(async () => {
+  const yesterday = await page.evaluate(async () => {
     const plan = await window.api.plan();
     const d = new Date();
     d.setDate(d.getDate() - 1);
     plan.days['1.1'] = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
     await window.api.savePlan(plan);
+    return plan.days['1.1'];
   });
   await page.reload();
   await page.getByText('Change your plan?').waitFor();
@@ -636,7 +667,7 @@ try {
   await page.getByText('Change your plan?').waitFor({ state: 'detached' });
   const { race, settled } = await page.evaluate(() => window.api.plan());
   assert.equal(race.name, 'Ironman Lake Placid');
-  assert.deepEqual(settled, ['missed 1.1']);
+  assert.deepEqual(settled, [`missed 1.1 on ${yesterday}`]);
 
   // Set off from Keene on connected roads, choose a way at the first junction and end up on that road.
   await page.getByRole('navigation').getByRole('button', { name: 'Ride', exact: true }).click();

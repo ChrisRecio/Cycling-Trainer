@@ -147,6 +147,17 @@ export function ridesLeft(p: PlanProgress): PlannedRide[] {
   return p.days && left.every((r) => p.days![r.key]) ? left.sort((a, b) => p.days![a.key].localeCompare(p.days![b.key])) : left;
 }
 
+/**
+ * The ride to do next. Weeks of a race plan never wait, so there it is today's ride, or else the first one of
+ * this week or later, whatever was missed before.
+ */
+export function nextRide(p: PlanProgress, today: string): PlannedRide | undefined {
+  const left = ridesLeft(p);
+  if (!p.race) return left[0];
+  const on = (r: PlannedRide) => p.days?.[r.key] ?? today;
+  return left.find((r) => on(r) === today) ?? left.find((r) => on(r) >= mondayOf(today));
+}
+
 /** Rides planned for a day that has gone by. */
 export const ridesMissed = (p: PlanProgress, today: string): PlannedRide[] => ridesLeft(p).filter((r) => (p.days?.[r.key] ?? today) < today);
 
@@ -188,12 +199,18 @@ export function tick(p: PlanProgress, key: string, today: string): PlanProgress 
 }
 
 /**
- * Tick off a finished workout if this week, or this day, asks for it. Rides within a week may be done in
- * any order. The calendar then shows it on the day it was done.
+ * Tick off a finished workout if this day, this calendar week or the first unfinished week of the plan asks for
+ * it. Rides within a week may be done in any order. The calendar then shows it on the day it was done.
  */
 export function afterWorkout(p: PlanProgress, workoutId: string, today = dayOf(new Date())): PlanProgress {
-  const match = ridesLeft(p).find((r) => r.workoutId === workoutId && p.days?.[r.key] === today)
-    ?? ridesThisWeek(p).find((r) => r.workoutId === workoutId);
+  const same = (r: PlannedRide) => r.workoutId === workoutId;
+  const monday = mondayOf(today);
+  const sunday = addDays(monday, 6);
+  const on = (r: PlannedRide) => p.days?.[r.key] ?? '';
+  const thisWeek = ridesLeft(p).filter((r) => same(r) && on(r) >= monday && on(r) <= sunday);
+  const match = thisWeek.find((r) => on(r) === today) ?? thisWeek[0]
+    // A race plan can begin long after it was made, and a ride before then is not part of it.
+    ?? ridesThisWeek(p).find((r) => same(r) && !(p.race && on(r) > addDays(today, 7)));
   if (!match) return p;
   const done = { ...p, done: [...p.done, match.key] };
   return p.days ? moveRide(done, match.key, today) : done;

@@ -31,9 +31,17 @@ This repository is private, so the app needs a key to see its releases:
 ## First ride
 
 1. Plug in the ANT+ stick and close other cycling programs, because only one can use the stick at a time.
-2. Open **Trainer and sensors**, choose **Search ANT+**, turn the pedals and put on the heart rate strap. Pick your devices from the list. They are remembered. A power meter or a cadence sensor can be added there too, and is then used instead of the trainer's own numbers. **Calibrate** runs a spin-down after you have ridden for ten minutes. If your trainer does not answer it, use the maker's app: the trainer keeps the result.
+2. Choose **Set up your trainer…** at the bottom of the **Ride** page. The search over ANT+ starts by itself. Turn the pedals and put on the heart rate strap. Pick your devices from the list. They are remembered. A power meter or a cadence sensor can be added there too, and is then used instead of the trainer's own numbers. **Calibrate** runs a spin-down after you have ridden for ten minutes. If your trainer does not answer it, use the maker's app: the trainer keeps the result.
 3. On the **Ride** page, check your weight, bike weight and FTP. Speed is only as accurate as these, so see [Matching outdoor riding](#matching-outdoor-riding).
-4. Pick a course, then choose **Ride**. To ride [only a part of it](#riding-part-of-a-course), choose that first.
+4. Pick a course, then choose **Ride**. To ride [only a part of it](#riding-part-of-a-course), choose that first. The trainer may still be asleep: the ride loads and waits until you turn the pedals.
+
+The next time, the **Ride** page gets you going with one press:
+
+- **Ride it again** starts your last ride once more, with the same laps, part of the course, race and pacing plan. It shows when the page is set to something else.
+- **Start workout** starts what the page suggests for today, on the course you have open, or on another one if that is too short.
+- The routes you rode last are at the top of the list. Search the list by name or place and press Enter for the first match, or show only routes up to a certain time a lap.
+
+Pace partners, the number of other riders, the pacing plan, the time of year and the start and finish sliders are under **More options**, which names the ones in use.
 
 **Try without a trainer** lets you look around, with the arrow keys setting your power. The **Ride** page suggests what to do today, from your training plan or from how hard the last weeks were, and shows your best time for the whole route.
 
@@ -54,7 +62,7 @@ The ride screen shows average speed and kilojoules as you go. Choose which numbe
 | `H` | Hide the numbers |
 | `F` | Show the frame rate |
 | `F11` | Fill the screen |
-| `Esc` | Pause |
+| `Esc` | Pause, like the **Pause** button |
 
 On connected roads the left and right arrows choose the way. [Workouts](#workouts-and-ftp) have keys of their own.
 
@@ -126,19 +134,19 @@ Climbs and sprints are timed in both directions, however you reach them, and hav
 
 ### Riding part of a course
 
-Under **Ride**, choose the last 5 to 50 km of a course or one of its climbs, which come with a short run-up. For any other stretch, drag across the profile or move the **Start at** and **Finish at** sliders. The part gets its own start and finish arches, distance, climbing and time estimate, and races and the pacing plan run to its finish. Past that finish the road goes on, so you can cool down.
+Under **Which part** on the Ride page, choose the last 5 to 50 km of a course or one of its climbs, which come with a short run-up. For any other stretch, drag across the profile, or move the **Start at** and **Finish at** sliders under **More options**. The part gets its own start and finish arches, distance, climbing and time estimate, and races and the pacing plan run to its finish. Past that finish the road goes on, so you can cool down.
 
 Rides of the same part are ranked together. They never count as a time for the whole route, but climbs and sprints that you ride in full count as usual. You can race any past ride that passed your start point.
 
 ### Drawing a route
 
-Press **Draw a route…** under the list of routes, click where you want to start and then click along the way. The line follows roads and paths unless you switch that off. **Close the loop** and **Same way back** bring you back to the start. The map, the place search and the roads come from OpenStreetMap services and the heights from the public Terrain Tiles, so those services see which places you look at. The heights are coarser than on the built-in routes: compared with the laser-measured heights of two of the Ironman courses, the climbing came out within about 8 percent, but single steep ramps can be off by several percent of grade.
+Press **Draw a route…** below the list of routes, click where you want to start and then click along the way. The line follows roads and paths unless you switch that off. **Close the loop** and **Same way back** bring you back to the start. The map, the place search and the roads come from OpenStreetMap services and the heights from the public Terrain Tiles, so those services see which places you look at. The heights are coarser than on the built-in routes: compared with the laser-measured heights of two of the Ironman courses, the climbing came out within about 8 percent, but single steep ramps can be off by several percent of grade.
 
 ## Riding with others
 
 ### Pace partners
 
-Pace partners ride at the W/kg you pick with your own weight and bike, so holding their watts keeps you together on every hill. The ride screen tells you when you are dropping off, and `G` brings the group back to you.
+Pace partners, under **More options** on the Ride page, ride at the W/kg you pick with your own weight and bike, so holding their watts keeps you together on every hill. The ride screen tells you when you are dropping off, and `G` brings the group back to you.
 
 ### Races
 
@@ -156,7 +164,7 @@ On the **Races** page, six races on different routes of about 20 or 45 minutes e
 
 ### Pacing plan
 
-Switch on **Show target watts** on the Ride page and choose an effort. The plan asks for more on climbs and less downhill, which is faster than even power for the same strain, and predicts your time with the same physics as the ride. The ride screen shows the target, the next change, and how far ahead of or behind the plan you are. Afterwards the summary draws your power against the target and lists, stretch by stretch, where you went over or under.
+On the Ride page, under **More options**, set **Pacing plan** to **Show target watts** and choose an effort. The plan asks for more on climbs and less downhill, which is faster than even power for the same strain, and predicts your time with the same physics as the ride. The ride screen shows the target, the next change, and how far ahead of or behind the plan you are. Afterwards the summary draws your power against the target and lists, stretch by stretch, where you went over or under.
 
 ### Race-day weather
 
@@ -246,7 +254,10 @@ Needs Node.js 22 or newer.
 npm ci
 npm start            # build and open the app
 npm test             # unit tests
+npm run test:coverage  # unit tests, and how much of src/shared and src/main they run (at least 95% of the lines)
+npm run lint         # looks for likely mistakes and circular imports
 npm run test:app     # rides in the real app (run `npm run build` first)
+npm run test:start   # the quick ways into a ride, in the real app
 npm run test:recovery  # cuts rides off in the real app and checks that they survive
 npm run test:garmin    # sends rides to a stand-in for Garmin Connect
 npm run check          # everything above, the way it has to pass before a merge
@@ -257,7 +268,7 @@ npm run release        # Windows installer on Linux; with `-- --publish` also th
 | Folder | What it holds |
 | --- | --- |
 | `src/shared` | Course geometry, physics, segments, ghosts, simulated riders, workouts, FIT and sensor formats. No screens or hardware. |
-| `src/main` | Desktop side: ANT+ stick, files, window. |
+| `src/main` | Desktop side: ANT+ stick, files, window. `ipc.ts` holds everything the screens can ask of it, with a check on each request; `src/shared/channels.ts` lists the names. |
 | `src/renderer` | Screens, Bluetooth and the 3D world. |
 | `src/renderer/public/world` | Riders, trees, surfaces and land heights, generated by `tools/graphics` and `tools/courses`. |
 | `courses` | Bundled courses and connected roads, generated by `tools/courses`. |
@@ -293,8 +304,9 @@ The routes are listed in `tools/courses/routes.py`, and each script takes route 
 - **Trees:** `build_trees.mjs` grows them with [EZ-Tree](https://github.com/dgreenheck/ez-tree) by Dan Greenheck (MIT).
 - **Surfaces and sky:** `build_textures.py` uses the pictures that come with EZ-Tree (bark from texturecan.com and Poly Haven) and a rock surface from the aframe-enviropacks package (MIT). It computes the asphalt, clouds, road wear, ripples and how matt each surface is. There are three skies: scattered clouds, low sun and overcast.
 - **Keeping up:** `pace.ts` watches how long the graphics card takes for a frame (`gpuClock.ts`). When that stays above 11 ms it lowers edge smoothing, shadow detail, grass and then sharpness step by step, and brings them back when there is room. Cards that can't be timed go by the frame rate. Each ride keeps its frame rate and the card's load, shown in its summary and under Settings. To see where the card's time goes, run `npm run build` and `node tests/app/measure.mjs` on a PC with a real graphics card.
+- **Starting quickly:** `World.open` asks the graphics driver for all shaders at once (`warm.ts`) and builds the land while the driver makes them. Pictures are unpacked on other threads (`unpack` in `assets.ts`). A material that is first added during a ride makes its frame wait for its shader. The list of rides is kept in `ride-list.json`, which is only a copy and can be deleted. `node tests/app/loading.mjs` times all of it after `npm run build`.
 - **Light and air:** `sunlight.ts` softens shadows with distance and shades the land under passing clouds, `post.ts` adds contact shadows, sunbeams and the colour grade, `mirror.ts` draws the reflections in lakes, and `particles.ts` the pollen, falling leaves and wheel spray. The colour grade of each weather is in `sky.ts`. The lighter graphics option in Settings leaves out all of these but the grade.
-- **Speed:** only trees and grass in view are drawn (`eyeline.ts`), and distant riders and bikes get lighter shapes (`simplify.ts`).
+- **Speed:** only trees and grass in view are drawn (`eyeline.ts`), and distant riders and bikes get lighter shapes (`simplify.ts`). The shadows of things that stand still are drawn once and kept for a few metres, so each frame only adds those of the riders (`shade.ts`): put anything new that moves and throws a shadow on the `MOVING` layer. Leaves are drawn twice, first unseen and then lit only where nothing hides them (`forest.ts`).
 
 Licence notices are in `src/renderer/public/world/LICENSES.txt`.
 

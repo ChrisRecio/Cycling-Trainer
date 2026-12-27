@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { adapt, easierThan, settle, wasTooHard } from '../src/shared/adapt';
-import { addDays, afterWorkout, cleanProgress, dateOf, layOut, planOf, putOff, ridesLeft, type PlanProgress } from '../src/shared/plans';
+import { addDays, afterWorkout, cleanProgress, dateOf, layOut, nextRide, planOf, putOff, ridesLeft, type PlanProgress } from '../src/shared/plans';
 import { aroundRace, buildRacePlan, layOutRace, RACE_KINDS, type RaceKind } from '../src/shared/racePlan';
 import type { SuggestRide } from '../src/shared/suggest';
 import { groupOf, LIBRARY } from '../src/shared/workoutLibrary';
@@ -8,6 +8,13 @@ import { groupOf, LIBRARY } from '../src/shared/workoutLibrary';
 const MONDAY = '2026-12-28';
 const build = (date: string, kind: RaceKind = 'long', tested = true, weekdays = [1, 3, 5]) => buildRacePlan({ name: 'Race', date, kind }, weekdays, MONDAY, tested)!;
 const at = (day: string) => { const d = dateOf(day); d.setHours(12); return d; };
+
+const ride = (day: string, o: Partial<SuggestRide> = {}): SuggestRide => ({
+  startedAt: at(day).toISOString(), seconds: 3000, distance: 25000, ascent: 0, kilojoules: 400, demo: false, stats: { weightedPower: 120, best: [], curve: [], powerSeconds: [] }, ...o,
+});
+const steps = (...shares: number[]) => shares.map((s) => ({ label: 'Interval', seconds: 600, asked: 180, average: Math.round(180 * s) }));
+const workout = (day: string, ...shares: number[]) => ride(day, { workout: { id: 'sweet-spot-3x10', name: 'Sweet spot 3 × 10', completed: true, ftpBefore: 200, steps: steps(...shares) } });
+const done = (p: PlanProgress, ...keys: string[]) => ({ ...p, done: keys });
 
 describe('a plan built back from a race', () => {
   it('fits any date and kind, with nothing on or after race day and no two rides on one day', () => {
@@ -64,13 +71,6 @@ describe('a plan built back from a race', () => {
 });
 
 describe('changing a plan to fit how it goes', () => {
-  const ride = (day: string, o: Partial<SuggestRide> = {}): SuggestRide => ({
-    startedAt: at(day).toISOString(), seconds: 3000, distance: 25000, ascent: 0, kilojoules: 400, demo: false, stats: { weightedPower: 120, best: [], curve: [], powerSeconds: [] }, ...o,
-  });
-  const steps = (...shares: number[]) => shares.map((s) => ({ label: 'Interval', seconds: 600, asked: 180, average: Math.round(180 * s) }));
-  const workout = (day: string, ...shares: number[]) => ride(day, { workout: { id: 'sweet-spot-3x10', name: 'Sweet spot 3 × 10', completed: true, ftpBefore: 200, steps: steps(...shares) } });
-  const done = (p: PlanProgress, ...keys: string[]) => ({ ...p, done: keys });
-
   it('has nothing to say when all goes well', () => {
     const p = done(build('2027-04-04'), '1.1');
     expect(adapt(p, [workout('2026-12-29', 1, 1, 0.97)], 200, at('2026-12-30'))).toBeNull();
@@ -139,5 +139,42 @@ describe('changing a plan to fit how it goes', () => {
     const { next } = adapt(p, [workout('2026-12-29', 0.8)], 200, at('2026-12-30'))!;
     const first = ridesLeft(next).find((r) => next.weeks![r.week].rides.join() !== p.weeks![r.week].rides.join() && !p.weeks![r.week].rides.includes(r.workoutId))!;
     expect(afterWorkout(next, first.workoutId, next.days![first.key]).done).toContain(first.key);
+  });
+});
+
+describe('a race plan and the calendar', () => {
+  it('leaves a plan that begins weeks from now alone when its first workout is ridden today', () => {
+    const p = build('2027-12-05'); // starts in May
+    const first = ridesLeft(p)[0].workoutId;
+    expect(afterWorkout(p, first, MONDAY)).toEqual(p);
+    expect(afterWorkout(p, first, addDays(p.race!.start, -1)).done).toEqual(['1.1']); // a day or two early counts
+  });
+
+  it('ticks off a ride of this week on another day, also when an earlier week was left unfinished', () => {
+    const p = done(build('2027-04-04'), '1.1', '1.2', '2.1', '2.2', '2.3'); // the first long ride was missed
+    const { days } = p;
+    expect(days!['3.2']).toBe('2027-01-14');
+    const id = p.weeks![2].rides[1];
+    expect(afterWorkout(p, id, '2027-01-13')).toMatchObject({ done: [...p.done, '3.2'], days: { '3.2': '2027-01-13' } });
+  });
+
+  it('goes on with this week when a missed ride was left as it is', () => {
+    const p = done(build('2027-04-04'), '1.1', '1.2');
+    expect(nextRide(p, '2027-01-02')!.key).toBe('1.3');
+    expect(nextRide(p, '2027-01-04')!.key).toBe('2.1');
+    expect(nextRide(p, '2027-01-07')!.key).toBe('2.2'); // planned for that day, although 2.1 was missed on Tuesday
+    expect(nextRide(p, '2027-01-08')!.key).toBe('2.1');
+    const other = layOut({ planId: 'raise-ftp', done: [] }, [1, 3, 5], MONDAY);
+    expect(nextRide(other, '2027-01-20')!.key).toBe('1.1'); // other plans wait for you
+  });
+
+  it('offers a change again when a ride that was moved is missed too', () => {
+    const p = build('2027-04-04');
+    const a = adapt(p, [ride('2026-12-28')], 200, at('2026-12-30'))!;
+    expect(a.next.days!['1.1']).toBe('2026-12-30');
+    const b = adapt(a.next, [ride('2026-12-28')], 200, at('2027-01-04'))!;
+    expect(b.changes.filter((c) => c.to.kind === 'left out')).toHaveLength(3);
+    const carried = adapt(layOut({ planId: 'raise-ftp', done: [] }, [1, 3, 5], MONDAY), [], 200, at('2027-01-04'))!.next;
+    expect(adapt(carried, [], 200, at('2027-01-11'))?.changes[0].to.kind).toBe('moved');
   });
 });

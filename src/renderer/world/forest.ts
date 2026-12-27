@@ -9,6 +9,7 @@ import { glsl, light, ORDER } from './sky';
 /** Trees: full models near the road, lighter models behind them, and pictures of themselves far away. */
 
 const NEAR = 46; // metres: full models
+const TWIGS = 26; // metres: every twig and the relief of the bark, where leaves hide the loss of them farther off
 const MIDDLE = 125; // metres: light models, then pictures
 const BLEND = 9;
 const VIEWS = 8;
@@ -83,11 +84,13 @@ const SWAY = `
   float wind = sin(time * 1.1 + stand.x * 0.05 + stand.z * 0.07) + 0.5 * sin(time * 2.3 + stand.x * 0.3);
   transformed.x += wind * reach * reach * 0.045;`;
 
-interface Pool { wood: THREE.InstancedMesh; leaves: THREE.InstancedMesh; count: number }
+/** `veil` is the leaves again, drawn first and unseen. */
+interface Pool { wood: THREE.InstancedMesh; leaves: THREE.InstancedMesh; veil: THREE.InstancedMesh; count: number }
 
 export class Forest {
   /** Broad-leaved trees and brush stand bare in winter. */
   private readonly bare = (m: Model) => look.leaves === 'bare' && m.group !== 'conifer';
+  private readonly twigs = look.leaves === 'bare' ? NEAR : TWIGS;
   readonly near = new THREE.Group(); // models around the rider, placed like a tile
   private readonly pools: Record<'near' | 'far', Pool>[] = [];
   private readonly picture: THREE.MeshStandardMaterial;
@@ -100,31 +103,38 @@ export class Forest {
     const bark: Record<string, Record<string, THREE.Material>> = { near: {}, far: {} };
     for (const n of Object.keys(a.bark)) {
       a.bark[n].wrapS = a.bark[n].wrapT = a.barkN[n].wrapS = a.barkN[n].wrapT = THREE.RepeatWrapping;
-      bark.near[n] = this.barkMaterial(n, 0, NEAR);
-      bark.far[n] = this.barkMaterial(n, NEAR, MIDDLE);
+      bark.near[n] = this.barkMaterial(n, 0, this.twigs);
+      bark.far[n] = this.barkMaterial(n, this.twigs, MIDDLE);
     }
-    const leaf = (level: 'near' | 'far', m: Model) => leaves[`${level}${look.leaves === 'turned' && m.group !== 'conifer'}`] ??= level === 'near' ? this.leafMaterial(0, NEAR, m) : this.leafMaterial(NEAR, MIDDLE, m);
+    const leaf = (level: 'near' | 'far', m: Model, veil = false) => leaves[`${level}${veil || (look.leaves === 'turned' && m.group !== 'conifer')}${veil}`]
+      ??= level === 'near' ? this.leafMaterial(0, NEAR, m, veil) : this.leafMaterial(NEAR, MIDDLE, m, veil);
     const leaves: Record<string, THREE.Material> = {};
     for (const m of a.models) {
       const pool = (level: 'near' | 'far', size: number): Pool => {
-        const make = (g: THREE.BufferGeometry, mat: THREE.Material) => {
-          const im = new THREE.InstancedMesh(g, mat, size);
+        const make = (g: THREE.BufferGeometry, mat: THREE.Material, veils?: THREE.InstancedMesh) => {
+          const im = new THREE.InstancedMesh(g, mat, veils ? 0 : size);
           im.count = 0;
           im.frustumCulled = false;
-          // The light models throw every shadow, including those of the full ones.
-          im.castShadow = level === 'far';
           if (level === 'far') {
             // Trees out of view come last in the list and are drawn only for the shadows they throw into it.
             im.onBeforeShadow = () => { im.count = im.userData.all as number; };
             im.onBeforeRender = () => { im.count = im.userData.seen as number; };
           }
-          im.receiveShadow = true;
-          im.renderOrder = ORDER.near;
-          im.setColorAt(0, new THREE.Color(1, 1, 1));
+          if (veils) {
+            im.instanceMatrix = veils.instanceMatrix;
+            im.renderOrder = ORDER.veil;
+          } else {
+            // The light models throw every shadow, including those of the full ones.
+            im.castShadow = level === 'far';
+            im.receiveShadow = true;
+            im.renderOrder = ORDER.near;
+            im.setColorAt(0, new THREE.Color(1, 1, 1));
+          }
           this.near.add(im);
           return im;
         };
-        return { wood: make(m.wood[level], bark[level][m.bark]), leaves: make(m.leaves[level], leaf(level, m)), count: size };
+        const l = make(m.leaves[level], leaf(level, m));
+        return { wood: make(m.wood[level], bark[level][m.bark]), leaves: l, veil: make(m.leaves[level], leaf(level, m, true), l), count: size };
       };
       this.pools.push({ near: pool('near', 90), far: pool('far', 420) });
     }
@@ -149,9 +159,14 @@ export class Forest {
     return snowcapped(m, 0.75, 0.1);
   }
 
-  private leafMaterial(from: number, to: number, of: Model): THREE.Material {
+  /**
+   * Leaves lie many layers deep, and lighting those that others hide was the dearest part of the picture. So a crown is drawn twice:
+   * first as a `veil`, which only finds out what is in front, and then in full where nothing hides it.
+   */
+  private leafMaterial(from: number, to: number, of: Model, veil: boolean): THREE.Material {
     const turned = look.leaves === 'turned' && of.group !== 'conifer';
-    const m = new THREE.MeshStandardMaterial({ map: this.a.leaves, alphaTest: 0.42, alphaToCoverage: true, roughness: 0.68, side: THREE.DoubleSide });
+    const m = new THREE.MeshStandardMaterial({ map: this.a.leaves, alphaTest: 0.42, alphaToCoverage: true, roughness: 0.68, side: THREE.DoubleSide,
+      ...(veil ? { colorWrite: false } : { depthWrite: false, polygonOffset: true, polygonOffsetUnits: -2 }) }); // a hair closer, so it never loses to its own veil
     m.onBeforeCompile = (s) => {
       s.uniforms.time = this.time;
       s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute float shade; varying float vShade; varying float vAway; uniform float time;')
@@ -172,9 +187,12 @@ export class Forest {
         .replace('#include <aomap_fragment>', `reflectedLight.indirectDiffuse *= vShade; reflectedLight.indirectSpecular *= 0.35 * vShade;
           reflectedLight.directDiffuse *= 0.45 + 0.55 * vShade; reflectedLight.directSpecular *= 0.45;`)
         .replace('#include <opaque_fragment>', `${glow(0.85)}\n#include <opaque_fragment>`);
+      // The veil needs the outline of the leaf and nothing after it.
+      if (veil) s.fragmentShader = s.fragmentShader.replace(/(#include <alphatest_fragment>)[^]*$/, '$1\n  gl_FragColor = diffuseColor;\n}');
     };
     m.defines = { ...m.defines, DAPPLED: '' };
-    m.customProgramCacheKey = () => `leaf${from}${turned}`;
+    m.customProgramCacheKey = () => `leaf${from}${turned}${veil}`;
+    if (veil) return m;
     return snowcapped(m, 0.8, 0.22);
   }
 
@@ -201,6 +219,7 @@ export class Forest {
           gl_FragColor = ${mode === 'color' ? 'vec4(sqrt(c.rgb), 1.0)' : 'vec4(normalize(vN).xz * 0.5 + 0.5, vS, 1.0)'};
         }`,
     });
+    const used: THREE.Material[] = [];
     const scene = new THREE.Scene();
     const holder = new THREE.Group();
     scene.add(holder);
@@ -213,6 +232,7 @@ export class Forest {
       renderer.clear();
       this.a.models.forEach((m, row) => {
         const mats = [shoot(this.a.bark[m.bark], mode, true), shoot(this.a.leaves, mode, false)];
+        used.push(...mats);
         holder.clear();
         holder.add(new THREE.Mesh(m.wood.near, mats[0]));
         if (!this.bare(m)) holder.add(new THREE.Mesh(m.leaves.near, mats[1]));
@@ -228,9 +248,9 @@ export class Forest {
           renderer.setRenderTarget(t);
           renderer.render(scene, cam);
         }
-        for (const x of mats) x.dispose();
       });
     }
+    for (const x of used) x.dispose(); // not before, because the last one takes its shader with it
     renderer.setRenderTarget(before.target);
     renderer.autoClear = before.auto;
     renderer.setClearColor(before.color, before.alpha);
@@ -368,8 +388,8 @@ export class Forest {
     this.slice = eye.version;
     this.near.userData.wx = x;
     this.near.userData.wy = y;
-    const counts = this.pools.map(() => ({ near: 0, far: 0 }));
-    const hidden: Tree[] = [];
+    const counts = this.pools.map(() => ({ wood: { near: 0, far: 0 }, leaves: { near: 0, far: 0 } }));
+    const hidden: { t: Tree; part: 'wood' | 'leaves' }[] = [];
     const m = new THREE.Matrix4();
     const q = new THREE.Quaternion();
     const up = new THREE.Vector3(0, 1, 0);
@@ -380,18 +400,18 @@ export class Forest {
     const slack = far ? 26 : 9;
     // How far a shadow lies on the ground for each metre of height.
     const lean = { x: -light.sun.x / light.sun.y, y: light.sun.z / light.sun.y };
-    const put = (t: Tree, level: 'near' | 'far') => {
+    const put = (t: Tree, part: 'wood' | 'leaves', level: 'near' | 'far') => {
       const pool = this.pools[t.kind][level];
-      const n = counts[t.kind][level];
+      const n = counts[t.kind][part][level];
       if (n >= pool.count) return;
       m.compose(p.set(t.x - x, t.z, -(t.y - y)), q.setFromAxisAngle(up, t.turn), s.set(t.scale, t.scale * t.tall, t.scale));
+      pool[part].setMatrixAt(n, m);
+      counts[t.kind][part][level] = n + 1;
+      if (part === 'wood') return;
       const { group } = this.a.models[t.kind];
       leafColour(group !== 'conifer', t.tint, t.seed, c);
       if (group === 'bush' && look.leaves !== 'turned') c.multiply(BRUSH_TINT);
-      pool.wood.setMatrixAt(n, m);
-      pool.leaves.setMatrixAt(n, m);
       pool.leaves.setColorAt(n, c);
-      counts[t.kind][level] = n + 1;
     };
     const around: { t: Tree; d: number }[] = [];
     for (const trees of tiles) {
@@ -406,18 +426,21 @@ export class Forest {
       const wide = radius * t.scale;
       const tall = height * t.scale * t.tall;
       const seen = eye.sees(t.x, t.y, wide);
-      if (seen && d < NEAR + slack) put(t, 'near');
-      if (seen && d > NEAR - BLEND - slack) put(t, 'far');
-      else if (seen || eye.seesShadow(t.x, t.y, lean.x * tall, lean.y * tall, wide)) hidden.push(t);
+      const shades = seen || eye.seesShadow(t.x, t.y, lean.x * tall, lean.y * tall, wide);
+      for (const [part, edge] of [['wood', this.twigs], ['leaves', NEAR]] as const) {
+        if (seen && d < edge + slack) put(t, part, 'near');
+        if (seen && d > edge - BLEND - slack) put(t, part, 'far');
+        else if (shades) hidden.push({ t, part });
+      }
     }
-    const seen = counts.map((n) => n.far);
-    for (const t of hidden) put(t, 'far');
+    const seen = counts.map((n) => ({ wood: n.wood.far, leaves: n.leaves.far }));
+    for (const { t, part } of hidden) put(t, part, 'far');
     this.pools.forEach((pool, i) => {
       for (const level of ['near', 'far'] as const) {
-        pool[level].leaves.visible = !this.bare(this.a.models[i]);
-        for (const im of [pool[level].wood, pool[level].leaves]) {
-          im.count = counts[i][level];
-          im.userData = { all: im.count, seen: level === 'far' ? seen[i] : im.count };
+        pool[level].leaves.visible = pool[level].veil.visible = !this.bare(this.a.models[i]);
+        for (const [im, part] of [[pool[level].wood, 'wood'], [pool[level].leaves, 'leaves'], [pool[level].veil, 'leaves']] as const) {
+          im.count = counts[i][part][level];
+          im.userData = { all: im.count, seen: level === 'far' ? seen[i][part] : im.count };
           im.instanceMatrix.needsUpdate = true;
           if (im.instanceColor) im.instanceColor.needsUpdate = true;
         }

@@ -4,6 +4,7 @@ import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { REMOTE_COMMANDS, type RemoteCommand, type RemoteState, type RemoteStatus } from '../shared/remote';
+import { readJson, writeAtomic } from './files';
 
 const FIRST_PORT = 8420;
 const PORTS = 10;
@@ -67,8 +68,7 @@ export class Remote {
 
   constructor(private readonly o: RemoteOptions) {
     this.file = path.join(o.dataDir, 'remote.json');
-    let saved: Partial<Saved> = {};
-    try { saved = JSON.parse(fs.readFileSync(this.file, 'utf8')) as Partial<Saved>; } catch { /* never used, or unreadable */ }
+    const saved = readJson<Partial<Saved>>(this.file) ?? {};
     this.saved = {
       on: saved.on === true, port: Number.isInteger(saved.port) ? saved.port! : FIRST_PORT,
       phones: Array.isArray(saved.phones) ? saved.phones.filter((p) => typeof p?.hash === 'string') : [],
@@ -121,8 +121,7 @@ export class Remote {
 
   private save(): void {
     try {
-      fs.writeFileSync(`${this.file}.tmp`, JSON.stringify(this.saved), { flush: true });
-      fs.renameSync(`${this.file}.tmp`, this.file);
+      writeAtomic(this.file, JSON.stringify(this.saved));
     } catch (e) { console.error('Could not save the paired phones:', e); }
   }
 
