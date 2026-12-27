@@ -65,7 +65,17 @@ export class WorkoutsTab {
     if (this.progress) this.progress = await window.api.savePlan(afterWorkout(this.progress, workoutId));
   }
 
-  private show(workoutId: string): void { this.selected = workoutId; this.openPlan = null; this.host.redraw(); }
+  /** The next ride of the plan being followed, if there is one left. */
+  nextInPlan(): { plan: string; week: number; workout: Workout } | null {
+    const next = this.progress && ridesThisWeek(this.progress)[0];
+    const workout = next && LIBRARY.find((w) => w.id === next.workoutId);
+    return workout ? { plan: planOf(this.progress)!.name, week: next!.week + 1, workout } : null;
+  }
+
+  /** Choose what the tab shows, without drawing it yet. */
+  open(workoutId: string): void { this.selected = workoutId; this.openPlan = null; this.draft = null; }
+
+  private show(workoutId: string): void { this.open(workoutId); this.host.redraw(); }
 
   private all(): Workout[] { return [...LIBRARY, ...this.own]; }
   private current(): Workout { return this.all().find((w) => w.id === this.selected) ?? LIBRARY[0]; }

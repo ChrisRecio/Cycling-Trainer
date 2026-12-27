@@ -12,7 +12,9 @@ h1, h2, h3, p, ul, ol { margin: 0; padding: 0; }
 h1 { font-size: 1.15rem; font-weight: 700; }
 .version { margin-left: .6rem; font-size: .8rem; font-weight: 400; color: var(--soft); }
 .chip.ready { color: #1d1a08; background: var(--gold); border-color: var(--gold); font-weight: 700; }
-.settings-layout { display: flex; flex-wrap: wrap; gap: 1rem; align-items: start; }
+.settings-layout { display: grid; grid-template-columns: repeat(auto-fit, minmax(330px, 1fr)); gap: 1rem; align-items: start; max-width: 1500px; }
+.settings-layout > div { display: grid; gap: 1rem; min-width: 0; }
+.settings-layout h2 { font-size: 1.15rem; }
 .profile { display: grid; gap: .8rem; justify-items: start; }
 .profile .options { width: 100%; }
 h2 { font-size: 1.6rem; font-weight: 700; }
@@ -34,7 +36,7 @@ button:disabled, select:disabled { opacity: .5; cursor: default; }
 input[type=color] { width: 5rem; height: 2.2rem; padding: 2px; background: none; border: 1px solid var(--soft); border-radius: 5px; }
 input[type=range] { accent-color: var(--gold); width: 100%; }
 label { display: grid; gap: .35rem; color: var(--soft); font-size: .92rem; }
-label output { color: var(--text); }
+label output, .percent { color: var(--text); font-variant-numeric: tabular-nums; }
 .row { display: flex; gap: .6rem; flex-wrap: wrap; }
 
 header { display: flex; align-items: center; gap: 2rem; padding: .7rem 1.5rem; border-bottom: 1px solid var(--line); flex: none; }
@@ -78,6 +80,9 @@ dialog.board { max-width: min(860px, 92vw); width: max-content; }
 .options { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 1.2rem; align-items: end; }
 .options > *, .options select { min-width: 0; max-width: 100%; }
 .go { display: flex; align-items: center; gap: .9rem; }
+/* Always in view, however long the page above it is. */
+.course-view > .go:not(:has(+ .plan-weeks)) { position: sticky; bottom: -1.3rem; background: var(--ground); margin: 0 -1.6rem; padding: .9rem 1.6rem; border-top: 1px solid var(--line); z-index: 1; }
+.panel.plan-next { display: flex; justify-content: space-between; align-items: center; padding: .7rem 1rem; }
 .go p { color: var(--soft); }
 
 .panel { background: var(--panel); border-radius: 10px; padding: 1.4rem; display: grid; gap: .9rem; align-content: start; justify-items: start; }
@@ -85,7 +90,7 @@ dialog.board { max-width: min(860px, 92vw); width: max-content; }
 .wide { grid-column: 1 / -1; }
 .found { list-style: none; width: 100%; }
 .found li { display: flex; justify-content: space-between; align-items: center; padding: .4rem 0; border-bottom: 1px solid var(--line); }
-.settings-form { max-width: 520px; justify-items: stretch; grid-template-columns: minmax(0, 1fr); }
+.settings-form { justify-items: stretch; grid-template-columns: minmax(0, 1fr); }
 .settings-form label { grid-template-columns: minmax(0, 1fr); }
 .check { display: flex; align-items: center; }
 .empty { color: var(--soft); }
@@ -198,10 +203,12 @@ section.ride { position: fixed; inset: 0; overflow: hidden; }
 .toasts { position: absolute; left: 50%; bottom: 10rem; transform: translateX(-50%); display: grid; gap: .5rem; justify-items: center; }
 .toast { background: var(--raised); padding: .7rem 1.3rem; border-radius: 0.5rem; font-size: 1.15rem; }
 .toast.gold { background: var(--gold); color: #1d1a08; font-weight: 700; }
-.hints { position: absolute; left: 1.375rem; bottom: 9.125rem; color: #fff; background: rgb(16 32 29 / .6); padding: .25rem .6rem; border-radius: 5px; font-size: .85rem; white-space: pre; }
+.hints { position: absolute; left: 1.375rem; bottom: 9.125rem; color: #fff; background: rgb(16 32 29 / .6); padding: .25rem .6rem; border-radius: 5px; font-size: .85rem; white-space: pre; display: flex; gap: 1rem; }
 .tuck { position: absolute; left: 1.375rem; bottom: 11.4rem; }
 .pause { position: absolute; inset: 0; display: grid; place-items: center; background: rgb(6 14 12 / .55); }
-.pause .panel { min-width: 18.75rem; justify-items: stretch; }
+.pause .panel { width: 24rem; justify-items: stretch; }
+.keys { list-style: none; display: grid; grid-template-columns: 1fr 1fr; gap: .3rem 1rem; color: var(--soft); font-size: .92rem; }
+.keys b { color: var(--text); }
 @media (max-width: 1360px) {
   .course-figure { grid-template-columns: minmax(0, 1fr) 320px; }
 }
