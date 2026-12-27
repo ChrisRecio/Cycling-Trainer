@@ -24,9 +24,17 @@ PEDAL_Z = 0.115
 PAD = np.array([0.465, 1.022, 0.088])    # elbow on the aero bars' arm pad
 GRIP = np.array([0.768, 1.052, 0.074])   # hand at the end of the aero bars, just outside them
 
+# How far each finger bends at its three joints: the first rests on the brake lever, the last holds the hood.
+CURL = {2: (30, 34, 22), 3: (44, 48, 30), 4: (52, 54, 34), 5: (54, 54, 34)}
+
 # Lean of each part of the spine. The head keeps its angle, so helmet and glasses only have to move with it.
-SPINE = {"pelvis": -36, "lumbar": -47, "thorax": -58, "chest": -62, "neck": -36, "neck2": -20, "head": -9}
+SPINE = {"pelvis": -26, "lumbar": -37, "thorax": -54, "chest": -65, "neck": -42, "neck2": -25, "head": -11}
 TUCK = {"pelvis": -44, "lumbar": -58, "thorax": -72, "chest": -77, "neck": -52, "neck2": -26, "head": -9}
+# Parts that move by themselves in the ride, each hanging from the one named after it. src/renderer/world/riderMotion.ts moves them.
+PARENTS = {"pelvis": None, "lumbar": "pelvis", "thorax": "lumbar", "chest": "thorax", "neck": "chest", "neck2": "neck", "head": "neck2"}
+for _s in "LR":
+    PARENTS |= {"clav" + _s: "chest", "uarm" + _s: "clav" + _s, "farm" + _s: "uarm" + _s, "hand" + _s: "farm" + _s}
+BONES = [*PARENTS, *(p + s for s in "LR" for p in ("thigh", "shin", "foot"))]
 
 BODIES = {
     "m": {
@@ -75,6 +83,12 @@ def about(axis, deg):
     k = np.array([[0, -a[2], a[1]], [a[2], 0, -a[0]], [-a[1], a[0], 0]])
     t = np.radians(deg)
     return np.eye(3) + np.sin(t) * k + (1 - np.cos(t)) * k @ k
+
+
+def quat(r):
+    """A rotation matrix as x, y, z, w, for turns of less than half a circle."""
+    w = np.sqrt(max(1e-9, 1 + np.trace(r))) / 2
+    return [float(v) for v in (np.array([r[2, 1] - r[1, 2], r[0, 2] - r[2, 0], r[1, 0] - r[0, 1]]) / (4 * w))] + [float(w)]
 
 
 def part_of(name):
@@ -305,7 +319,7 @@ def build(key, spec, meta, base, tmeta, tdata):
                 elbow = shoulder + unit(pad - shoulder) * np.linalg.norm(el - sh)
                 wrist = elbow + unit(grip - [0.075, 0, 0] - elbow) * np.linalg.norm(wr - el)
             else:
-                wrist = HOOD * [1, 1, side] + np.array([-0.07, 0.008, side * 0.004])
+                wrist = HOOD * [1, 1, side] + np.array([-0.028, -0.036, side * 0.021])
                 elbow = two_bone(shoulder, wrist, np.linalg.norm(el - sh), np.linalg.norm(wr - el), np.array([-0.35, -0.8, side * 0.55]))
             base_r = R["clav" + s]
             put("uarm" + s, align(base_r @ (el - sh), elbow - shoulder) @ base_r, sh, shoulder)
@@ -315,19 +329,22 @@ def build(key, spec, meta, base, tmeta, tdata):
             across = joint(f"finger5-1.{s}") - joint(f"finger2-1.{s}")
             rest_f = frame(knuckle - wr, across)
             want = (frame(np.array([0.97, -0.1, -side * 0.1]), np.array([-0.35, -0.94, side * 0.1])) if tuck
-                    else frame(np.array([0.93, -0.3, -side * 0.1]), np.array([-0.1, -0.6, side * 0.8])))
+                    else frame(np.array([0.97, -0.2, side * 0.0]), np.array([-0.1, -0.62, side * 0.78])))
             put("hand" + s, want @ rest_f.T, wr, lead("farm" + s, wr))
             for f in range(1, 6):
                 parent = "hand" + s
                 axis = unit(want[:, 2])
                 bend = 0
-                for seg, curl in enumerate((14, 18, 14) if f == 1 else (38, 48, 34), 1):
+                # Fingers side by side, not spread, and the thumb along the hood.
+                along = R["hand" + s] @ (joint(f"finger{f}-3.{s}") - joint(f"finger{f}-1.{s}"))
+                close = about(want[:, 1], (0.5 if f == 1 else 0.85) * np.degrees(np.arctan2(along @ want[:, 2], along @ want[:, 0])))
+                for seg, curl in enumerate((14, 18, 14) if f == 1 else CURL[f], 1):
                     j = joint(f"finger{f}-{seg}.{s}")
                     bend += curl
                     sign = -1 if s == "L" else 1
                     turn = about(axis, -sign * bend * (-1 if f == 1 else 1) * (0.4 if f == 1 else 1))
                     name = f"finger{f}-{seg}{s}"
-                    put(name, turn @ R["hand" + s], j, lead(parent, j))
+                    put(name, turn @ close @ R["hand" + s], j, lead(parent, j))
                     parent = name
             # Legs: bound in the middle of the stroke, which keeps the bends small either way.
             ankle, pitch = ankle_at(np.radians(-20))
@@ -354,10 +371,10 @@ def build(key, spec, meta, base, tmeta, tdata):
         seat = np.isin(main, ["pelvis", "thighL", "thighR"]) & (posed[:, 0] < SADDLE[0] + 0.16) & (np.abs(posed[:, 2]) < 0.075)
         posed[seat, 1] = np.maximum(posed[seat, 1], SADDLE[1] - 0.004)
         eyes = (lead("head", joint("eye.L")) + lead("head", joint("eye.R"))) / 2
-        return posed, at, legs, l1, l2, eyes
+        return posed, at, legs, l1, l2, eyes, R
 
-    posed, at, legs, l1, l2, eyes = pose(SPINE, False)
-    tucked, tucked_at, *_ = pose(TUCK, True)
+    posed, at, legs, l1, l2, eyes, turn = pose(SPINE, False)
+    tucked, tucked_at, *_, tucked_turn = pose(TUCK, True)
 
     # ---- textures ----
     skin = Image.open(SRC / "textures" / f"{spec['skin']}.jpg").convert("RGB").resize((SIZE, SIZE), Image.LANCZOS)
@@ -489,31 +506,38 @@ def build(key, spec, meta, base, tmeta, tdata):
     uniq, inverse = np.unique(pairs, axis=0, return_inverse=True)
     q = inverse.reshape(-1, 4)
     index = np.concatenate([q[:, [0, 1, 2]], q[:, [0, 2, 3]]])
-    nrm, tucked_nrm = normals(posed), normals(tucked)
-    group = np.zeros((body, 7))  # still body, then thigh, shin and foot for each side
+    nrm = normals(posed)
+    bone = {p: i for i, p in enumerate(BONES)}
+    group = np.zeros((body, len(BONES)))
     for p, i in pid.items():
-        g = 0
-        for s, o in (("L", 1), ("R", 4)):
-            if p in ("thigh" + s, "shin" + s, "foot" + s):
-                g = o + ("thigh" + s, "shin" + s, "foot" + s).index(p)
-        group[:, g] += W[:, i]
+        group[:, bone["hand" + p[-1] if p.startswith("finger") else p]] += W[:, i]  # a closed hand moves as one
     order = np.argsort(-group, 1)[:, :4]
     top4 = np.take_along_axis(group, order, 1)
     top4 /= top4.sum(1, keepdims=True)
     order = np.where(top4 > 0.002, order, 0)
+    share = np.round(top4 * 255)
+    share[:, 0] += 255 - share.sum(1)  # anything but a full sum would pull the skin towards the ground
+    joints = {p: {"parent": up, "at": at[p].tolist(), "tuckAt": tucked_at[p].tolist(), "tuckTurn": quat(tucked_turn[p] @ turn[p].T)}
+              for p, up in PARENTS.items()}
+    if "--debug" in sys.argv:
+        moved = np.zeros_like(posed)
+        for p, i in bone.items():
+            j = joints.get(p)
+            w = (top4 * (order == i)).sum(1)[:, None]
+            moved += w * ((posed - at[p]) @ (tucked_turn[p] @ turn[p].T).T + tucked_at[p] if j else posed)
+        off = np.linalg.norm(moved - tucked, axis=1)
+        print(key, "tuck by bones is off by", np.round(np.percentile(off, [50, 90, 99, 100]) * 1000, 1), "mm")
     v = uniq[:, 0]
     write_pack(OUT / f"rider-{key}.pack", {
         "legs": legs, "l1": float(l1), "l2": float(l2), "ankle": ANKLE.tolist(),
-        "head": at["head"].tolist(), "headTilt": SPINE["head"],
+        "joints": joints, "headTilt": SPINE["head"],
         "skull": head_box(posed, main, at["head"], SPINE["head"]),
         "eyes": eyes.tolist(),
-        "tuckHead": tucked_at["head"].tolist(),
         "bike": {"bb": BB.tolist(), "crank": CRANK, "hood": HOOD.tolist(), "saddle": SADDLE.tolist(), "pedalZ": PEDAL_Z},
     }, {
         "position": posed[v].astype("<f4"), "normal": np.round(nrm[v] * 32767).astype("<i2"),
-        "tuckPosition": tucked[v].astype("<f4"), "tuckNormal": np.round(tucked_nrm[v] * 32767).astype("<i2"),
         "uv": uvs[uniq[:, 1]].astype("<f4"), "skin": order[v].astype("u1"),
-        "weight": np.round(top4[v] * 255).astype("u1"), "index": index.astype("<u2"),
+        "weight": share[v].astype("u1"), "index": index.astype("<u2"),
     })
     print(key, len(v), "vertices", len(index), "triangles")
 
