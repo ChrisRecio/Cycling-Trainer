@@ -54,7 +54,9 @@ const workouts = new WorkoutsTab({
 const choice = { courseId: '', laps: 1, start: 0, ghostId: '' };
 const root = document.getElementById('app')!;
 
-const course = () => courses.find((c) => c.file.id === choice.courseId) ?? courses[0];
+/** The course to show when none was chosen, or the chosen one is gone. */
+const firstCourse = () => courses.find((c) => c.file.id === 'ironman-lake-placid') ?? courses[0];
+const course = () => courses.find((c) => c.file.id === choice.courseId) ?? firstCourse();
 
 function selectCourse(c: Course): void {
   choice.courseId = c.file.id;
@@ -275,7 +277,7 @@ function rideTab(): HTMLElement {
           class: 'danger', onClick: () => confirmDelete(`Remove "${c.file.name}"? Rides on it stay, but can no longer be raced or exported.`, 'Remove route', async () => {
             await window.api.deleteCourse(c.file.id);
             await loadCourses();
-            selectCourse(courses[0]);
+            selectCourse(firstCourse());
             render();
           }),
         }, 'Remove') : null),
@@ -937,8 +939,7 @@ async function main(): Promise<void> {
   await loadCourses();
   await workouts.load();
   rides = await window.api.rides();
-  const listed = (id: string) => courses.find((c) => c.file.id === id);
-  selectCourse(listed(settings.courseId) ?? listed('ironman-lake-placid') ?? courses[0]);
+  selectCourse(courses.find((c) => c.file.id === settings.courseId) ?? firstCourse());
   window.addEventListener('resize', () => { if (tab === 'ride' || tab === 'workouts') refresh(); });
   render();
   const cutOff = await window.api.recovered();
