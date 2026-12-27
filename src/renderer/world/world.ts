@@ -6,7 +6,7 @@ import { drawnLook, HAIRS, HELMETS, JERSEYS, SKINS } from '../../shared/riderLoo
 import type { Season } from '../../shared/timeOfYear';
 import type { RideSession } from '../../shared/session';
 import type { Weather } from '../../shared/weather';
-import { loadPack, loadTexture } from './assets';
+import { loadPack, loadTexture, packAgain, unpack } from './assets';
 import { hasAeroBars, WHEEL_R, WHEELS } from './bike';
 import { Cyclist, loadRiders, type CyclistLook, type RiderAssets } from './cyclist';
 import { Eyeline } from './eyeline';
@@ -28,6 +28,7 @@ import { installSnow, look, setSeason } from './season';
 import { haze, installHaze, light, ORDER, setWeather, Sky } from './sky';
 import { fitShadow, installSunlight, worldAt } from './sunlight';
 import { archMaker, type ArchMaker, buildArches, dropArch, segmentArches, type Sign, Village } from './village';
+import { shadersReady } from './warm';
 import { Water } from './water';
 
 const FOV = 55; // degrees, up and down
@@ -64,13 +65,13 @@ export interface Director { aim(rider: Placed, world: World): Shot | View }
 const SURFACES = ['grass', 'grass-normal', 'litter', 'litter-normal', 'rock', 'rock-normal', 'asphalt', 'asphalt-normal', 'gravel', 'gravel-normal', 'roadwear', 'noise', 'ripples', 'rough', 'rough-road', 'clouds', 'clouds-low', 'clouds-grey'] as const;
 const PICTURES = new Set<string>(['grass', 'litter', 'rock', 'asphalt', 'gravel']); // colours; the rest are data
 
-export interface WorldAssets { riders: RiderAssets; forest: ForestAssets; surface: Record<(typeof SURFACES)[number], THREE.Texture>; land: HeightModel | null; landmarks: LandmarkData | null }
+export interface WorldAssets { riders: RiderAssets; forest: ForestAssets; surface: Record<(typeof SURFACES)[number], THREE.Texture>; land: HeightModel | null; landmarks: LandmarkData | null; unpacked: Promise<void> }
 
 let landmarks: Promise<LandmarkData | null> | null = null;
-let shared: Promise<Omit<WorldAssets, 'land' | 'landmarks'>> | null = null;
+let shared: Promise<Omit<WorldAssets, 'land' | 'landmarks' | 'unpacked'>> | null = null;
 
-/** Reads everything the ride draws. The big parts are kept for the next ride. */
-export async function loadWorld(course: Course): Promise<WorldAssets> {
+/** The parts that every course needs. */
+function loadShared(): NonNullable<typeof shared> {
   shared ??= Promise.all([
     loadRiders(), loadForest((n, color) => loadTexture(n, { color })),
     Promise.all(SURFACES.map((n) => loadTexture(n, { color: PICTURES.has(n), repeat: !n.startsWith('clouds'), anisotropy: 12 }))),
@@ -78,11 +79,26 @@ export async function loadWorld(course: Course): Promise<WorldAssets> {
     riders, forest, surface: Object.fromEntries(SURFACES.map((n, i) => [n, list[i]])) as WorldAssets['surface'],
   }));
   shared.catch(() => { shared = null; });
+  return shared;
+}
+
+/** Reads what every course needs while there is nothing else to do, so that a ride starts sooner. */
+export function loadAhead(): void { requestIdleCallback(() => { loadShared().catch(() => { /* the ride tries again, and says so */ }); }, { timeout: 5000 }); }
+
+/** Reads everything the ride draws. The big parts are kept for the next ride. */
+export async function loadWorld(course: Course): Promise<WorldAssets> {
   const { id } = course.file;
   // Bundled courses can come with measured land around the road. Without it, hills are made up from the road's own heights.
-  const land = await loadPack<Omit<HeightModel, 'decimetres' | 'trees' | 'bare'>>(`land-${id}`).catch(() => null);
+  const reading = loadPack<Omit<HeightModel, 'decimetres' | 'trees' | 'bare'>>(`land-${id}`).catch(() => null);
   landmarks ??= fetch('./world/landmarks.json').then((r) => r.json() as Promise<LandmarkData>).catch(() => null);
-  return { ...await shared, landmarks: await landmarks, land: land && { ...land.meta, ...land.arrays } as HeightModel | null };
+  const parts = await loadShared();
+  // The trees are photographed as soon as the world is made. The rest is unpacked while the land is built.
+  const { leaves, bark, barkN } = parts.forest;
+  const first = unpack([leaves, ...Object.values(bark)]);
+  const unpacked = unpack([...Object.values(barkN), ...Object.values(parts.riders).flatMap((b) => [b.color, b.mask, b.bump]), ...SURFACES.filter((n) => !n.startsWith('clouds')).map((n) => parts.surface[n])]);
+  const land = await reading;
+  await first;
+  return { ...parts, landmarks: await landmarks, land: land && { ...land.meta, ...land.arrays } as HeightModel | null, unpacked };
 }
 
 interface Tile { group: THREE.Group; cells: number; planted: boolean; grid: HeightGrid; trees: Tree[]; drives: Drive[]; strip: THREE.Mesh | null }
@@ -157,7 +173,7 @@ export class World {
   private readonly resize: ResizeObserver;
 
   /** `course` is the road the world is built around. The ride may take its own way over it. */
-  constructor(private readonly course: Course, session: Shown, private readonly host: HTMLElement, assets: WorldAssets, detail: Detail = 'full', mine: CyclistLook, private readonly weather: Weather = 'day', season: Season = 'summer') {
+  constructor(private readonly course: Course, session: Shown, private readonly host: HTMLElement, private readonly assets: WorldAssets, detail: Detail = 'full', mine: CyclistLook, private readonly weather: Weather = 'day', season: Season = 'summer') {
     setSeason(course.file.theme, season); // both before anything that writes a shader
     setWeather(weather);
     installHaze();
@@ -322,6 +338,26 @@ export class World {
       shadow.map = null; // made again with the next frame
     }
     if (q.sharpness !== before.sharpness) this.fit();
+  }
+
+  /**
+   * Builds the start of a ride and draws its first frame. The graphics driver makes its shaders while the land is
+   * built here and the pictures are unpacked elsewhere, so none of them waits for another.
+   */
+  async open(session: Shown): Promise<void> {
+    const p = session.course.centre(session.distance);
+    // A little of everything first, so that nearly every material is there to be made ready.
+    this.streamTiles(p.x, p.y, 1);
+    this.streamFar(p.x, p.y, 1);
+    this.streamRoad(session, 1);
+    const spare = this.post.prepare(this.scene, this.camera);
+    this.preload(session);
+    if (this.mirror) this.water.choose(this.water.meshes[0].mesh); // a lake that mirrors has a shader of its own
+    spare.push(...this.post.prepare(this.scene, this.camera)); // whatever came with the rest
+    await Promise.all([this.assets.unpacked, shadersReady(this.renderer)]);
+    this.render(session, 0);
+    packAgain();
+    for (const m of spare) m.dispose();
   }
 
   /** Build everything in view at once, for the start of a ride. */

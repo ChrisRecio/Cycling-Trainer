@@ -40,7 +40,7 @@ import { rideCurve } from './ui/powerCurve';
 import { goalText, trainingView } from './ui/training';
 import { localVoices, onVoices, pickVoice, Voice } from './ui/voice';
 import { WorkoutsTab } from './ui/workouts';
-import { loadWorld, type WorldAssets } from './world/world';
+import { loadAhead, loadWorld, type WorldAssets } from './world/world';
 
 declare global { interface Window { api: Api; reconnectBle: (kind: SavedDevice['kind']) => Promise<void> } }
 
@@ -699,12 +699,14 @@ async function openRide(c: Course, assets: WorldAssets, demo: boolean, workout?:
       ...(plan && { pacing: plan.record(fuel) }),
     },
   });
-  riding = new RideScreen({
+  const screen = new RideScreen({
     session, plan, fuel, course: path, scenery: c, assets, settings: { ...settings, weather: scene.weather, timeOfYear: scene.season }, devices, demo,
     times: new Map([...leaderboards(rides, c.file.id)].map(([id, board]) => [id, board.map((e) => e.seconds)])),
     onSettings: save,
     onDone: (ride) => void finishRide(ride),
   });
+  await screen.start();
+  riding = screen;
   (window as unknown as { __ride: unknown }).__ride = riding;
   root.replaceChildren();
 }
@@ -1277,6 +1279,7 @@ async function main(): Promise<void> {
   render();
   const cutOff = await window.api.recovered();
   if (cutOff) offerToContinue(cutOff);
+  loadAhead();
   await devices.connectAnt();
 }
 

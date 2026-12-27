@@ -24,7 +24,9 @@ export async function openReplay(ride: Ride, scenery: Course, settings: Settings
   try {
     const assets = await loadWorld(scenery);
     await new Promise((done) => { setTimeout(done, 50); }); // so the message shows before the world is built
-    return new Replay(ride, scenery, settings, assets);
+    const replay = new Replay(ride, scenery, settings, assets);
+    await replay.start();
+    return replay;
   } finally { wait.remove(); }
 }
 
@@ -96,12 +98,17 @@ export class Replay {
         ride.race && !field ? h('p', { class: 'small' }, 'The riders you raced cannot be shown, because this ride does not hold enough to place them exactly.') : null));
     // After a click the keys belong to the replay again, so Space does not press the same button.
     this.controls.addEventListener('click', (e) => { if (e.detail && e.target instanceof HTMLButtonElement) e.target.blur(); });
+    this.el.style.visibility = 'hidden'; // until there is something to see
     document.body.append(this.el);
     this.world = new World(scenery, this.playback, this.host, assets, settings.graphics, ownLook(settings),
       scene?.weather ?? pickWeather(settings.weather), scene?.season ?? pickSeason(settings.timeOfYear, scenery.file.points[0][1], new Date(ride.startedAt)));
     this.world.director = this.cameras;
-    this.world.preload(this.playback);
     this.film('auto');
+  }
+
+  async start(): Promise<void> {
+    await this.world.open(this.playback);
+    this.el.style.visibility = '';
     window.addEventListener('keydown', this.key);
     this.behind.inert = true;
     this.resize.observe(this.profile);
