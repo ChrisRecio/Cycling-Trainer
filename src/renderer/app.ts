@@ -15,7 +15,7 @@ import { LIBRARY } from '../shared/workoutLibrary';
 import { VOLUMES } from '../shared/sounds';
 import { Devices, type Link } from './devices';
 import { dot, drawMap, drawProfile, drawSteps, drawTrace } from './ui/charts';
-import { SEASONS, type SeasonChoice } from '../shared/season';
+import { SEASONS, type SeasonChoice } from '../shared/timeOfYear';
 import { WEATHERS, type WeatherChoice } from '../shared/weather';
 import { FTP_RANGE, onTarget, WorkoutRun, type StepResult, type Workout } from '../shared/workout';
 import { fmt, h, numberField, percentField, setUnits } from './ui/dom';

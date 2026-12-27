@@ -2,7 +2,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { afterEach, describe, expect, it } from 'vitest';
 import * as THREE from 'three';
 import { Course } from '../src/shared/course';
-import { isSeason, pickSeason } from '../src/shared/season';
+import { isSeason, pickSeason } from '../src/shared/timeOfYear';
 import { installHaze, light, setWeather } from '../src/renderer/world/sky';
 import { installSnow, leafColour, look, lookOf, setSeason, snowAt, snowcapped } from '../src/renderer/world/season';
 import { installSunlight } from '../src/renderer/world/sunlight';

@@ -134,7 +134,7 @@ export class Landmarks {
       mesh.castShadow = mesh.receiveShadow = true;
       group.add(mesh);
     }
-    group.add(...extra);
+    if (extra.length) group.add(...extra);
     this.groups.push(group);
     return group;
   }

@@ -7,7 +7,7 @@ import type { PaceState } from '../../shared/pace';
 import type { RemoteCommand, RemoteState } from '../../shared/remote';
 import type { RiderInput, RideSession } from '../../shared/session';
 import type { Heard } from '../../shared/sounds';
-import { pickSeason } from '../../shared/season';
+import { pickSeason } from '../../shared/timeOfYear';
 import { pickWeather } from '../../shared/weather';
 import { lengthOf, onTarget, previewBlocks, SCALE, type RunEvent } from '../../shared/workout';
 import type { Devices, Link } from '../devices';

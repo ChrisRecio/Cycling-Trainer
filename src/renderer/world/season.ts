@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import type { Season } from '../../shared/season';
+import type { Season } from '../../shared/timeOfYear';
 import { hash, smoothstep } from './noise';
 
 /** What the time of year does to the land. Every kind of country has its own seasons. */

@@ -11,7 +11,7 @@ import type { SegmentEffort } from './segments';
 import type { PlanProgress } from './plans';
 import type { Volumes } from './sounds';
 import type { RideStats, WeeklyGoal } from './training';
-import type { SeasonChoice } from './season';
+import type { SeasonChoice } from './timeOfYear';
 import type { WeatherChoice } from './weather';
 import type { RunState, Workout } from './workout';
 

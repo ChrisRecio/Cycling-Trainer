@@ -3,7 +3,7 @@ import type { Settings } from '../../shared/api';
 import { botBike } from '../../shared/bikes';
 import type { Course } from '../../shared/course';
 import { drawnLook, HAIRS, HELMETS, JERSEYS, SKINS } from '../../shared/riderLook';
-import type { Season } from '../../shared/season';
+import type { Season } from '../../shared/timeOfYear';
 import type { RideSession } from '../../shared/session';
 import type { Weather } from '../../shared/weather';
 import { loadPack, loadTexture } from './assets';

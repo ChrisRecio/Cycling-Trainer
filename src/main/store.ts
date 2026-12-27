@@ -13,7 +13,7 @@ import type { SegmentEffort } from '../shared/segments';
 import { finishOf } from '../shared/session';
 import { VOLUMES, type Volumes } from '../shared/sounds';
 import { GOAL_MAX, rideStats, type WeeklyGoal } from '../shared/training';
-import { isSeason } from '../shared/season';
+import { isSeason } from '../shared/timeOfYear';
 import { isWeather } from '../shared/weather';
 import { cleanWorkout, FTP_RANGE, WorkoutRun, type RunState, type Workout } from '../shared/workout';
 
