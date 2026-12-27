@@ -8,7 +8,7 @@ import type { Heard } from '../../shared/sounds';
 import { pickWeather } from '../../shared/weather';
 import { lengthOf, onTarget, previewBlocks, SCALE, type RunEvent } from '../../shared/workout';
 import type { Devices, Link } from '../devices';
-import { LANE, World, type WorldAssets } from '../world/world';
+import { LANE, ownLook, World, type WorldAssets } from '../world/world';
 import { dot, drawEffort, drawHeart, drawMap, drawProfile, drawWorkout, effortColor, gradeColor, zoneName } from './charts';
 import { fmt, h, percentField } from './dom';
 import { RideSound } from './sound';
@@ -128,8 +128,7 @@ export class RideScreen {
       this.hintBar,
       this.pauseMenu);
     document.body.append(this.el);
-    this.world = new World(course, session, host, o.assets, o.settings.graphics,
-      { bike: o.settings.bike, frame: Number.parseInt(o.settings.bikeColor.slice(1), 16) }, weather);
+    this.world = new World(course, session, host, o.assets, o.settings.graphics, ownLook(o.settings), weather);
     this.sound = new RideSound(new AudioContext(), o.settings.volumes, weather, o.settings.loudness);
     this.tuckButton.hidden = !this.world.canTuck;
     this.world.preload(session.distance);
@@ -281,7 +280,7 @@ export class RideScreen {
       [!!session.workout?.adjustable && 'N', 'next step'], [!!session.workout?.adjustable && 'T', 'trainer hold on or off'],
       [!this.inWorkout && 'L', 'hold power'],
       [this.world.canTuck && 'A', 'aero bars'], [!!session.pace && 'G', 'bring group back'],
-      ['C', 'camera'], ['H', 'hide numbers'], ['F', 'frame rate'], ['F11', 'full screen'], ['Esc', 'pause'],
+      ['C', 'camera'], ['P', 'photo'], ['H', 'hide numbers'], ['F', 'frame rate'], ['F11', 'full screen'], ['Esc', 'pause'],
     ];
     return list.filter((k): k is [string, string] => !!k[0]);
   }
@@ -342,6 +341,7 @@ export class RideScreen {
       if (!e.repeat) this.workoutKey(e.key.toLowerCase());
     } else if (e.key.toLowerCase() === 'a') { if (!e.repeat) this.toggleTuck(); }
     else if (e.key.toLowerCase() === 'c') this.world.nextView();
+    else if (e.key.toLowerCase() === 'p') { if (!e.repeat) void this.takePhoto(); }
     else if (e.key.toLowerCase() === 'e' && this.o.session.workout?.inRamp && !this.o.session.paused) this.finishRamp();
     else if (e.key.toLowerCase() === 'g' && this.o.session.pace) this.o.session.pace.rejoin(this.o.session.distance, this.o.session.speed);
     else if (e.key.toLowerCase() === 'h') this.el.classList.toggle('bare');
@@ -354,6 +354,19 @@ export class RideScreen {
     else return;
     e.preventDefault();
   };
+
+  private async takePhoto(): Promise<void> {
+    try {
+      const photo = this.world.photo(this.o.session);
+      const flash = h('div', { class: 'flash' });
+      this.el.append(flash);
+      setTimeout(() => flash.remove(), 400);
+      await window.api.savePhoto(new Uint8Array(await (await photo).arrayBuffer()), this.o.course.file.name);
+      this.toast('Photo saved in your Pictures folder, under Cycling Trainer');
+    } catch {
+      this.toast('The photo could not be saved. Check that your disk has free space.');
+    }
+  }
 
   private toggleTuck(): void {
     this.tuckButton.blur(); // so Space and Enter do not press it again

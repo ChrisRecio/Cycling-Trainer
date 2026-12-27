@@ -11,6 +11,9 @@ const MIDDLE = 125; // metres: light models, then pictures
 const BLEND = 9;
 const VIEWS = 8;
 const CELL = 256;
+const BRUSH = 44; // metres from the road where brush fills the edge of the woods
+
+const BRUSH_TINT = new THREE.Color(0.82, 0.8, 0.5);
 
 interface Kind { name: string; group: 'conifer' | 'broad' | 'bush'; bark: 'oak' | 'pine' | 'birch'; height: number; radius: number }
 interface Model extends Kind {
@@ -46,7 +49,7 @@ export async function loadForest(texture: (name: string, color: boolean) => Prom
       g.setIndex(new THREE.BufferAttribute(at('index'), 1));
       return g;
     };
-    return { ...k, wood: { near: wood('near'), far: wood('far') }, leaves: { near: leaf('near'), far: leaf('far') } };
+    return { ...k, wood: { near: wood(k.group === 'bush' ? 'far' : 'near'), far: wood('far') }, leaves: { near: leaf('near'), far: leaf('far') } };
   });
   const by = (list: THREE.Texture[]) => Object.fromEntries(names.map((n, i) => [n, list[i]]));
   return { models, leaves, bark: by(bark), barkN: by(barkN) };
@@ -313,11 +316,14 @@ export class Forest {
         const x = ox + (i + hash(gx, gy)) * GRID;
         const y = oy + (j + hash(gy, gx + 7)) * GRID;
         const r = hash(gx + 31, gy + 57);
-        if (r > 0.64 && r < 0.8) continue; // bare whatever the forest, so skip the sums
+        // Bare whatever the forest, so skip the sums, unless brush grows along the edge of the woods.
+        const brush = r > 0.64 && r < 0.8;
+        if (brush && !this.ground.roadside(x, y, BRUSH)) continue;
         const g = this.ground.sample(x, y);
         const forest = this.ground.forest(x, y, g.roadDistance);
         const edge = forest * (1 - forest) * 4;
-        const isBush = r > 1 - 0.02 - edge * 0.16;
+        if (brush && (forest < 0.35 || r > 0.64 + 0.13 * smoothstep(BRUSH, 20, g.roadDistance))) continue;
+        const isBush = brush || r > 1 - 0.02 - edge * 0.16;
         if (!isBush && r > 0.008 + forest * 0.62) continue;
         if (g.roadDistance < (isBush ? 7.5 : 10.5 + 3 * hash(gx, gy + 3)) || g.lake) continue;
         const pines = smoothstep(0.25, 0.75, noise(x / 260, y / 260 + 8) * 0.75 + noise(x / 60 + 4, y / 60) * 0.25);
@@ -356,6 +362,7 @@ export class Forest {
         const d = Math.sqrt(d2);
         m.compose(p.set(t.x - x, t.z, -(t.y - y)), q.setFromAxisAngle(up, t.turn), s.set(t.scale, t.scale * t.tall, t.scale));
         c.setRGB(0.8 + 0.34 * t.tint, 0.86 + 0.2 * t.tint, 0.84 + 0.04 * t.tint);
+        if (this.a.models[t.kind].group === 'bush') c.multiply(BRUSH_TINT);
         for (const level of ['near', 'far'] as const) {
           if (level === 'near' && d > NEAR + slack) continue;
           const pool = this.pools[t.kind][level];

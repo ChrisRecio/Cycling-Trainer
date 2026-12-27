@@ -8,7 +8,7 @@ import { HALF } from './road';
 
 /** What people have built along the road: houses, power lines and course arches. */
 
-function canvas(w: number, h: number, draw: (g: CanvasRenderingContext2D) => void): THREE.Texture {
+export function canvas(w: number, h: number, draw: (g: CanvasRenderingContext2D) => void): THREE.Texture {
   const c = document.createElement('canvas');
   c.width = w;
   c.height = h;

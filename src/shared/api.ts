@@ -1,5 +1,6 @@
 import type { BikeId } from './bikes';
 import { CDA, CRR } from './physics';
+import { DEFAULT_LOOK, type RiderLook } from './riderLook';
 import type { CourseFile } from './course';
 import type { TrainerData, TrainerLoad } from './fec';
 import type { EffortStats, Ride, RideHeader, RideSamples, RideSummary } from './rides';
@@ -56,6 +57,7 @@ export interface Settings {
   /** The look of your own bike in the ride. */
   bike: BikeId;
   bikeColor: string;
+  look: RiderLook;
   devices: SavedDevice[];
   /** Taken off the ride screen. Kept this way round so a number added later shows. */
   hidden: RideNumber[];
@@ -67,7 +69,7 @@ export interface Settings {
 }
 
 export const DEFAULT_SETTINGS: Settings = {
-  riderKg: 75, bikeKg: 9, cda: CDA, crr: CRR, drafting: false, ftp: 200, units: 'metric', trainerFeel: 1, bots: 14, paceWkg: 0, sound: true, loudness: 1, volumes: { road: 0.6, bike: 0.6, riders: 0.6, nature: 0.6 }, graphics: 'full', weather: 'day', bike: 'triathlon', bikeColor: '#1d5f7a', devices: [], hidden: [], profileSet: false, courseId: '', weeklyGoal: { unit: 'hours', amount: 0 },
+  riderKg: 75, bikeKg: 9, cda: CDA, crr: CRR, drafting: false, ftp: 200, units: 'metric', trainerFeel: 1, bots: 14, paceWkg: 0, sound: true, loudness: 1, volumes: { road: 0.6, bike: 0.6, riders: 0.6, nature: 0.6 }, graphics: 'full', weather: 'day', bike: 'triathlon', bikeColor: '#1d5f7a', look: DEFAULT_LOOK, devices: [], hidden: [], profileSet: false, courseId: '', weeklyGoal: { unit: 'hours', amount: 0 },
 };
 
 export type AntEvent =
@@ -117,6 +119,8 @@ export interface Api {
   endRide(ride: Ride): Promise<SavedRide | null>;
   /** The ride that was cut off last time and has since been saved. Answers once. */
   recovered(): Promise<RecoveredRide | null>;
+  /** The rider has answered, so it is not offered again. */
+  recoveredSeen(): Promise<void>;
   /** The window is closing and the rider chose to end the ride. */
   onEndRide(fn: () => void): void;
   updateStatus(): Promise<UpdateStatus>;
@@ -126,6 +130,10 @@ export interface Api {
   setUpdateKey(key: string): Promise<void>;
   installUpdate(): Promise<void>;
   showFit(rideId: string): Promise<boolean>;
+  /** Saves a JPEG picture of the ride and answers where it went. */
+  savePhoto(jpeg: Uint8Array, courseName: string): Promise<string>;
+  /** Opens the folder with the photos of rides. */
+  showPhotos(): Promise<void>;
   antScan(): Promise<void>;
   antConnect(): Promise<void>;
   antStop(): Promise<void>;

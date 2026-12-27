@@ -5,7 +5,7 @@ A single-player Windows game for riding real courses on a smart trainer. The roa
 - **Courses:** Ironman Lake Placid and Ironman Mont-Tremblant (two laps each), nine shorter routes, plus any GPX route you import.
 - **Hardware:** ANT+ through a USB stick, or Bluetooth. Built for the Garmin Tacx Flux 2 and a standard heart rate monitor.
 - **On the road:** climb and sprint segments with a leaderboard of your own efforts, your own past rides as ghosts, simulated riders for company, and pace partners who hold the W/kg you choose.
-- **The view:** the real hills, mountains and lakes around every bundled course, with forests, grass, riders and light drawn in detail. Settings has a lighter option for slower PCs.
+- **The view:** the real hills, mountains and lakes around every bundled course, with forests, grass, houses, road signs, riders and light drawn in detail. Choose your bike, jersey, helmet and rider in Settings. There is also a lighter option for slower PCs.
 - **Workouts:** a library with warm-ups, intervals and cool-downs, a builder for your own, and two FTP tests. The trainer holds the target power.
 - **Your data:** every ride is saved as a FIT file in `Documents\Cycling Trainer`, ready to import into Garmin Connect.
 
@@ -33,7 +33,7 @@ The ride screen shows average speed and kilojoules as you go. Afterwards you get
 
 **Pace partners** ride at the W/kg you pick with your own weight and bike, so holding their watts keeps you together on every hill. The ride screen tells you when you are dropping off, and `G` brings the group back to you.
 
-During a ride, `A` moves you on and off the aero bars if your bike has them, `C` changes the camera, `H` hides the numbers, `F` shows the frame rate, `F11` fills the screen and `Esc` pauses. The pause menu lists these keys again, and changes the sound and how strongly the trainer imitates the hills. `L` makes the trainer hold the power you are riding at instead of following the hills: the up and down arrows change it by 5 W, and `L` again brings the hills back. **Try without a trainer** lets you look around, with the arrow keys setting your power. Choose which numbers the ride screen shows under **Settings**.
+During a ride, `A` moves you on and off the aero bars if your bike has them, `C` changes the camera, `P` saves a photo of the ride without the numbers to `Pictures\Cycling Trainer`, `H` hides the numbers, `F` shows the frame rate, `F11` fills the screen and `Esc` pauses. The pause menu lists these keys again, and changes the sound and how strongly the trainer imitates the hills. `L` makes the trainer hold the power you are riding at instead of following the hills: the up and down arrows change it by 5 W, and `L` again brings the hills back. **Try without a trainer** lets you look around, with the arrow keys setting your power. Choose which numbers the ride screen shows under **Settings**.
 
 A ride is written to disk every few seconds. If the app or the PC stops, the ride is saved at the next start and you can carry on where it was cut off. A workout carries on at the same step. An FTP test is saved, but has to be ridden again. The summary of an unfinished ride can start a new one from where you stopped.
 

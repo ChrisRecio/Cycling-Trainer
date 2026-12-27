@@ -54,6 +54,9 @@ try {
   await page.getByText('Your last ride was cut off').waitFor({ timeout: 60000 });
   if (shots) await page.screenshot({ path: path.join(shots, 'cut-off.png') });
   step('back after being killed');
+  // A screen that stops before the rider answers must ask again.
+  await page.reload();
+  await page.getByText('Your last ride was cut off').waitFor({ timeout: 60000 });
   assert.equal(saved().length, 1, 'saved before anything is asked');
   assert.ok(Math.abs(saved()[0].distance - first) < 80, `kept ${saved()[0].distance} of ${first} m`);
   await quiet(page);
@@ -143,6 +146,12 @@ try {
 } catch (e) {
   failed = true;
   console.error(e);
+  console.error('files:', fs.readdirSync(path.join(dir, 'data')).filter((f) => f.startsWith('ride-')), saved().map((r) => [r.id, r.distance]));
+  const seen = app && await Promise.race([
+    app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]?.webContents.executeJavaScript('document.body.innerText')).catch(String),
+    new Promise((r) => { setTimeout(r, 5000, 'the screen does not answer'); }),
+  ]);
+  console.error('on screen:', seen);
 } finally {
   await app?.close().catch(() => {});
   fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 300 });

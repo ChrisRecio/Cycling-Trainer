@@ -2,7 +2,7 @@ import { Decoder, Stream } from '@garmin/fitsdk';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Store } from '../src/main/store';
 import { Course } from '../src/shared/course';
 import { encodeFit } from '../src/shared/fit';
@@ -283,6 +283,24 @@ describe('saved files', () => {
     store.beginRide(header({ courseId, laps: 2 }));
     store.logRide(s.samples, s.timer.efforts);
   };
+
+  it('waits for a file that Windows still holds', () => {
+    const s = session(lakePlacid()); ride(s, 90, 200);
+    cutOff(s);
+    const held = (times: number, code: string) => {
+      const real = fs.renameSync;
+      vi.spyOn(fs, 'renameSync').mockImplementation((a, b) => {
+        if (times-- > 0) throw Object.assign(new Error('held'), { code });
+        real(a, b);
+      });
+    };
+    held(99, 'ENOSPC');
+    expect(store.recover()).toBeNull();
+    vi.restoreAllMocks();
+    held(2, 'EPERM');
+    expect(store.recover()!.ride.id).toBe('ride-1');
+    vi.restoreAllMocks();
+  });
 
   it('keeps logging after a write that was cut short', () => {
     const s = session(lakePlacid()); ride(s, 90, 200);

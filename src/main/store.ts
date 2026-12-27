@@ -7,6 +7,7 @@ import { Course, type CourseFile } from '../shared/course';
 import { encodeFit } from '../shared/fit';
 import { cleanProgress, type PlanProgress } from '../shared/plans';
 import { PACE_RANGE } from '../shared/pace';
+import { cleanLook } from '../shared/riderLook';
 import { effortStats, emptySamples, rideTotals, SAMPLE_KEYS, summarize, type Ride, type RideHeader, type RideSamples } from '../shared/rides';
 import type { SegmentEffort } from '../shared/segments';
 import { VOLUMES, type Volumes } from '../shared/sounds';
@@ -23,7 +24,7 @@ export class Store {
   private readonly workoutDir: string;
   private readonly journal: string;
 
-  constructor(private readonly dataDir: string, private readonly bundledCourses: string, private readonly fitDir: string) {
+  constructor(private readonly dataDir: string, private readonly bundledCourses: string, private readonly fitDir: string, private readonly photoDir = path.join(dataDir, 'photos')) {
     this.rideDir = path.join(dataDir, 'rides');
     this.courseDir = path.join(dataDir, 'courses');
     this.workoutDir = path.join(dataDir, 'workouts');
@@ -35,7 +36,7 @@ export class Store {
 
   settings(): Settings {
     const saved = readJson<Partial<Settings>>(path.join(this.dataDir, 'settings.json')) ?? {};
-    return { ...DEFAULT_SETTINGS, ...saved, volumes: { ...DEFAULT_SETTINGS.volumes, ...saved.volumes } };
+    return { ...DEFAULT_SETTINGS, ...saved, volumes: { ...DEFAULT_SETTINGS.volumes, ...saved.volumes }, look: cleanLook(saved.look) };
   }
 
   saveSettings(s: Settings): Settings {
@@ -51,7 +52,7 @@ export class Store {
       sound: !!s.sound, loudness: num(s.loudness, 0, 1, D.loudness),
       volumes: Object.fromEntries(VOLUMES.map(({ id }) => [id, num(s.volumes?.[id], 0, 1, D.volumes[id])])) as Volumes,
       graphics: s.graphics === 'light' ? 'light' : 'full', weather: isWeather(s.weather) ? s.weather : D.weather,
-      bike: BIKES.some((b) => b.id === s.bike) ? s.bike : D.bike, bikeColor: /^#[0-9a-f]{6}$/i.test(s.bikeColor) ? s.bikeColor : D.bikeColor,
+      bike: BIKES.some((b) => b.id === s.bike) ? s.bike : D.bike, bikeColor: /^#[0-9a-f]{6}$/i.test(s.bikeColor) ? s.bikeColor : D.bikeColor, look: cleanLook(s.look),
       devices: Array.isArray(s.devices) ? s.devices : [],
       hidden: RIDE_NUMBERS.map((n) => n.id).filter((id) => Array.isArray(s.hidden) && s.hidden.includes(id)), profileSet: !!s.profileSet, courseId: typeof s.courseId === 'string' ? s.courseId : '',
       weeklyGoal: cleanGoal(s.weeklyGoal),
@@ -172,7 +173,7 @@ export class Store {
         // A ride that was carried on may already be saved with more in it than its new log.
         const known = ride ? this.ride(ride.id)?.samples.t.length ?? 0 : 0;
         if (ride && ride.samples.t.length > known && this.saveRide(ride)) found.push(cutOff!);
-        fs.rmSync(p, { force: true });
+        patiently(() => fs.rmSync(p, { force: true }));
       } catch (e) {
         console.error(`Could not recover ${f}, so it stays for the next start:`, e);
       }
@@ -185,7 +186,7 @@ export class Store {
     let run: RunState | null = null;
     let efforts: SegmentEffort[] = [];
     const samples = emptySamples();
-    for (const line of fs.readFileSync(p, 'utf8').split('\n').filter(Boolean)) {
+    for (const line of patiently(() => fs.readFileSync(p, 'utf8')).split('\n').filter(Boolean)) {
       let entry: { header?: RideHeader; rows?: RideSamples; efforts?: SegmentEffort[]; run?: RunState };
       try { entry = JSON.parse(line); } catch { continue; } // the last line may be cut short
       if (entry.header) header = entry.header;
@@ -210,11 +211,26 @@ export class Store {
   }
 
   private fitName(ride: Ride): string {
-    const d = new Date(ride.startedAt);
-    const two = (n: number) => String(n).padStart(2, '0');
-    const when = `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())} ${two(d.getHours())}${two(d.getMinutes())}${two(d.getSeconds())}`;
-    const name = ride.courseName.replace(/[<>:"/\\|?*\x00-\x1f]/g, ' ').trim().slice(0, 60);
-    return path.join(this.fitDir, `${when} ${name}.fit`);
+    return path.join(this.fitDir, `${fileName(new Date(ride.startedAt), ride.courseName)}.fit`);
+  }
+
+  /** Keeps a picture of the ride. Two in the same second get different names. */
+  savePhoto(jpeg: Uint8Array, courseName: string, now = new Date()): string {
+    if (jpeg[0] !== 0xff || jpeg[1] !== 0xd8) throw new Error('That is not a picture.');
+    const dir = this.photos();
+    const name = fileName(now, courseName);
+    for (let n = 1; ; n++) {
+      const p = path.join(dir, `${name}${n > 1 ? ` ${n}` : ''}.jpg`);
+      if (fs.existsSync(p)) continue;
+      fs.writeFileSync(p, jpeg);
+      return p;
+    }
+  }
+
+  /** The folder for photos, made when it is first needed. */
+  photos(): string {
+    fs.mkdirSync(this.photoDir, { recursive: true });
+    return this.photoDir;
   }
 
   private writeFit(ride: Ride): string {
@@ -225,6 +241,13 @@ export class Store {
     fs.writeFileSync(p, encodeFit(ride, new Course(file)));
     return p;
   }
+}
+
+/** Date, time and course, in characters Windows allows in a file name. */
+function fileName(d: Date, courseName: string): string {
+  const two = (n: number) => String(n).padStart(2, '0');
+  const when = `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())} ${two(d.getHours())}${two(d.getMinutes())}${two(d.getSeconds())}`;
+  return `${when} ${courseName.replace(/[<>:"/\\|?*\x00-\x1f]/g, ' ').trim().slice(0, 60)}`;
 }
 
 function cleanGoal(g?: Partial<WeeklyGoal>): WeeklyGoal {
@@ -244,5 +267,16 @@ function readJson<T>(p: string): T | null {
 
 function writeAtomic(p: string, text: string): void {
   fs.writeFileSync(`${p}.tmp`, text, { flush: true }); // on disk before it replaces the old file
-  fs.renameSync(`${p}.tmp`, p);
+  patiently(() => fs.renameSync(`${p}.tmp`, p));
+}
+
+const HELD = ['EBUSY', 'EPERM', 'EACCES'];
+/** Windows may hold on to a file for a moment after a crash or while a virus scanner reads it, so try for up to 3 seconds. */
+function patiently<T>(work: () => T): T {
+  for (let i = 0; ; i++) {
+    try { return work(); } catch (e) {
+      if (i >= 15 || !HELD.includes((e as NodeJS.ErrnoException).code ?? '')) throw e;
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 200);
+    }
+  }
 }

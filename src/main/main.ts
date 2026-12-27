@@ -22,7 +22,7 @@ if (!app.requestSingleInstanceLock()) app.quit();
 let win: BrowserWindow | null = null;
 let store: Store;
 let updates: Updates;
-/** The ride the last crash cut off, until the screen has asked for it. */
+/** The ride the last crash cut off, until the rider has answered. A screen that crashes before that asks again. */
 let recovered: RecoveredRide | null = null;
 let riding = false;
 let awake: number | null = null;
@@ -254,7 +254,8 @@ function registerIpc(): void {
     if (closing) setImmediate(() => win?.close());
     return store.endRide(ride);
   });
-  handle('recovered', () => { const r = recovered; recovered = null; return r; });
+  handle('recovered', () => recovered);
+  handle('recoveredSeen', () => { recovered = null; });
   handle('updateStatus', () => updates.status);
   handle('checkForUpdate', () => updates.check());
   handle('setUpdateKey', (key: string) => updates.setKey(key));
@@ -263,6 +264,11 @@ function registerIpc(): void {
     const p = store.fitPath(id);
     if (p) shell.showItemInFolder(p);
     return !!p;
+  });
+  handle('savePhoto', (jpeg: Uint8Array, courseName: string) => store.savePhoto(jpeg, courseName));
+  handle('showPhotos', async () => {
+    const problem = await shell.openPath(store.photos());
+    if (problem) throw new Error(problem);
   });
   handle('antScan', () => antMode('scan'));
   handle('antConnect', () => antMode('connect'));
@@ -278,7 +284,8 @@ app.on('second-instance', () => { win?.restore(); win?.focus(); });
 void app.whenReady().then(() => {
   Menu.setApplicationMenu(null);
   const fitDir = TEST_DIR ? path.join(TEST_DIR, 'fit') : path.join(app.getPath('documents'), 'Cycling Trainer');
-  store = new Store(app.getPath('userData'), path.join(app.getAppPath(), 'courses'), fitDir);
+  const photoDir = TEST_DIR ? path.join(TEST_DIR, 'photos') : path.join(app.getPath('pictures'), 'Cycling Trainer');
+  store = new Store(app.getPath('userData'), path.join(app.getAppPath(), 'courses'), fitDir, photoDir);
   recoverRide();
   updates = new Updates(app.getPath('userData'), (s) => { if (win && !win.isDestroyed()) win.webContents.send('update', s); });
   registerIpc();
