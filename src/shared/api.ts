@@ -6,7 +6,7 @@ import type { EffortStats, Ride, RideHeader, RideSamples, RideSummary } from './
 import type { SegmentEffort } from './segments';
 import type { PlanProgress } from './plans';
 import type { Volumes } from './sounds';
-import type { RideStats } from './training';
+import type { RideStats, WeeklyGoal } from './training';
 import type { WeatherChoice } from './weather';
 import type { RunState, Workout } from './workout';
 
@@ -63,10 +63,11 @@ export interface Settings {
   profileSet: boolean;
   /** The route ridden or looked at last; empty before the first. */
   courseId: string;
+  weeklyGoal: WeeklyGoal;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
-  riderKg: 75, bikeKg: 9, cda: CDA, crr: CRR, drafting: false, ftp: 200, units: 'metric', trainerFeel: 1, bots: 14, paceWkg: 0, sound: true, loudness: 1, volumes: { road: 0.6, bike: 0.6, riders: 0.6, nature: 0.6 }, graphics: 'full', weather: 'day', bike: 'triathlon', bikeColor: '#1d5f7a', devices: [], hidden: [], profileSet: false, courseId: '',
+  riderKg: 75, bikeKg: 9, cda: CDA, crr: CRR, drafting: false, ftp: 200, units: 'metric', trainerFeel: 1, bots: 14, paceWkg: 0, sound: true, loudness: 1, volumes: { road: 0.6, bike: 0.6, riders: 0.6, nature: 0.6 }, graphics: 'full', weather: 'day', bike: 'triathlon', bikeColor: '#1d5f7a', devices: [], hidden: [], profileSet: false, courseId: '', weeklyGoal: { unit: 'hours', amount: 0 },
 };
 
 export type AntEvent =

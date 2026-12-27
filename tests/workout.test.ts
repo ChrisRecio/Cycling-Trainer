@@ -6,7 +6,7 @@ import { Store } from '../src/main/store';
 import { DEFAULT_SETTINGS } from '../src/shared/api';
 import { RideSession } from '../src/shared/session';
 import { blocksOf, cleanWorkout, lengthOf, previewBlocks, WorkoutRun, type RunEvent, type Workout } from '../src/shared/workout';
-import { LIBRARY } from '../src/shared/workoutLibrary';
+import { groupOf, LIBRARY } from '../src/shared/workoutLibrary';
 import { straight } from './helpers';
 
 const find = (id: string) => LIBRARY.find((w) => w.id === id)!;
@@ -38,6 +38,7 @@ describe('workout targets', () => {
 
   it('has a sound library', () => {
     expect(new Set(LIBRARY.map((w) => w.id)).size).toBe(LIBRARY.length);
+    expect(groupOf('vo2-5x3')).toBe('VO2 max');
     for (const w of LIBRARY) {
       const blocks = previewBlocks(w, 250);
       blocks.slice(1).forEach((b, i) => expect(b.start).toBe(blocks[i].end));
@@ -70,7 +71,7 @@ describe('riding a workout', () => {
     const events = go(run, 400, follow);
     expect(events.map((e) => e.type)).toEqual(['block', 'block', 'block', 'block', 'block', 'done']);
     expect(run.command).toBeNull();
-    expect(run.record()).toEqual({ id: 'workout-1', mainDone: true, name: 'Mine', completed: true, ftpBefore: 200 });
+    expect(run.record()).toMatchObject({ id: 'workout-1', mainDone: true, name: 'Mine', completed: true, ftpBefore: 200 });
   });
 
   it('waits when the rider stops pedalling and eases the load back in', () => {
@@ -84,6 +85,21 @@ describe('riding a workout', () => {
     expect((run.command as { watts: number }).watts).toBeCloseTo(188, -1);
     go(run, 5, follow);
     expect(run.command).toEqual({ watts: 250 });
+  });
+
+  it('keeps what each step asked for and what was ridden, the unfinished one too', () => {
+    const run = new WorkoutRun(mine, 200);
+    go(run, 100, follow);
+    go(run, 60, () => 230);
+    go(run, 20, follow);
+    const { steps } = run.record();
+    expect(steps!.map((s) => s.label)).toEqual(['Warm-up', 'Interval 1 of 2', 'Recover']);
+    expect(steps![0]).toMatchObject({ seconds: 100, asked: 150 });
+    expect(steps![1]).toMatchObject({ seconds: 60, asked: 250 });
+    expect(steps![1].average).toBeCloseTo(230, -1);
+    expect(steps![2].seconds).toBeCloseTo(20, -1);
+    go(run, 500, follow);
+    expect(run.record().steps).toHaveLength(6);
   });
 
   it('averages each step on its own, without the waiting', () => {
@@ -174,7 +190,7 @@ describe('riding a workout', () => {
     expect(run.time).toBe(0);
     for (let i = 0; i < 3500; i++) s.tick(0.1, { power: follow(run.target), cadence: 90, hr: 140 });
     expect(s.workoutEvents.at(-1)).toEqual({ type: 'done' });
-    expect(s.toRide().workout).toEqual({ id: 'workout-1', mainDone: true, name: 'Mine', completed: true, ftpBefore: 200 });
+    expect(s.toRide().workout).toMatchObject({ id: 'workout-1', mainDone: true, name: 'Mine', completed: true, ftpBefore: 200 });
   });
 });
 
@@ -267,6 +283,8 @@ describe('saved workouts', () => {
     expect(store.workouts()).toEqual([{ ...mine, name: 'Better' }]);
     store.deleteWorkout(mine.id);
     expect(store.workouts()).toEqual([]);
+    expect(store.settings().weeklyGoal).toEqual({ unit: 'hours', amount: 0 });
+    expect(store.saveSettings({ ...store.settings(), weeklyGoal: { unit: 'rides', amount: 99 } }).weeklyGoal).toEqual({ unit: 'rides', amount: 14 });
     expect(() => store.saveWorkout({ ...mine, id: '../x' })).toThrow();
     expect(store.saveSettings({ ...DEFAULT_SETTINGS, ftp: 247.4 }).ftp).toBe(247);
     fs.rmSync(dir, { recursive: true, force: true });

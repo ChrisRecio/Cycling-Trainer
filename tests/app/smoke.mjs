@@ -146,6 +146,7 @@ try {
       await shot(page, name);
     }
   }
+  const lapLength = await page.evaluate(() => window.__ride.o.session.opts.course.lapLength);
   const segmentId = await page.evaluate(() => window.__ride.o.session.timer.segments[0].id);
   const ridden = await page.evaluate(() => window.__ride.o.session.kilojoules);
   await page.keyboard.press('f');
@@ -185,7 +186,13 @@ try {
   [101, 95, 99].forEach((seconds, i) => fs.writeFileSync(path.join(rideDir, `ride-${i}.json`), JSON.stringify({
     ...saved, id: `ride-${i}`, demo: false, startedAt: `2026-01-0${i + 1}T12:00:00.000Z`,
     efforts: [{ segmentId, lap: 0, seconds, at: 10 }],
+    finished: true, distance: 2 * lapLength, seconds: seconds * 60,
   })));
+  // And one a few days ago with 20 minutes at 290 W.
+  const samples = Object.fromEntries(Object.entries(saved.samples).map(([k, v]) => [k, Array.from({ length: 1300 }, (_, i) => (k === 't' ? i + 1 : k === 'power' ? 290 : v[0]))]));
+  fs.writeFileSync(path.join(rideDir, 'ride-strong.json'), JSON.stringify({
+    ...saved, id: 'ride-strong', demo: false, startedAt: new Date(Date.now() - 3 * 86400_000).toISOString(), seconds: 1300, avgPower: 290, samples, efforts: [],
+  }));
   await page.reload();
   await page.getByRole('heading', { name: 'Ironman Mont-Tremblant' }).waitFor(); // the route ridden last
   await page.getByRole('button', { name: /^Ironman Mont-Tremblant/ }).click();
@@ -198,13 +205,23 @@ try {
   await board.getByText('This ride').waitFor();
   await shot(page, 'leaderboard-summary');
   await board.getByRole('button', { name: 'Close' }).click();
+  await page.getByText('4:00 off your best at the time.').waitFor();
   await page.getByRole('button', { name: 'Done' }).click();
+  await page.getByRole('button', { name: /^Your best for the whole route: 1:35:00 of 3 rides/ }).click();
+  assert.deepEqual(await board.locator('tbody b').allTextContents(), ['1:35:00', '1:39:00', '1:41:00']);
+  await board.getByRole('button', { name: 'Close' }).click();
+  await shot(page, 'home-today');
   await page.evaluate(() => { window.requestAnimationFrame = () => 0; }); // the reload brought it back
 
   // Set an FTP, build a workout and save it.
   await page.getByRole('navigation').getByRole('button', { name: 'Workouts' }).click();
+  const group = async (name) => {
+    const d = page.locator('.course-list details', { has: page.locator('summary strong', { hasText: new RegExp(`^${name}$`) }) });
+    if (!(await d.evaluate((e) => e.open))) await d.locator('summary').click();
+  };
   await page.getByLabel('Your FTP (watts)').fill('250');
   await page.getByLabel('Your FTP (watts)').press('Tab');
+  await group('Sweet spot');
   await page.getByText('Sweet spot 3 × 12').click();
   await page.getByText('90% (225 W)').waitFor();
   await shot(page, 'workouts');
@@ -236,11 +253,12 @@ try {
   await page.getByText('Week 1 of 6, 1 of 18 rides done').waitFor();
   await shot(page, 'plan');
   await page.getByRole('navigation').getByRole('button', { name: 'Ride', exact: true }).click();
-  await page.getByText(/week 1\. Next:/).waitFor();
+  await page.getByText('Next in your plan, Raise your FTP, week 1.').waitFor();
   await shot(page, 'home-plan');
   await page.getByRole('button', { name: 'Open workout' }).click();
 
   // Ride the ramp test to its result, as if on a trainer.
+  await group('FTP tests');
   await page.getByText('Ramp FTP test').first().click();
   await shot(page, 'ramp');
   await page.getByRole('button', { name: 'Try without a trainer' }).click();
@@ -271,6 +289,8 @@ try {
   await drawn(page);
   await page.getByRole('button', { name: 'End and save ride' }).click();
   await page.getByText('FTP result: 260 W (250 W before the test).').waitFor();
+  await page.getByText(/steps within 5% of the target/).waitFor();
+  await page.getByText('Every step').click();
   await shot(page, 'ramp-summary');
   assert.deepEqual((await page.evaluate(() => window.api.plan())).done, ['1.1', '1.2']);
   assert.equal((await page.evaluate(() => window.api.settings())).ftp, 260);
@@ -281,6 +301,20 @@ try {
   await page.locator('dialog').getByRole('button', { name: 'Delete ride' }).click();
   await page.getByRole('navigation').waitFor();
   assert.equal((await page.evaluate(() => window.api.rides())).filter((r) => r.workout).length, 0);
+
+  // A strong ride offers a higher FTP, and a weekly goal is kept.
+  await page.getByRole('navigation').getByRole('button', { name: 'Past rides' }).click();
+  await page.getByLabel('Weekly goal', { exact: true }).fill('3');
+  await page.getByLabel('Weekly goal', { exact: true }).press('Tab');
+  await page.getByText(/ of 3 hours this week/).waitFor();
+  assert.deepEqual((await page.evaluate(() => window.api.settings())).weeklyGoal, { unit: 'hours', amount: 3 });
+  await shot(page, 'goal');
+  await page.getByRole('button', { name: 'Summary' }).nth(1).click(); // the try-out is newer
+  await page.getByText('points to about 276 W. Yours is set to 250 W.').waitFor();
+  await shot(page, 'ftp-suggestion');
+  await page.getByRole('button', { name: 'Use 276 W' }).click();
+  await page.getByText('Your FTP is now 276 W.').waitFor();
+  assert.equal((await page.evaluate(() => window.api.settings())).ftp, 276);
   assert.deepEqual(errors, []);
   console.log(`App check passed: ${Math.round(state.distance)} m ridden, ${fits[0]} saved.`);
 } catch (e) {

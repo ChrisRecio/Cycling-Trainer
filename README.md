@@ -29,7 +29,7 @@ This repository is private, so the app needs a key to see its releases:
 3. On the **Ride** page, check your weight, bike weight and FTP. Speed is only as accurate as these, so see [Matching outdoor riding](#matching-outdoor-riding).
 4. Pick a course and a start point, then choose **Ride**.
 
-The ride screen shows average speed and kilojoules as you go. Afterwards you get a summary with calories, charts and segment times, and **Past rides** can reopen it. That page also adds up your weeks and shows your best power, your time in power zones and how your fitness is moving. Calories are estimated from the work at the pedals, about one per kilojoule.
+The ride screen shows average speed and kilojoules as you go. Afterwards you get a summary with calories, charts and segment times, and **Past rides** can reopen it. That page also adds up your weeks and shows your best power, your time in power zones and how your fitness is moving. You can set a weekly goal there in hours, distance or rides. The **Ride** page suggests what to do today, from your training plan or from how hard the last weeks were, and shows your best time for the whole route. Calories are estimated from the work at the pedals, about one per kilojoule.
 
 **Pace partners** ride at the W/kg you pick with your own weight and bike, so holding their watts keeps you together on every hill. The ride screen tells you when you are dropping off, and `G` brings the group back to you.
 
@@ -63,12 +63,16 @@ While you ride one, the up and down arrows make the rest of it harder or easier 
 
 **Import Zwift workouts** reads `.zwo` files, one or many at a time. On-screen messages and cadence targets in them are left out, and an FTP test inside one does not change your FTP.
 
+The library has 41 workouts, from recovery spins to sprints. After a workout, the ride summary sets the power you rode in each step beside what it asked for.
+
 **Training plans** put the library in order over four to eight weeks, with three rides a week and no fixed dates. A ride is ticked off when you finish its workout on the trainer, even if you skip the cool-down. Skipping more than a quarter of the workout leaves it open.
 
 Two tests set your FTP for you:
 
 - **20-minute FTP test:** 95% of your average power over 20 minutes at your own effort. The trainer stays on an even slope for it, and a break counts as time at zero watts.
 - **Ramp FTP test:** 20 W more every minute from 100 W, until you stop or press `E`. FTP is 75% of your best minute.
+
+An ordinary ride can also show that your FTP has gone up. The summary then offers the new number, and nothing changes unless you accept it.
 
 Stopping a test early, or trying one without a trainer, leaves your FTP alone. The ride summary can undo the change.
 

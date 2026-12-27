@@ -82,6 +82,7 @@ try {
   await page.getByRole('heading', { name: 'Ironman Lake Placid' }).waitFor();
   await quiet(page);
   await page.getByRole('navigation').getByRole('button', { name: 'Workouts' }).click();
+  await page.locator('.course-list summary', { hasText: 'Sweet spot' }).click();
   await page.getByText('Sweet spot 3 × 12').click();
   await page.getByRole('button', { name: 'Try without a trainer' }).click();
   await inRide(page);

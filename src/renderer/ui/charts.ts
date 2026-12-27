@@ -1,7 +1,7 @@
 import type { Course } from '../../shared/course';
 import type { Segment } from '../../shared/segments';
 import { ZONES, zoneOf } from '../../shared/training';
-import { lengthOf, type Block } from '../../shared/workout';
+import { lengthOf, onTarget, type Block, type StepResult } from '../../shared/workout';
 
 const FLAT = '#5f9e7c';
 export function gradeColor(g: number): string {
@@ -224,5 +224,28 @@ export function drawWorkout(canvas: HTMLCanvasElement, blocks: Block[], ftp: num
   if (at !== undefined) {
     g.fillStyle = '#ffc22e';
     g.fillRect(Math.min(w - 2, x(at) - 1), 0, 3, h);
+  }
+}
+
+export const STEP_COLORS = { good: '#7fd1a0', low: '#ff9c80', high: '#8fe9ff', free: '#6f8f86' };
+
+/** Power ridden in each step as a bar, with a line at what the step asked for. */
+export function drawSteps(canvas: HTMLCanvasElement, steps: StepResult[]): void {
+  const { g, w, h } = prepare(canvas);
+  const total = Math.max(1, steps.reduce((sum, s) => sum + s.seconds, 0));
+  const top = Math.max(1, ...steps.map((s) => Math.max(s.average, s.asked ?? 0))) * 1.08;
+  const y = (watts: number) => h - (watts / top) * h;
+  let at = 0;
+  for (const s of steps) {
+    const x = (at / total) * w;
+    at += s.seconds;
+    const width = Math.max(1, (at / total) * w - x - 1);
+    g.fillStyle = STEP_COLORS[s.asked === null ? 'free' : onTarget(s.average, s.asked)];
+    g.globalAlpha = 0.75;
+    g.fillRect(x, y(s.average), width, h);
+    g.globalAlpha = 1;
+    if (s.asked === null) continue;
+    g.fillStyle = '#edf3ea';
+    g.fillRect(x, y(s.asked) - 1, width, 2);
   }
 }

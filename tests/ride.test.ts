@@ -7,7 +7,7 @@ import { Store } from '../src/main/store';
 import { Course } from '../src/shared/course';
 import { encodeFit } from '../src/shared/fit';
 import { CDA, CRR, steadySpeed } from '../src/shared/physics';
-import { caloriesFor, effortStats, Ghost, leaderboards, placeOf, rideTotals, type RideHeader } from '../src/shared/rides';
+import { caloriesFor, effortStats, Ghost, leaderboards, placeOf, rideTotals, routeTimes, type RideHeader } from '../src/shared/rides';
 import { WorkoutRun } from '../src/shared/workout';
 import { LIBRARY } from '../src/shared/workoutLibrary';
 import { RideSession } from '../src/shared/session';
@@ -38,6 +38,19 @@ describe('physics', () => {
     expect(steadySpeed(body, 200, 0) * 3.6).toBeLessThan(37);
     expect(steadySpeed(body, 0, -0.05) * 3.6).toBeGreaterThan(45);
     expect(steadySpeed(body, 0, 0.05)).toBe(0);
+  });
+});
+
+describe('whole route times', () => {
+  it('ranks finished rides from the start line, apart for each number of laps', () => {
+    const r = (id: string, seconds: number, o: object = {}) => ({
+      ...header({ id }), distance: 9000, seconds, ascent: 0, avgPower: 200, avgHr: 0, finished: true, efforts: [], ...o,
+    });
+    const times = routeTimes([
+      r('slow', 1000), r('fast', 900), r('two', 1950, { distance: 18000 }), r('cut', 500, { finished: false, distance: 4000 }),
+      r('late', 400, { startDistance: 5000 }), r('demo', 300, { demo: true }), r('other', 200, { courseId: 'x' }),
+    ], { id: 'test', lapLength: 9000 });
+    expect([...times].map(([laps, b]) => [laps, b.map((e) => e.rideId)])).toEqual([[1, ['fast', 'slow']], [2, ['two']]]);
   });
 });
 

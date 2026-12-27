@@ -1,5 +1,5 @@
-import { trainingHistory, ZONES, type HistoryRide } from '../../shared/training';
-import { fmt, h } from './dom';
+import { GOAL_MAX, goalProgress, trainingHistory, ZONES, type HistoryRide, type WeeklyGoal } from '../../shared/training';
+import { fmt, h, numberInput } from './dom';
 
 const NS = 'http://www.w3.org/2000/svg';
 function svg(tag: string, props: Record<string, string | number>, ...children: (Node | string)[]): SVGElement {
@@ -10,10 +10,41 @@ function svg(tag: string, props: Record<string, string | number>, ...children: (
 }
 const day = (d: Date) => d.toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
 const hours = (s: number) => `${Math.floor(Math.round(s / 60) / 60)}:${String(Math.round(s / 60) % 60).padStart(2, '0')} h`;
+/** Kilometres in a goal are shown in the rider's own unit. */
+const shownPerUnit = (unit: WeeklyGoal['unit']) => (unit === 'km' && fmt.distUnit() === 'mi' ? 1 / 1.609344 : 1);
+const unitName = (unit: WeeklyGoal['unit']) => (unit === 'km' ? fmt.distUnit() : unit);
+
+/** "3:10 of 5 hours", for the present week. */
+export function goalText(rides: HistoryRide[], ftp: number, goal: WeeklyGoal): string | null {
+  const p = goalProgress(trainingHistory(rides, ftp).weeks, goal);
+  if (!p) return null;
+  const k = shownPerUnit(goal.unit);
+  const done = goal.unit === 'hours' ? hours(p.done * 3600).replace(' h', '') : goal.unit === 'km' ? (p.done * k).toFixed(1) : String(p.done);
+  const streak = p.streak > 1 ? ` That makes ${p.streak} weeks in a row.` : '';
+  return `${done} of ${Math.round(goal.amount * k * 10) / 10} ${unitName(goal.unit)} this week.${p.met ? ' Goal reached.' : ''}${streak}`;
+}
+
+function goalPanel(rides: HistoryRide[], ftp: number, goal: WeeklyGoal, save: (g: WeeklyGoal) => void): HTMLElement {
+  const text = goalText(rides, ftp, goal);
+  const p = goalProgress(trainingHistory(rides, ftp).weeks, goal);
+  const k = shownPerUnit(goal.unit);
+  const unit = h('select', { 'aria-label': 'Weekly goal, unit', onChange: () => {
+    const next = unit.value as WeeklyGoal['unit'];
+    save({ unit: next, amount: goal.amount ? { hours: 4, km: 100, rides: 3 }[next] : 0 });
+  } }, ...(['hours', 'km', 'rides'] as const).map((u) => h('option', { value: u, selected: u === goal.unit }, unitName(u))));
+  return h('div', { class: 'goal' },
+    h('label', {}, 'Weekly goal, 0 for none', h('span', { class: 'field' },
+      numberInput(Math.round(goal.amount * k * 10) / 10, 0, Math.floor(GOAL_MAX[goal.unit] * k), (v) => save({ unit: goal.unit, amount: v / k }), { step: goal.unit === 'hours' ? 0.5 : 1, 'aria-label': 'Weekly goal' }), unit)),
+    p && h('div', { class: 'goal-progress' },
+      h('div', { class: p.met ? 'bar met' : 'bar', role: 'progressbar', 'aria-label': 'Weekly goal', 'aria-valuenow': Math.round(Math.min(1, p.done / goal.amount) * 100) },
+        h('i', { style: `width:${Math.min(1, p.done / goal.amount) * 100}%` })),
+      h('span', {}, text)));
+}
+
 const LENGTH: Record<number, string> = { 5: '5 seconds', 60: '1 minute', 300: '5 minutes', 1200: '20 minutes', 3600: '1 hour' };
 
 /** Weekly totals, best power, time in zones and the fitness trend. */
-export function trainingView(rides: HistoryRide[], ftp: number): HTMLElement {
+export function trainingView(rides: HistoryRide[], ftp: number, goal: WeeklyGoal, saveGoal: (g: WeeklyGoal) => void): HTMLElement {
   const t = trainingHistory(rides, ftp);
   const week = t.weeks.at(-1)!;
   const stat = (v: string, name: string) => h('div', { class: 'cell' }, h('b', {}, v), h('span', {}, name));
@@ -33,7 +64,8 @@ export function trainingView(rides: HistoryRide[], ftp: number): HTMLElement {
       h('h2', {}, 'This week'),
       h('div', { class: 'stats' },
         stat(String(week.rides), week.rides === 1 ? 'ride' : 'rides'), stat(hours(week.seconds), 'riding'), stat(fmt.dist(week.distance), fmt.distUnit()),
-        stat(fmt.height(week.ascent), 'climbed'), stat(Math.round(week.kilojoules).toLocaleString(), 'kJ'))),
+        stat(fmt.height(week.ascent), 'climbed'), stat(Math.round(week.kilojoules).toLocaleString(), 'kJ')),
+      goalPanel(rides, ftp, goal, saveGoal)),
     h('section', { class: 'panel' }, h('h3', {}, 'Riding time each week'), bars),
     h('section', { class: 'panel' }, h('h3', {}, 'Fitness and fatigue'), trend(t.trend),
       h('p', { class: 'small' }, 'Fitness follows your training load over about six weeks, fatigue over about one. An hour as hard as you can hold is a load of 100.')),

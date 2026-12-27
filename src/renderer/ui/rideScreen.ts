@@ -6,7 +6,7 @@ import type { PaceState } from '../../shared/pace';
 import type { RiderInput, RideSession } from '../../shared/session';
 import type { Heard } from '../../shared/sounds';
 import { pickWeather } from '../../shared/weather';
-import { lengthOf, previewBlocks, SCALE, type RunEvent } from '../../shared/workout';
+import { lengthOf, onTarget, previewBlocks, SCALE, type RunEvent } from '../../shared/workout';
 import type { Devices, Link } from '../devices';
 import { LANE, World, type WorldAssets } from '../world/world';
 import { dot, drawEffort, drawHeart, drawMap, drawProfile, drawWorkout, effortColor, gradeColor, zoneName } from './charts';
@@ -446,10 +446,9 @@ export class RideScreen {
     if (now === 'live' || now === 'lost') this.heart = now;
   }
 
-  /** Within 5% of what the step asked for counts as holding it. */
-  private onTarget(average: number | null, asked: number | null): string {
+  private targetClass(average: number | null, asked: number | null): string {
     if (average === null || asked === null) return '';
-    return average < asked * 0.95 ? 'low' : average > asked * 1.05 ? 'high' : 'good';
+    return onTarget(average, asked);
   }
 
   private drawWorkoutCard(): void {
@@ -469,7 +468,7 @@ export class RideScreen {
       h('strong', {}, block.label),
       h('div', { class: 'now' }, h('b', {}, target === null ? 'Free' : `${target} W`), h('b', {}, fmt.time(Math.ceil(run.remaining)))),
       h('div', { class: 'average' }, h('span', {}, 'Average this step'),
-        h('b', { class: this.onTarget(run.average, run.askedAverage) }, run.average === null ? '--' : `${Math.round(run.average)} W`)),
+        h('b', { class: this.targetClass(run.average, run.askedAverage) }, run.average === null ? '--' : `${Math.round(run.average)} W`)),
       ...(run.previous ? [h('div', { class: 'average last' }, h('span', {}, `Last: ${run.previous.label}`), h('span', {}, `${Math.round(run.previous.average)} W`))] : []),
       h('span', {}, run.holding ? 'Pedal to carry on' : run.inRamp ? 'Stop pedalling or press E when you cannot go on'
         : next ? `Next: ${next.label}, ${ask(next)}` : 'Last step'));
