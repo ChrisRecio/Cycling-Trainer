@@ -17,7 +17,7 @@ export const MAX_TARGET_WATTS = 2000;
 
 export const loadPage = (l: TrainerLoad): Uint8Array => ('watts' in l ? targetPowerPage(l.watts) : trackResistancePage(l.grade, l.crr));
 
-export interface TrainerData { power?: number; cadence?: number; speed?: number; hr?: number }
+export interface TrainerData { power?: number; cadence?: number; speed?: number; hr?: number; /** The trainer says its power cannot be trusted until it is calibrated. */ uncalibrated?: boolean }
 
 /** Decode an 8-byte page from a trainer; null for pages without live data. */
 export function decodeTrainerPage(p: Uint8Array): TrainerData | null {
@@ -34,6 +34,7 @@ export function decodeTrainerPage(p: Uint8Array): TrainerData | null {
       const out: TrainerData = {};
       if (power !== 0xfff) out.power = power;
       if (p[2] !== 0xff) out.cadence = p[2];
+      if (p[6] & 0x10) out.uncalibrated = true;
       return out;
     }
     default:

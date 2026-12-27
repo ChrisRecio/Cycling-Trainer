@@ -9,9 +9,26 @@ import type { PlanProgress } from './plans';
 import type { Volumes } from './sounds';
 import type { RideStats, WeeklyGoal } from './training';
 import type { WeatherChoice } from './weather';
-import type { Workout } from './workout';
+import type { RunState, Workout } from './workout';
 
-export interface SavedDevice { kind: 'trainer' | 'heartRate'; via: 'ant' | 'ble'; id: string; name: string }
+/** In the order they are listed. Only the trainer is needed; a power meter or cadence sensor takes the place of its numbers. */
+export const DEVICE_KINDS = ['trainer', 'heartRate', 'power', 'cadence'] as const;
+export type DeviceKind = (typeof DEVICE_KINDS)[number];
+export const DEVICE_NAMES: Record<DeviceKind, string> = {
+  trainer: 'Trainer', heartRate: 'Heart rate monitor', power: 'Power meter', cadence: 'Cadence sensor',
+};
+
+export interface SavedDevice { kind: DeviceKind; via: 'ant' | 'ble'; id: string; name: string }
+
+/** What the ride screen can show beside your watts, in the order it is listed. */
+export const RIDE_NUMBERS = [
+  { id: 'hr', name: 'Heart rate' }, { id: 'cadence', name: 'Cadence' }, { id: 'kj', name: 'Kilojoules' },
+  { id: 'avgPower', name: 'Average watts' }, { id: 'wkg', name: 'W/kg' }, { id: 'zone', name: 'Power zone' },
+  { id: 'powerGraph', name: 'Power graph' }, { id: 'heartGraph', name: 'Heart rate graph' },
+  { id: 'speed', name: 'Speed' }, { id: 'avgSpeed', name: 'Average speed' }, { id: 'grade', name: 'Gradient' },
+  { id: 'dist', name: 'Distance ridden' }, { id: 'left', name: 'Distance to go' }, { id: 'time', name: 'Time' }, { id: 'ascent', name: 'Height climbed' },
+] as const;
+export type RideNumber = (typeof RIDE_NUMBERS)[number]['id'];
 
 export interface Settings {
   riderKg: number;
@@ -42,6 +59,8 @@ export interface Settings {
   bikeColor: string;
   look: RiderLook;
   devices: SavedDevice[];
+  /** Taken off the ride screen. Kept this way round so a number added later shows. */
+  hidden: RideNumber[];
   /** The rider has checked weight and FTP, which start out as guesses. */
   profileSet: boolean;
   /** The route ridden or looked at last; empty before the first. */
@@ -50,12 +69,14 @@ export interface Settings {
 }
 
 export const DEFAULT_SETTINGS: Settings = {
-  riderKg: 75, bikeKg: 9, cda: CDA, crr: CRR, drafting: false, ftp: 200, units: 'metric', trainerFeel: 1, bots: 14, paceWkg: 0, sound: true, loudness: 1, volumes: { road: 0.6, bike: 0.6, riders: 0.6, nature: 0.6 }, graphics: 'full', weather: 'day', bike: 'triathlon', bikeColor: '#1d5f7a', look: DEFAULT_LOOK, devices: [], profileSet: false, courseId: '', weeklyGoal: { unit: 'hours', amount: 0 },
+  riderKg: 75, bikeKg: 9, cda: CDA, crr: CRR, drafting: false, ftp: 200, units: 'metric', trainerFeel: 1, bots: 14, paceWkg: 0, sound: true, loudness: 1, volumes: { road: 0.6, bike: 0.6, riders: 0.6, nature: 0.6 }, graphics: 'full', weather: 'day', bike: 'triathlon', bikeColor: '#1d5f7a', look: DEFAULT_LOOK, devices: [], hidden: [], profileSet: false, courseId: '', weeklyGoal: { unit: 'hours', amount: 0 },
 };
 
 export type AntEvent =
   | { type: 'found'; device: SavedDevice }
-  | { type: 'data'; data: TrainerData }
+  | { type: 'data'; kind: DeviceKind; data: TrainerData }
+  /** A page about a spin-down, as the trainer sent it. */
+  | { type: 'calibration'; page: number[] }
   | { type: 'signal'; kind: SavedDevice['kind']; live: boolean }
   | { type: 'status'; state: 'off' | 'scanning' | 'connected' | 'error'; message?: string };
 
@@ -68,6 +89,9 @@ export type UpdateStatus =
 export interface SavedRide { fitPath: string | null; fitError?: string }
 
 export type RideWithEfforts = RideSummary & { efforts: EffortStats[]; kilojoules: number; stats: RideStats };
+
+/** A ride that was cut off, with the place it had reached in its workout. */
+export interface RecoveredRide { ride: Ride; run: RunState | null }
 
 /** Everything the screens may ask of the desktop side. */
 export interface Api {
@@ -90,11 +114,13 @@ export interface Api {
   deleteRide(id: string): Promise<void>;
   /** Starts the crash-safe log for a ride. */
   beginRide(header: RideHeader): Promise<void>;
-  logRide(rows: RideSamples, efforts: SegmentEffort[]): Promise<void>;
+  logRide(rows: RideSamples, efforts: SegmentEffort[], run?: RunState | null): Promise<void>;
   /** Saves the finished ride and its FIT file; null when it was too short to keep. */
   endRide(ride: Ride): Promise<SavedRide | null>;
   /** The ride that was cut off last time and has since been saved. Answers once. */
-  recovered(): Promise<Ride | null>;
+  recovered(): Promise<RecoveredRide | null>;
+  /** The rider has answered, so it is not offered again. */
+  recoveredSeen(): Promise<void>;
   /** The window is closing and the rider chose to end the ride. */
   onEndRide(fn: () => void): void;
   updateStatus(): Promise<UpdateStatus>;
@@ -112,6 +138,8 @@ export interface Api {
   antConnect(): Promise<void>;
   antStop(): Promise<void>;
   setLoad(load: TrainerLoad): void;
+  /** Ask an ANT+ trainer for a spin-down, or go back to sending it the load. */
+  calibrateAnt(on: boolean): Promise<void>;
   onAnt(fn: (e: AntEvent) => void): void;
   /** Bluetooth devices seen while a search is open. */
   onBleFound(fn: (devices: { id: string; name: string }[]) => void): void;

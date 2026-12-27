@@ -54,6 +54,9 @@ try {
   await page.getByText('Your last ride was cut off').waitFor({ timeout: 60000 });
   if (shots) await page.screenshot({ path: path.join(shots, 'cut-off.png') });
   step('back after being killed');
+  // A screen that stops before the rider answers must ask again.
+  await page.reload();
+  await page.getByText('Your last ride was cut off').waitFor({ timeout: 60000 });
   assert.equal(saved().length, 1, 'saved before anything is asked');
   assert.ok(Math.abs(saved()[0].distance - first) < 80, `kept ${saved()[0].distance} of ${first} m`);
   await quiet(page);
@@ -76,6 +79,45 @@ try {
   assert.ok(Math.abs(saved()[0].distance - second) < 80);
   await app.close();
 
+  // A workout that is cut off carries on at the same step and intensity.
+  app = await launch(dir, packaged);
+  page = await app.firstWindow();
+  await page.getByRole('heading', { name: 'Ironman Lake Placid' }).waitFor();
+  await quiet(page);
+  await page.getByRole('navigation').getByRole('button', { name: 'Workouts' }).click();
+  await page.locator('.course-list summary', { hasText: 'Sweet spot' }).click();
+  await page.getByText('Sweet spot 3 × 12').click();
+  await page.getByRole('button', { name: 'Try without a trainer' }).click();
+  await inRide(page);
+  await rideFor(page, 60);
+  for (const key of ['n', 'ArrowDown', 'm', 't']) await page.keyboard.press(key);
+  await rideFor(page, 30);
+  const at = () => page.evaluate(() => {
+    const { workout: w } = window.__ride.o.session;
+    window.__ride.drawOnce();
+    return [w.block.label, w.scale, w.hold, Math.round(w.remaining / 10)];
+  });
+  const left = await at();
+  assert.deepEqual(left, ['Interval 1 of 3', 0.95, false, 75]);
+  if (shots) await page.screenshot({ path: path.join(shots, 'workout-controls.png') });
+  await app.evaluate(({ BrowserWindow }) => { BrowserWindow.getAllWindows()[0].webContents.forcefullyCrashRenderer(); });
+  const text = () => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents
+    .executeJavaScript('document.body.innerText').catch(() => '')).catch(() => '');
+  for (let i = 0; i < 100 && !/Sweet spot.*has been saved/.test(await text()); i++) await new Promise((r) => { setTimeout(r, 200); });
+  // Playwright loses a crashed page, so go on through the app itself.
+  const run = (code) => app.evaluate(({ BrowserWindow }, js) => BrowserWindow.getAllWindows()[0].webContents.executeJavaScript(js, true), code);
+  await run(`window.requestAnimationFrame = () => 0; [...document.querySelectorAll('dialog button')].find((b) => b.textContent === 'Carry on riding').click()`);
+  let back = null;
+  for (let i = 0; i < 300 && !back; i++) {
+    await new Promise((r) => { setTimeout(r, 200); });
+    back = await run(`(() => { const w = window.__ride?.o.session.workout; return w ? [w.block.label, w.scale, w.hold, Math.round(w.remaining / 10)] : null; })()`);
+  }
+  assert.deepEqual(back, left);
+  await run('window.__ride.hold(); window.__ride.end();');
+  for (let i = 0; i < 100 && !/Done/.test(await text()); i++) await new Promise((r) => { setTimeout(r, 200); });
+  await app.close();
+  step('back in its workout');
+
   // Closing the window asks first, and saves.
   app = await launch(dir, packaged);
   page = await app.firstWindow();
@@ -96,7 +138,7 @@ try {
   await close(0);
   await closed;
   app = null;
-  assert.equal(saved().length, 2);
+  assert.equal(saved().length, 3);
   // A machine that draws too slowly to answer in time falls back to the log, up to 5 seconds behind.
   assert.ok(saved().some((r) => Math.abs(r.seconds - ridden) < 7), `saved ${saved().map((r) => r.seconds)} s of ${ridden}`);
   assert.deepEqual(fs.readdirSync(path.join(dir, 'data')).filter((f) => f.endsWith('.jsonl')), []);
@@ -104,6 +146,12 @@ try {
 } catch (e) {
   failed = true;
   console.error(e);
+  console.error('files:', fs.readdirSync(path.join(dir, 'data')).filter((f) => f.startsWith('ride-')), saved().map((r) => [r.id, r.distance]));
+  const seen = app && await Promise.race([
+    app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]?.webContents.executeJavaScript('document.body.innerText')).catch(String),
+    new Promise((r) => { setTimeout(r, 5000, 'the screen does not answer'); }),
+  ]);
+  console.error('on screen:', seen);
 } finally {
   await app?.close().catch(() => {});
   fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 300 });
