@@ -34,3 +34,34 @@ export async function loadTexture(name: string, o: TextureOptions = {}): Promise
   t.anisotropy = o.anisotropy ?? 4;
   return t;
 }
+
+const unpacked = new Map<THREE.Texture, { packed: HTMLImageElement; bitmap: ImageBitmap }>();
+
+/**
+ * Decodes pictures on other threads, all at once. Otherwise each is decoded when it is first drawn, and everything
+ * waits for it. Decoded they take a lot of memory, so call `packAgain` once the graphics card has them.
+ */
+export async function unpack(textures: THREE.Texture[]): Promise<void> {
+  await Promise.all(textures.map(async (t) => {
+    const packed = t.image as HTMLImageElement;
+    if (unpacked.has(t) || !(packed instanceof HTMLImageElement)) return;
+    try {
+      const file = await (await fetch(packed.src)).blob();
+      const bitmap = await createImageBitmap(file, { imageOrientation: 'flipY', premultiplyAlpha: 'none', colorSpaceConversion: 'none' });
+      if (unpacked.has(t)) { bitmap.close(); return; }
+      unpacked.set(t, { packed, bitmap });
+      t.image = bitmap;
+      t.flipY = false; // it already is
+    } catch { /* it is decoded when it is drawn, as any other */ }
+  }));
+}
+
+/** Goes back to the packed pictures, which still serve whatever is drawn for the first time later. */
+export function packAgain(): void {
+  for (const [t, { packed, bitmap }] of unpacked) {
+    t.image = packed;
+    t.flipY = true;
+    bitmap.close();
+  }
+  unpacked.clear();
+}

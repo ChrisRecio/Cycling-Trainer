@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { glsl, light } from './sky';
+import { prepareShaders } from './warm';
 
 const BEAMS = 75; // metres of air that show sunbeams
 
@@ -167,6 +168,22 @@ export class Post {
     this.quad.material = m;
     this.renderer.setRenderTarget(to);
     this.renderer.render(this.stage, this.eye);
+  }
+
+  /** Has the shaders made for the scene and for what is done to its picture. Dispose of what it returns after a frame is drawn. */
+  prepare(scene: THREE.Scene, camera: THREE.PerspectiveCamera): THREE.Material[] {
+    const { renderer: r } = this;
+    r.setRenderTarget(this.scene);
+    const made = prepareShaders(r, scene, camera);
+    const passes: [THREE.ShaderMaterial, THREE.WebGLRenderTarget | null][] = [[this.downPass, this.glow[0]], [this.upPass, this.glow[0]], [this.finish, null]];
+    if (this.contact) passes.push([this.aoPass, this.ao[0]], [this.blurPass, this.ao[1]]);
+    for (const [m, to] of passes) {
+      this.quad.material = m;
+      r.setRenderTarget(to);
+      r.compile(this.stage, this.eye);
+    }
+    r.setRenderTarget(null);
+    return made;
   }
 
   render(scene: THREE.Scene, camera: THREE.PerspectiveCamera, sun: THREE.DirectionalLight): { triangles: number; calls: number } {

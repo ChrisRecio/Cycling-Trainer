@@ -1,5 +1,8 @@
 import * as THREE from 'three';
 
+/** Cubes along each axis that a corner's place is counted in: 45 metres of the smallest ones each way. */
+const SPAN = 8192;
+
 /**
  * A lighter copy of a shape for when it is far away. Corners that fall in the same small cube become one,
  * and triangles that collapse are left out. It shares all its data with the original except the triangle list.
@@ -7,12 +10,13 @@ import * as THREE from 'three';
 export function simplify(g: THREE.BufferGeometry, cube: number): THREE.BufferGeometry {
   const p = g.attributes.position;
   const c = g.attributes.color as THREE.BufferAttribute | undefined;
-  const first = new Map<string, number>();
+  const first = new Map<number, number>();
   const stand = new Uint32Array(p.count);
   for (let i = 0; i < p.count; i++) {
     // Colours stay apart, so a thin stripe or a dark vent does not bleed into its surroundings.
     const tone = c ? Math.round((c.getX(i) + c.getY(i) * 2 + c.getZ(i) * 3) * 2) : 0;
-    const key = `${Math.round(p.getX(i) / cube)},${Math.round(p.getY(i) / cube)},${Math.round(p.getZ(i) / cube)},${tone}`;
+    const [x, y, z] = [p.getX(i), p.getY(i), p.getZ(i)].map((v) => Math.round(v / cube) + SPAN / 2);
+    const key = ((x * SPAN + y) * SPAN + z) * 64 + tone;
     const have = first.get(key);
     if (have === undefined) first.set(key, i);
     stand[i] = have ?? i;

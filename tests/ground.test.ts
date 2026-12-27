@@ -26,6 +26,16 @@ describe.each([
     return { x: p.x + Math.sin(h) * offset, y: p.y - Math.cos(h) * offset, z: p.z };
   };
 
+  it('knows how far away the road is, beyond the detailed search', () => {
+    const every = Math.max(1, Math.round(60 / course.step));
+    for (let i = -8; i < 40; i += 3) for (let j = -40; j < 40; j += 7) {
+      const [x, y] = [i * 90, j * 90];
+      let least = 5000;
+      for (let k = 0; k < course.n; k += every) least = Math.min(least, Math.hypot(course.x[k] - x, course.y[k] - y));
+      if (least > 300) expect(ground.sample(x, y).roadDistance).toBeCloseTo(least, 6);
+    }
+  });
+
   /** Between two connected roads the count of metres has a gap with no road in it. */
   const gap = (d: number) => course.gapAt(Math.floor(d / course.step));
 

@@ -19,7 +19,7 @@ function openStore(): Store {
   const mine = (system: 'documents' | 'pictures' | 'videos', test: string) =>
     (TEST_DIR ? path.join(TEST_DIR, test) : path.join(app.getPath(system), 'Cycling Trainer'));
   return new Store(app.getPath('userData'), path.join(app.getAppPath(), 'courses'),
-    mine('documents', 'fit'), mine('pictures', 'photos'), mine('videos', 'clips'));
+    mine('documents', 'fit'), mine('pictures', 'photos'), mine('videos', 'clips'), app.getVersion());
 }
 
 /** Puts the parts together. The window comes last, because its page starts asking at once. */

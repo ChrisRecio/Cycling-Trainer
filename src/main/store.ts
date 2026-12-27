@@ -15,6 +15,7 @@ import { cleanSettings } from '../shared/settings';
 import { rideStats } from '../shared/training';
 import { cleanWorkout, WorkoutRun, type RunState, type Workout } from '../shared/workout';
 import { fileName, keep, patiently, readJson, safeId, writeAtomic } from './files';
+import { RideList } from './rideList';
 
 const MIN_RIDE_SECONDS = 30;
 
@@ -36,12 +37,14 @@ export class Store {
   private readonly workoutDir: string;
   private readonly journal: string;
   private readonly settingsFile: string;
+  private readonly list: RideList;
 
   constructor(
     private readonly dataDir: string, private readonly bundledCourses: string, private readonly fitDir: string,
-    private readonly photoDir = path.join(dataDir, 'photos'), private readonly clipDir = path.join(dataDir, 'clips'),
+    private readonly photoDir = path.join(dataDir, 'photos'), private readonly clipDir = path.join(dataDir, 'clips'), version = '',
   ) {
     this.rideDir = path.join(dataDir, 'rides');
+    this.list = new RideList(path.join(dataDir, 'ride-list.json'), version);
     this.courseDir = path.join(dataDir, 'courses');
     this.workoutDir = path.join(dataDir, 'workouts');
     this.settingsFile = path.join(dataDir, 'settings.json');
@@ -112,8 +115,10 @@ export class Store {
   }
 
   rides(): RideWithEfforts[] {
-    return fs.readdirSync(this.rideDir).filter((f) => f.endsWith('.json'))
-      .map((f) => this.rideRow(path.join(this.rideDir, f))).filter((r) => r !== null)
+    const files = fs.readdirSync(this.rideDir).filter((f) => f.endsWith('.json'));
+    const rows = files.map((f) => this.rideRow(path.join(this.rideDir, f)));
+    this.list.save(files);
+    return rows.filter((r) => r !== null)
       .sort((a, b) => b.startedAt.localeCompare(a.startedAt));
   }
 
@@ -124,9 +129,13 @@ export class Store {
     const stamp = `${mtimeMs}/${size}`;
     const known = this.rows.get(p);
     if (known?.stamp === stamp) return known.row;
-    let row: RideWithEfforts | null = null;
-    // One damaged file must not take the rest of the list with it.
-    try { row = rowOf(readJson<Ride>(p)); } catch (e) { console.error(`Could not read the ride in ${path.basename(p)}:`, e); }
+    const name = path.basename(p);
+    let row = this.list.get(name, stamp);
+    if (!row) {
+      // One damaged file must not take the rest of the list with it.
+      try { row = rowOf(readJson<Ride>(p)); } catch (e) { console.error(`Could not read the ride in ${name}:`, e); }
+      if (row) this.list.set(name, stamp, row);
+    }
     this.rows.set(p, { stamp, row });
     return row;
   }
