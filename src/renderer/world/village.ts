@@ -360,6 +360,8 @@ export function archMaker(): ArchMaker {
   };
   const legs = truss(6.6);
   const beam = truss(11.2).translate(0, -5.6, 0).rotateX(Math.PI / 2);
+  const block = new THREE.BoxGeometry(1.1, 0.45, 0.9);
+  const sheet = new THREE.PlaneGeometry(10.4, 1.3);
   return (course, d, text, color) => {
     const group = new THREE.Group();
     const p = course.centre(d);
@@ -376,13 +378,13 @@ export function archMaker(): ArchMaker {
     };
     for (const z of [-5.4, 5.4]) {
       add(legs, metal, 0, 0, z);
-      add(new THREE.BoxGeometry(1.1, 0.45, 0.9), foot, 0, 0.15, z);
+      add(block, foot, 0, 0.15, z);
     }
     add(beam, metal, 0, 6.45, 0);
     const cloth = new THREE.MeshStandardMaterial({ map: banner(text, color, '#ffffff'), roughness: 0.7 });
-    const board = add(new THREE.PlaneGeometry(10.4, 1.3), cloth, -0.24, 5.55, 0);
+    const board = add(sheet, cloth, -0.24, 5.55, 0);
     board.rotation.y = -Math.PI / 2;
-    const back = add(new THREE.PlaneGeometry(10.4, 1.3), cloth, -0.2, 5.55, 0);
+    const back = add(sheet, cloth, -0.2, 5.55, 0);
     back.rotation.y = Math.PI / 2;
     group.add(inner);
     return { d, object: group };

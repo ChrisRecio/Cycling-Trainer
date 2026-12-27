@@ -127,6 +127,7 @@ export class Roadside {
   private readonly diamond = new THREE.PlaneGeometry(0.76, 0.76).rotateZ(Math.PI / 4).rotateY(-Math.PI / 2).translate(-0.02, 2.05, 0);
   private readonly street = new THREE.PlaneGeometry(1.5, 0.28).rotateY(-Math.PI / 2).translate(-0.02, 2.35, 0);
   private readonly board = new THREE.PlaneGeometry(0.9, 0.45).rotateY(-Math.PI / 2).translate(-0.02, 2.1, 0);
+  private readonly backs = new Map([this.diamond, this.street, this.board].map((plate) => [plate, plate.clone().translate(0.008, 0, 0)]));
   private readonly fence: THREE.BufferGeometry;
   private readonly mailbox: THREE.BufferGeometry;
 
@@ -166,7 +167,7 @@ export class Roadside {
         this.faces.set(key, front);
       }
       const plate = sign.kind === 'street' ? this.street : sign.kind === 'distance' ? this.board : this.diamond;
-      const back = plate.clone().translate(0.008, 0, 0);
+      const back = this.backs.get(plate)!;
       for (const [geometry, material] of [[plate, front], [back, this.metal], [this.post, this.metal]] as const) {
         const o = new THREE.InstancedMesh(geometry, material, 1);
         o.setMatrixAt(0, m);

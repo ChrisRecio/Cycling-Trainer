@@ -150,15 +150,38 @@ export class Store {
 
   /* ---------- crash-safe ride log ---------- */
 
+  /** What the log already says, so an entry holds only what is new and the file stays small however long the ride. */
+  private written = new Map<string, unknown>();
+
   beginRide(header: RideHeader): void {
     // A log that is still here belongs to a ride that could not be saved. Keep it for the next recovery.
     if (fs.existsSync(this.journal)) fs.renameSync(this.journal, path.join(this.dataDir, `ride-in-progress-${randomUUID()}.jsonl`));
     fs.writeFileSync(this.journal, `${JSON.stringify({ header })}\n`, { flush: true });
+    this.written.clear();
   }
 
   logRide(rows: RideSamples, efforts: SegmentEffort[], run: RunState | null = null, route?: Stretch[]): void {
+    const now = new Map<string, unknown>();
+    const isNew = (key: string, value: unknown): boolean => {
+      const text = JSON.stringify(value);
+      now.set(key, text);
+      return this.written.get(key) !== text;
+    };
+    /** The end of a list that only grows. */
+    const more = <T>(key: string, list: T[]): More<T> | undefined => {
+      now.set(key, list.length);
+      const at = Math.min((this.written.get(key) as number | undefined) ?? 0, list.length);
+      return at < list.length ? { at, add: list.slice(at) } : undefined;
+    };
+    const { steps, ...state } = run ?? { steps: [] };
+    const entry: LogEntry = {
+      rows, efforts: more('efforts', efforts), steps: more('steps', steps),
+      ...(run && { run: Object.fromEntries(Object.entries(state).filter(([k, v]) => isNew(`run.${k}`, v))) }),
+      ...(route && isNew('route', route) && { route }),
+    };
     // Starts on a new line, in case the write before it was cut short.
-    fs.appendFileSync(this.journal, `\n${JSON.stringify({ rows, efforts, ...(run && { run }), ...(route && { route }) })}\n`, { flush: true });
+    fs.appendFileSync(this.journal, `\n${JSON.stringify(entry)}\n`, { flush: true });
+    this.written = now; // not before it is on disk, so what could not be written goes with the next entry
   }
 
   endRide(ride: Ride): SavedRide | null {
@@ -201,14 +224,16 @@ export class Store {
     let header: RideHeader | null = null;
     let run: RunState | null = null;
     let efforts: SegmentEffort[] = [];
+    let steps: RunState['steps'] = [];
     const samples = emptySamples();
     for (const line of patiently(() => fs.readFileSync(p, 'utf8')).split('\n').filter(Boolean)) {
-      let entry: { header?: RideHeader; rows?: RideSamples; efforts?: SegmentEffort[]; run?: RunState; route?: Stretch[] };
+      let entry: LogEntry;
       try { entry = JSON.parse(line); } catch { continue; } // the last line may be cut short
       if (entry.header) header = entry.header;
       if (entry.rows) for (const k of SAMPLE_KEYS) samples[k].push(...entry.rows[k]);
-      if (entry.efforts) efforts = entry.efforts;
-      if (entry.run) run = entry.run;
+      efforts = grown(efforts, entry.efforts);
+      steps = grown(steps, entry.steps ?? entry.run?.steps);
+      if (entry.run) run = { ...run, ...entry.run, steps } as RunState;
       if (entry.route && header) header = { ...header, route: entry.route };
     }
     if (!header || samples.t.length < 2) return null;
@@ -271,4 +296,22 @@ export class Store {
     fs.writeFileSync(p, encodeFit(ride, asRidden(openCourse(file), ride)));
     return p;
   }
+}
+
+/** What a list gained since the entry before, and where that goes. */
+interface More<T> { at: number; add: T[] }
+/** One line of the ride log. It leaves out what has not changed since the line before. */
+interface LogEntry {
+  header?: RideHeader;
+  rows?: RideSamples;
+  /** Versions before 0.21 wrote these in full each time. */
+  efforts?: More<SegmentEffort> | SegmentEffort[];
+  steps?: More<RunState['steps'][number]>;
+  run?: Partial<RunState>;
+  route?: Stretch[];
+}
+
+function grown<T>(list: T[], news: More<T> | T[] | undefined): T[] {
+  if (!news) return list;
+  return Array.isArray(news) ? news : [...list.slice(0, news.at), ...news.add];
 }
