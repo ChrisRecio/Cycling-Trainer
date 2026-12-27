@@ -25,6 +25,7 @@ import { Rain } from './rain';
 import { HALF, Road, vergeHeight } from './road';
 import { type Drive, pavedBy, Roadside } from './roadside';
 import { installSnow, look, setSeason } from './season';
+import { MOVING, Shade } from './shade';
 import { haze, installHaze, light, ORDER, setWeather, Sky } from './sky';
 import { fitShadow, installSunlight, worldAt } from './sunlight';
 import { archMaker, type ArchMaker, buildArches, dropArch, segmentArches, type Sign, Village } from './village';
@@ -40,6 +41,7 @@ export const LANE = 1.6;
 const CLEAR = 25; // metres from a junction to the nearest arch
 const TREE = 2.2; // metres from its trunk that a tree's branches mostly reach
 const SHADOW_REACH = 85; // metres each side of a point ahead of the rider
+const SHADOW_SLIDE = 5; // metres that point may move before the shadows are drawn anew around it
 
 export type View = 'chase' | 'rider' | 'side' | 'high';
 const VIEWS: View[] = ['chase', 'rider', 'side', 'high'];
@@ -133,6 +135,10 @@ export class World {
   private readonly bots: Cyclist[] = [];
   private readonly ghost: Cyclist | null = null;
   private readonly sun = new THREE.DirectionalLight();
+  private readonly shade: Shade;
+  /** Where the kept shadows are centred: east, up and south in the world. */
+  private readonly shadeAt = new THREE.Vector3(Infinity, 0, 0);
+  private shadeSlice = -1;
   private readonly rain: Rain | null;
   private readonly spray: Spray | null;
   private readonly pollen: Pollen | null;
@@ -190,6 +196,8 @@ export class World {
     this.sun.shadow.bias = this.detail.soft ? 0 : -0.0004;
     this.sun.shadow.normalBias = 0.04;
     this.sun.shadow.radius = 1.6;
+    this.shade = new Shade(this.renderer, this.sun);
+    this.camera.layers.enable(MOVING);
     this.scene.add(this.sun, this.sun.target, this.moving);
 
     const { surface: t } = assets;
@@ -230,6 +238,7 @@ export class World {
     const rider = (look: CyclistLook) => {
       const c = new Cyclist(assets.riders, look);
       this.scene.add(c.group);
+      if (look.shadows) c.group.traverse((o) => o.layers.set(MOVING));
       return c;
     };
     this.player = rider({ ...mine, shadows: true });
@@ -317,9 +326,7 @@ export class World {
     const { shadow } = this.sun;
     if (size !== shadow.mapSize.x) {
       shadow.mapSize.set(size, size);
-      shadow.map?.depthTexture?.dispose();
-      shadow.map?.dispose();
-      shadow.map = null; // made again with the next frame
+      this.shade.reset();
     }
     if (q.sharpness !== before.sharpness) this.fit();
   }
@@ -459,21 +466,27 @@ export class World {
     });
   }
 
-  /** Centres the shadows ahead of the camera, in whole texels so their edges hold still. */
+  /** Centres the shadows ahead of the camera, in whole texels so their edges hold still. They stay there until the view moves on. */
   private aimSun(me: Placed): void {
     const h = this.camHeading ?? me.heading;
     const ahead = this.away ? 0 : this.view === 'side' ? 10 : SHADOW_REACH * 0.62;
-    const at = new THREE.Vector3(Math.cos(h) * ahead, 0, -Math.sin(h) * ahead);
-    const right = new THREE.Vector3(0, 1, 0).cross(light.sun).normalize();
-    const up = light.sun.clone().cross(right);
-    const world = new THREE.Vector3(me.x % 4096, me.z % 4096, -(me.y % 4096)).add(at);
-    const texel = (2 * SHADOW_REACH) / this.sun.shadow.mapSize.x;
-    for (const axis of [right, up]) {
-      const along = world.dot(axis);
-      at.addScaledVector(axis, Math.round(along / texel) * texel - along);
+    const at = new THREE.Vector3(me.x + Math.cos(h) * ahead, me.z, -me.y - Math.sin(h) * ahead);
+    // The trees were chosen anew for this slice of land, or it slid away under a camera that stands still.
+    if (this.shadeSlice !== this.eyeline.version || at.distanceTo(this.shadeAt) > SHADOW_SLIDE) {
+      this.shadeSlice = this.eyeline.version;
+      const right = new THREE.Vector3(0, 1, 0).cross(light.sun).normalize();
+      const up = light.sun.clone().cross(right);
+      const texel = (2 * SHADOW_REACH) / this.sun.shadow.mapSize.x;
+      for (const axis of [right, up]) {
+        const along = at.dot(axis);
+        at.addScaledVector(axis, Math.round(along / texel) * texel - along);
+      }
+      this.shadeAt.copy(at);
+      this.shade.stale();
     }
-    this.sun.target.position.copy(at);
-    this.sun.position.copy(at).addScaledVector(light.sun, 260);
+    const { target, position } = this.sun;
+    target.position.set(this.shadeAt.x - me.x, this.shadeAt.y - me.z, this.shadeAt.z + me.y);
+    position.copy(target.position).addScaledVector(light.sun, 260);
   }
 
   /** Works out which of the land around the rider the camera can see. */
@@ -605,6 +618,7 @@ export class World {
         tile.planted = true;
       }
       this.layDrives(tile, ox, oy);
+      if (w.dist < 2 * TILE) this.shade.stale();
       built++;
     }
     return built;
@@ -710,6 +724,7 @@ export class World {
       if (!piece) this.grass.clear();
       this.roads.set(c, g);
       this.moving.add(g);
+      this.shade.stale();
     }
   }
 
@@ -729,6 +744,7 @@ export class World {
         const sign = make(course, d, text, color);
         up.set(key, sign);
         this.moving.add(sign.object);
+        this.shade.stale();
       }
     }
     for (const [key, sign] of up) {
@@ -751,6 +767,7 @@ export class World {
     for (const p of [this.rain, this.spray, this.pollen, this.leaves, this.snow]) p?.dispose();
     this.clock.dispose();
     this.post.dispose();
+    this.shade.dispose();
     this.mirror?.dispose();
     this.environment.dispose();
     this.renderer.dispose();

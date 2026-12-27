@@ -135,7 +135,7 @@ export const haze = () => new THREE.FogExp2(light.haze, 1 / light.hazeLength);
  * What is drawn first hides what comes after it, and hidden land and leaves then cost nothing.
  * So the picture is drawn from near to far, with the dearest surfaces last.
  */
-export const ORDER = { road: 1, near: 2, pictures: 3, land: 4, farLand: 5, sky: 10 };
+export const ORDER = { road: 1, veil: 1.5, near: 2, pictures: 3, land: 4, farLand: 5, sky: 10 };
 
 export class Sky {
   readonly mesh: THREE.Mesh;

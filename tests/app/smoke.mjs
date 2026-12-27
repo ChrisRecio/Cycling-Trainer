@@ -192,6 +192,23 @@ try {
   await drawn(page);
   assert.ok(state.distance > 700, `rode ${state.distance} m`);
   assert.ok(state.triangles > 500000, `drew ${state.triangles} triangles`);
+  // The shadows of trees and houses are kept while nothing changes, and drawn anew once you have moved on.
+  const shades = await page.evaluate(() => {
+    const ride = window.__ride;
+    const { world, o } = ride;
+    world.preload(o.session);
+    ride.drawOnce();
+    const count = [world.shade.drawn];
+    for (const seconds of [0.05, 2]) {
+      ride.step(seconds, { power: 220, cadence: 88, hr: 145 });
+      ride.drawOnce();
+      count.push(world.shade.drawn);
+    }
+    return { count, error: world.renderer.getContext().getError() };
+  });
+  assert.equal(shades.count[1], shades.count[0], 'the kept shadows were drawn again');
+  assert.equal(shades.count[2], shades.count[0] + 1, 'the kept shadows were not drawn anew');
+  assert.equal(shades.error, 0);
   await page.getByText('Pace group: 2.5 W/kg, 188 W').waitFor();
   await page.getByText('You are ahead of them').waitFor();
   await shot(page, 'ride');
