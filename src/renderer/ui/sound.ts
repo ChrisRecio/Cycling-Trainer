@@ -4,6 +4,7 @@ import { mix, type Heard, type Volumes } from '../../shared/sounds';
 /** Everything heard during a ride. It is all made here from noise and clicks, so there are no recordings to license. */
 
 const EASE = 0.12; // seconds for a loudness to settle
+const UNDER_VOICE = 0.35;
 
 /** Impulses at a steady rate with a little unevenness. Filters after them give the ring of metal. */
 function ticks(ctx: BaseAudioContext, count: number, uneven: number, accent = 0): AudioBuffer {
@@ -50,6 +51,8 @@ const SONGS: Song[] = [
 const BIRDS: Record<Weather, number> = { day: 1, morning: 2.2, evening: 0.8, overcast: 0.5, rain: 0 };
 
 export class RideSound {
+  /** Turned down while the voice speaks. */
+  talking = false;
   private readonly master: GainNode;
   private readonly wind: { gain: GainNode; tone: BiquadFilterNode };
   private readonly tyres: GainNode;
@@ -131,7 +134,7 @@ export class RideSound {
   update(heard: Heard | null, dt: number): void {
     const { currentTime: now } = this.ctx;
     const ease = (p: AudioParam, v: number, slow = EASE) => p.setTargetAtTime(v, now, slow);
-    ease(this.master.gain, heard ? this.loudness : 0, 0.25);
+    ease(this.master.gain, heard ? this.loudness * (this.talking ? UNDER_VOICE : 1) : 0, 0.25);
     if (!heard) return;
     const l = mix(heard);
     const v = this.volumes;
