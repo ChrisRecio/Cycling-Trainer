@@ -5,6 +5,7 @@ import { type GridSpot, type HeightGrid, readGrid } from './land';
 import { hash, noise } from './noise';
 import { vergeHeight } from './road';
 import { paveKey } from './roadside';
+import { look, snowAt, snowy } from './season';
 
 const CELL = 8;
 const REACH = 46;
@@ -76,7 +77,7 @@ export class Grass {
   private blades(tint: THREE.Color, dry: THREE.Color): THREE.Material {
     const m = new THREE.MeshStandardMaterial({ roughness: 0.75, side: THREE.DoubleSide });
     m.onBeforeCompile = (s) => {
-      Object.assign(s.uniforms, { time: this.time, cGrass: { value: tint }, cDry: { value: dry } });
+      Object.assign(s.uniforms, { time: this.time, cGrass: { value: tint.clone().multiply(look.grass) }, cDry: { value: dry.clone().multiply(look.dry) } });
       s.vertexShader = s.vertexShader
         .replace('#include <common>', `#include <common>
           attribute float tip; attribute vec4 spot; uniform float time; varying float vTip; varying vec3 vKind;
@@ -102,8 +103,8 @@ export class Grass {
           vec3 blade = mix(vec3(0.085, 0.112, 0.034), vec3(0.2, 0.25, 0.08), vTip * 0.85 + 0.15);
           blade *= mix(cGrass, cDry, smoothstep(0.5, 1.0, vKind.x)) * 1.18;
           blade = mix(blade, vec3(0.42, 0.34, 0.16), smoothstep(0.7, 1.0, vTip) * step(0.55, vKind.y) * 0.55);
-          // One tuft in thirty is in flower.
-          float bloom = step(0.966, vKind.y) * smoothstep(0.78, 0.9, vTip);
+          // Some tufts are in flower.
+          float bloom = step(${(1 - look.flowers).toFixed(3)}, vKind.y) * smoothstep(0.78, 0.9, vTip);
           blade = mix(blade, vKind.x < 0.45 ? vec3(0.85, 0.85, 0.8) : vKind.x < 0.75 ? vec3(0.8, 0.55, 0.04) : vec3(0.35, 0.2, 0.62), bloom);
           diffuseColor.rgb = blade;`)
         .replace('#include <normal_fragment_begin>', 'vec3 normal = normalize(vNormal); vec3 nonPerturbedNormal = normal; float faceDirection = 1.0;')
@@ -139,8 +140,10 @@ export class Grass {
       const edge = Math.min(1, Math.max(0, (road - 4.5) / 3.5));
       if (edge <= 0 || hash(t, i * 13 + j) > (0.5 + 0.5 * edge) * (1 - at[2] * 0.85) || this.paved.has(paveKey(x, y))) continue;
       if (at[4] > 0 && hash(j + t, i * 7) < at[4] * 0.94) continue; // a few tufts find a crack
+      const snow = snowy() ? snowAt(at[0]) : 0;
+      if (snow && hash(t + 41, i * 17 + j) < snow * 0.93) continue; // only the longest stalks stand out of the snow
       const patch = noise(x / 5, y / 5);
-      const tall = (0.1 + 0.34 * patch * patch + 0.1 * hash(t, 9)) * (0.4 + 0.6 * edge);
+      const tall = look.tall * (0.1 + 0.34 * patch * patch + 0.1 * hash(t, 9)) * (0.4 + 0.6 * edge);
       // Close in, the drawn ground is the sloping verge of the road.
       const verge = vergeHeight(at[3], road);
       out.set([x, Math.max(at[0], road < 9 ? verge : -1e4) - 0.02, y, tall], k * 4);

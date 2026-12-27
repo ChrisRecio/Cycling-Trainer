@@ -1,21 +1,25 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { Course } from '../../shared/course';
+import { Roads } from '../../shared/roads';
 import type { Ground } from './ground';
 import { hash } from './noise';
 import { HALF } from './road';
 import { grain } from './relief';
+import { snowcapped, snowy } from './season';
 import { canvas, type Spot } from './village';
 
 /** The small things beside a road: signs, driveways, mailboxes and fences. */
 
 export type SignKind = { kind: 'bend'; side: 1 | -1 } | { kind: 'hill'; percent: number } | { kind: 'street'; name: string } | { kind: 'distance'; km: number };
-export interface PlacedSign { d: number; sign: SignKind }
+/** `way` is -1 for a sign read by riders coming the other way along the course. */
+export interface PlacedSign { d: number; sign: SignKind; way?: 1 | -1 }
 
 const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
 
 /** Where the signs of a course stand, worked out from its real bends, hills and road names. */
 export function planSigns(course: Course): PlacedSign[] {
+  if (course instanceof Roads) return course.edges.flatMap((_, k) => ([1, -1] as const).flatMap((way) => signsAlong(course, k, way)));
   const out: PlacedSign[] = [];
   const free = (d: number, room: number) => d > 60 && d < course.lapLength - 30 && out.every((s) => Math.abs(s.d - d) > room);
   for (const r of course.file.roads ?? []) if (r.name && free(r.d + 25, 200)) out.push({ d: r.d + 25, sign: { kind: 'street', name: r.name } });
@@ -37,6 +41,14 @@ export function planSigns(course: Course): PlacedSign[] {
     }
   }
   return out.sort((a, b) => a.d - b.d);
+}
+
+/** The signs on one of many roads, for riders going one way: its name after the junction, then its bends and hills. */
+function signsAlong(roads: Roads, edge: number, way: 1 | -1): PlacedSign[] {
+  const { length } = roads.edges[edge];
+  const named: PlacedSign = { d: Math.min(45, length / 3), sign: { kind: 'street', name: roads.nameOf(edge, way) } };
+  return [named, ...planSigns(roads.alone(edge, way)).filter((s) => s.sign.kind !== 'distance' && s.d > named.d + 25)]
+    .map((s) => ({ ...s, way, d: roads.distanceOn(edge, way > 0 ? s.d : length - s.d) }));
 }
 
 /** What a sign's picture needs to be told apart from the others. */
@@ -108,8 +120,8 @@ export class Roadside {
   readonly signs: PlacedSign[];
   private readonly faces = new Map<string, THREE.MeshStandardMaterial>();
   private readonly metal = new THREE.MeshStandardMaterial({ color: 0x8d9396, metalness: 0.7, roughness: 0.5, side: THREE.DoubleSide });
-  private readonly timber = new THREE.MeshStandardMaterial({ color: 0x83786a, roughness: 1, ...grain('x') });
-  private readonly paint = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.55 });
+  private readonly timber = snowcapped(new THREE.MeshStandardMaterial({ color: 0x83786a, roughness: 1, ...grain('x') }));
+  private readonly paint = snowcapped(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.55 }));
   private readonly gravel: THREE.MeshStandardMaterial;
   private readonly post = new THREE.BoxGeometry(0.06, 3.1, 0.05).translate(0.03, 0.95, 0);
   private readonly diamond = new THREE.PlaneGeometry(0.76, 0.76).rotateZ(Math.PI / 4).rotateY(-Math.PI / 2).translate(-0.02, 2.05, 0);
@@ -140,13 +152,13 @@ export class Roadside {
   along(from: number, to: number, wx: number, wy: number, hidden: (i: number) => boolean): THREE.Object3D[] {
     const { course } = this;
     const out: THREE.Object3D[] = [];
-    for (const { d, sign } of this.signs) {
+    for (const { d, sign, way = 1 } of this.signs) {
       const i = Math.floor(d / course.step);
       if (i < from || i >= to || hidden(i)) continue;
-      const e = course.lane(d, HALF + 2);
+      const e = course.lane(d, way * (HALF + 2));
       const g = this.ground.sample(e.x, e.y);
       if (g.roadDistance < HALF + 1.2 || g.lake) continue;
-      const m = new THREE.Matrix4().makeRotationY(course.segmentHeading(d)).setPosition(e.x - wx, Math.max(g.height, e.z - 0.5), -(e.y - wy));
+      const m = new THREE.Matrix4().makeRotationY(course.segmentHeading(d) + (way < 0 ? Math.PI : 0)).setPosition(e.x - wx, Math.max(g.height, e.z - 0.5), -(e.y - wy));
       const key = signKey(sign);
       let front = this.faces.get(key);
       if (!front) {
@@ -315,7 +327,8 @@ function driveMaterial(gravel: THREE.Texture, noise: THREE.Texture): THREE.MeshS
         vec3 patches = texture2D(tNoise, at / 7.0).rgb;
         float track = exp(-pow((abs(vUv.x) - 0.5) / 0.22, 2.0));
         diffuseColor.rgb = mix(vec3(0.24, 0.215, 0.175), texture2D(tGravel, at / 2.0).rgb, 0.55) * (0.72 + 0.3 * patches.r + 0.22 * track);
-        diffuseColor.a = smoothstep(0.0, 0.35, 1.0 - abs(vUv.x) + (patches.g - 0.5) * 0.5) * (0.45 + 0.55 * max(track, smoothstep(0.4, 0.6, patches.b)));`);
+        diffuseColor.a = smoothstep(0.0, 0.35, 1.0 - abs(vUv.x) + (patches.g - 0.5) * 0.5) * (0.45 + 0.55 * max(track, smoothstep(0.4, 0.6, patches.b)));
+        ${snowy() ? 'float ruts = snowDeep() * (1.0 - 0.6 * track * smoothstep(0.35, 0.6, patches.r)); diffuseColor.rgb = mix(diffuseColor.rgb, SNOW * 0.92, ruts);' : ''}`);
   };
   m.customProgramCacheKey = () => 'drive';
   return m;

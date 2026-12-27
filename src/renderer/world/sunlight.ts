@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { snowShader, snowy } from './season';
 import { light } from './sky';
 
 /** How sunlight reaches things: shadows that soften with distance, and the shade of passing clouds. */
@@ -24,8 +25,8 @@ export const NOISE = `
   }
   float layeredNoise(vec2 p) { return softNoise(p) * 0.57 + softNoise(p * 2.17 + 7.3) * 0.28 + softNoise(p * 4.9 + 3.1) * 0.15; }`;
 
-/** Where the drawn world lies in the real one, in metres: east, minus north, and seconds of wind. Shared by every material. */
-export const worldAt = { x: 0, y: 0, z: 0 };
+/** Where the drawn world lies in the real one, in metres: east, minus north, then seconds of wind, then height above the sea. Shared by every material. */
+export const worldAt = { x: 0, y: 0, z: 0, w: 0 };
 
 /**
  * A shadow is sharp where it starts and blurs with the distance to what throws it, because the sun is a disc.
@@ -74,8 +75,8 @@ export function installSunlight(reach: number, soft: boolean): void {
     ? `${DISC}${original.shadows.slice(0, cut)}${softShadow(reach)}\n}\n${original.shadows.slice(end)}` : original.shadows;
   for (const name of ['standard', 'physical'] as const) (THREE.ShaderLib[name].uniforms as Record<string, THREE.IUniform>).worldAt = { value: worldAt };
   const { clouds } = light;
+  chunk.fog_pars_fragment += `\n#ifdef USE_FOG\nuniform vec4 worldAt;${snowy() ? snowShader() : ''}\n#endif`;
   chunk.fog_pars_fragment += clouds ? `\n#ifdef USE_FOG\n${NOISE}
-    uniform vec3 worldAt;
     // Kept off the road close by, so nobody rides for minutes in the dull.
     float cloudShade() {
       vec2 p = vHaze.xz + cameraPosition.xz + worldAt.xy;

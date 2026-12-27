@@ -2,7 +2,7 @@
 
 A single-player Windows game for riding real courses on a smart trainer. The road follows each course's real path and elevation, the trainer gets harder and easier with the hills, and everything stays on your PC.
 
-- **Courses:** four Ironman courses (Kona, Lake Placid, Mont-Tremblant and Coeur d'Alene), sixteen shorter routes and famous climbs, plus any GPX route you import or route you draw on a map.
+- **Courses:** four Ironman courses (Kona, Lake Placid, Mont-Tremblant and Coeur d'Alene), sixteen shorter routes and famous climbs, connected roads around Lake Placid where you choose the way at every junction, plus any GPX route you import or route you draw on a map.
 - **Hardware:** ANT+ through a USB stick, or Bluetooth. Built for the Garmin Tacx Flux 2 and a standard heart rate monitor.
 - **On the road:** climb and sprint segments with a leaderboard of your own efforts, your own past rides as ghosts, simulated riders for company, and pace partners who hold the W/kg you choose.
 - **The view:** the real hills, lakes, woods and open ground around every bundled course, with trees, grass, houses, road signs, riders and light drawn in detail. Choose your bike, jersey, helmet and rider in Settings. There is also a lighter option for slower PCs.
@@ -27,7 +27,7 @@ This repository is private, so the app needs a key to see its releases:
 1. Plug in the ANT+ stick and close other cycling programs, because only one can use the stick at a time.
 2. Open **Trainer and sensors**, choose **Search ANT+**, turn the pedals and put on the heart rate strap. Pick your devices from the list. They are remembered. A power meter or a cadence sensor can be added there too, and is then used instead of the trainer's own numbers. **Calibrate** runs a spin-down after you have ridden for ten minutes. If your trainer does not answer it, use the maker's app: the trainer keeps the result.
 3. On the **Ride** page, check your weight, bike weight and FTP. Speed is only as accurate as these, so see [Matching outdoor riding](#matching-outdoor-riding).
-4. Pick a course and a start point, then choose **Ride**.
+4. Pick a course, then choose **Ride**. To ride [only a part of it](#riding-part-of-a-course), choose that first.
 
 The ride screen shows average speed and kilojoules as you go. Afterwards you get a summary with calories, charts and segment times, and **Past rides** can reopen it. That page also adds up your weeks and shows your best power, your time in power zones and how your fitness is moving. You can set a weekly goal there in hours, distance or rides. The **Ride** page suggests what to do today, from your training plan or from how hard the last weeks were, and shows your best time for the whole route. Calories are estimated from the work at the pedals, about one per kilojoule.
 
@@ -39,7 +39,13 @@ During a ride, `A` moves you on and off the aero bars if your bike has them, `U`
 
 **Races:** choose a field under **Race simulated riders** on the Ride page: weaker than you, about as strong, or stronger, measured by your FTP per kilogram. Everyone starts together and rides by the same physics as you. They pace themselves for the distance, push on climbs, attack now and then, and sprint for the line in races under about two and a half hours. They do not wait for you. With drafting switched on in Settings they shelter behind each other and form groups; with it off everyone rides alone, as in an Ironman. Your place shows as you ride, and the summary lists every result.
 
+**Rivals:** the riders you race are always the same 36, each a climber, sprinter, time trialist, attacker or all-rounder with a fixed weight and talent, so the route decides who is dangerous. Riders you have met turn up more often. One you beat comes back 1 percent stronger, up to 3 percent after three times in a row, and attacks before the finish the next time. One who keeps beating you takes it a little easier. The **Races** page shows how often each of you finished ahead. This is read from your past rides, so deleting a race makes them forget it. Rides without a trainer do not count.
+
+**Season:** on the **Races** page, six races on different routes of about 20 or 45 minutes each, always against the same field. The standings add up everyone's time, and the first time you finish a race is the one that counts.
+
 **After the finish** the ride goes on, so you can cool down: another lap of a loop, or back the way you came. Your time for the route is taken at the line. The ride ends and saves itself once you rest for a minute.
+
+**Choosing your way:** see [Connected roads](#connected-roads).
 
 **Turning around** works anywhere on a route. The hills, the trainer and the riders with you follow, and the ride ends at the start line if you go all the way back. A ride you turned around on does not count for whole-route times, and segments are only timed in their usual direction.
 
@@ -75,6 +81,20 @@ A ride is written to disk every few seconds. If the app or the PC stops, the rid
 | Whiteface Mountain Climb | Wilmington, New York | 12.9 km | 1,083 m |
 
 The list shows how long each lap takes at 70% of your FTP. Loops can be ridden for several laps; the climbs end at the top.
+
+### Connected roads
+
+**Lake Placid Roads**, at the top of the list, is 238 km of road between Lake Placid, Wilmington, Jay, Keene and Au Sable Forks, with 43 junctions. Pick a town to start in and a road to set off along. There is no finish: ride for as long as you like.
+
+Before each junction a card shows the ways on, with the distance and climbing to the next junction. Press the left and right arrow keys to choose, click a road, or use the phone remote. If you choose nothing you go straight on, and at the end of a dead-end road you turn around. The choice is final about 35 metres before the junction, or earlier when you ride fast. `U` turns you back anywhere except right beside a junction. The map in the corner shows the roads around you and the way ahead in yellow.
+
+Climbs and sprints are timed in both directions, however you reach them, and have their own leaderboards. Simulated riders stay on their own road when you turn off; a pace group comes with you. Races, ghosts, laps and the pacing plan need a fixed route, so they are only on the other courses. Workouts can be ridden here.
+
+### Riding part of a course
+
+Under **Ride**, choose the last 5 to 50 km of a course or one of its climbs, which come with a short run-up. For any other stretch, drag across the profile or move the **Start at** and **Finish at** sliders. The part gets its own start and finish arches, distance, climbing and time estimate, and races and the pacing plan run to its finish. Past that finish the road goes on, so you can cool down.
+
+Rides of the same part are ranked together. They never count as a time for the whole route, but climbs and sprints that you ride in full count as usual. You can race any past ride that passed your start point.
 
 ## Workouts and FTP
 
@@ -146,19 +166,21 @@ npm run release        # Windows installer on Linux; with `-- --publish` also th
 | `src/main` | Desktop side: ANT+ stick, files, window. |
 | `src/renderer` | Screens, Bluetooth and the 3D world. |
 | `src/renderer/public/world` | Riders, trees, surfaces and land heights, generated by `tools/graphics` and `tools/courses`. |
-| `courses` | Bundled courses, generated by `tools/courses`. |
+| `courses` | Bundled courses and connected roads, generated by `tools/courses`. |
 
 Work starts as a GitHub issue and is merged through a pull request once the checks pass. They run on our own machines, because GitHub's free minutes for a private repository run out quickly:
 
 1. Raise `version` in `package.json` and `package-lock.json` to the next free number.
 2. Run `npm run check` on Linux (needs `xvfb`), then on a Windows PC in a fresh clone. There it also builds the installer and tests the packaged app, in a temporary folder and without installing it. Note both results on the pull request.
-3. Merge. On Linux, check out `main` and run `npm run release -- --publish`. Installed apps find the new version from there.
+3. Merge, then publish. Installed apps find the new version from there. Either:
+   - On the Windows PC, use the installer the check just built, if the tested commit has the same files as `main`: `gh release create v<version> release/Cycling-Trainer-Setup-<version>.exe release/latest.yml --target <commit on main> --title "Cycling Trainer v<version>" --generate-notes --latest`.
+   - On Linux, check out `main` and run `npm run release -- --publish`. This needs a GitHub sign-in that may create releases, which Claude's cloud machines do not have.
 
 The same steps exist as a GitHub workflow, **Build and test**, which only runs when it is started by hand. It also tries an update from one installed version to the next.
 
 ### How the courses were made
 
-The routes are listed in `tools/courses/routes.py`, and each script takes route ids to work on just those. `tools/courses` rebuilds them: `pip install -r requirements.txt`, then `python fetch_roads.py`, `python build_courses.py`, `python fetch_lakes.py` and `python fetch_terrain.py`. Building the courses drops their lakes, so always fetch the lakes again afterwards. The Ironman courses follow the published turn lists along OpenStreetMap roads (through Overture Maps), the shorter routes the roads they are named after. Heights are read every 15 metres from lidar-based government elevation models. Part of Cypress Mountain has no lidar, so a smoothed 30-metre model fills it in. A route's `bridges` setting keeps the road level over water, where the models show the ground below. Rebuilding a released course can move its segments, which would orphan the times riders have set on them. The Ironman courses are not Ironman's own GPX files, and a race may change its course from year to year. The land heights, lakes, woods and bare ground around the courses are real, the last two from ESA's 10-metre satellite map. Single trees, houses, fences and power lines are invented, and so are the hills around an imported or drawn route.
+The routes are listed in `tools/courses/routes.py`, and each script takes route ids to work on just those. `tools/courses` rebuilds them: `pip install -r requirements.txt`, then `python fetch_roads.py`, `python build_courses.py`, `python fetch_lakes.py` and `python fetch_terrain.py`. Building the courses drops their lakes, so always fetch the lakes again afterwards. The Ironman courses follow the published turn lists along OpenStreetMap roads (through Overture Maps), the shorter routes the roads they are named after. `build_roads.py` builds the connected roads, listed in `tools/courses/roads.py`, from the same sources; run it before `fetch_lakes.py`. Saved rides keep the ids of the roads they took, so never rename, move or remove a road once it is released. Heights are read every 15 metres from lidar-based government elevation models. Part of Cypress Mountain has no lidar, so a smoothed 30-metre model fills it in. A route's `bridges` setting keeps the road level over water, where the models show the ground below. Rebuilding a released course can move its segments, which would orphan the times riders have set on them. The Ironman courses are not Ironman's own GPX files, and a race may change its course from year to year. The land heights, lakes, woods and bare ground around the courses are real, the last two from ESA's 10-metre satellite map. Single trees, houses, fences and power lines are invented, and so are the hills around an imported or drawn route.
 
 ### How the graphics were made
 
@@ -166,6 +188,8 @@ The routes are listed in `tools/courses/routes.py`, and each script takes route 
 
 - **Riders:** `build_riders.py` poses [MakeHuman](http://www.makehumancommunity.org) bodies (CC0) on the bike and dresses them.
 - **Sounds:** made while you ride by `src/renderer/ui/sound.ts`, from noise and clicks. There are no recordings, so nothing to license. Settings has a loudness for each kind.
+- **Seasons:** each ride takes place in the season it is outside, or in the one picked under Time of year. `season.ts` in `src/renderer/world` says what a season does to each kind of country: maples turn red in the Adirondacks, winter is green by the Pacific and white above about 560 metres, and nothing changes on the lava of Kona. Rain falls as snow where snow lies. Only small lakes freeze.
+- **Landmarks:** `tools/courses/landmarks.py` reads skylines, ski runs, lifts and some building outlines from Overture Maps into `landmarks.json`, and `landmarks.ts` draws them and the hand-built ones (the Lake Placid ski jumps, Whiteface Castle, Lions Gate Bridge and others) at their real places. Sizes follow published figures where there are any; details such as the carvings on the totem poles, the heights of the masts above Golden and the place of its white M on the mountain are approximate. Trees are thinned in a few spots so that riders can see them.
 - **Weather:** five kinds of light, defined in `src/renderer/world/sky.ts` and chosen before each ride. They change only what you see and hear.
 - **Bikes:** drawn by `src/renderer/world/bike.ts`. Their shapes follow well-known bikes, without brand names or logos on them, and they change nothing about your speed, and neither do the aero bars. This project is not affiliated with any bike maker.
 - **Trees:** `build_trees.mjs` grows them with [EZ-Tree](https://github.com/dgreenheck/ez-tree) by Dan Greenheck (MIT).
@@ -175,4 +199,4 @@ The routes are listed in `tools/courses/routes.py`, and each script takes route 
 
 Licence notices are in `src/renderer/public/world/LICENSES.txt`.
 
-Course road and lake data © OpenStreetMap contributors, Overture Maps Foundation, under the [ODbL](https://opendatacommons.org/licenses/odbl/). Elevation: USGS 3DEP, and HRDEM and MRDEM from Natural Resources Canada under the Open Government Licence – Canada. Woods and bare ground: © ESA WorldCover project 2021, contains modified Copernicus Sentinel data (2021) processed by the ESA WorldCover consortium, under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). This project is not affiliated with Ironman, Garmin or Tacx.
+Course road, lake and landmark data © OpenStreetMap contributors, Overture Maps Foundation, under the [ODbL](https://opendatacommons.org/licenses/odbl/). Elevation: USGS 3DEP, and HRDEM and MRDEM from Natural Resources Canada under the Open Government Licence – Canada. Woods and bare ground: © ESA WorldCover project 2021, contains modified Copernicus Sentinel data (2021) processed by the ESA WorldCover consortium, under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). This project is not affiliated with Ironman, Garmin or Tacx.

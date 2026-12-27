@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { readPack } from '../src/renderer/world/assets';
 import { Ground, type HeightModel } from '../src/renderer/world/ground';
 import { Course } from '../src/shared/course';
+import { openCourse } from '../src/shared/roads';
 import { bundled } from './helpers';
 
 function measured(id: string): HeightModel {
@@ -17,7 +18,7 @@ describe.each([
   ...ids.map((id) => [id, 'real']),
   ['ironman-lake-placid', 'invented'], ['ironman-mont-tremblant', 'invented'],
 ])('land around %s, %s hills', (id, hills) => {
-  const course = new Course(bundled(id));
+  const course = openCourse(bundled(id));
   const ground = new Ground(course, hills === 'real' ? measured(id) : null);
   const beside = (d: number, offset: number) => {
     const p = course.centre(d);
@@ -25,8 +26,12 @@ describe.each([
     return { x: p.x + Math.sin(h) * offset, y: p.y - Math.cos(h) * offset, z: p.z };
   };
 
+  /** Between two connected roads the count of metres has a gap with no road in it. */
+  const gap = (d: number) => course.gapAt(Math.floor(d / course.step));
+
   it('never covers the road', () => {
     for (let d = 0; d < course.lapLength; d += 53) {
+      if (gap(d)) continue;
       for (const o of [-3.9, 0, 3.9]) {
         const p = beside(d, o);
         expect(ground.sample(p.x, p.y).height, `at ${d} m`).toBeLessThan(p.z - 0.05);
@@ -36,6 +41,7 @@ describe.each([
 
   it('never covers the drawn road on bends', () => {
     for (let d = 0; d < course.lapLength; d += 29) {
+      if (gap(d)) continue;
       for (const o of [-3.9, 0, 3.9]) {
         const p = course.lane(d, o);
         expect(ground.sample(p.x, p.y).height, `at ${d} m`).toBeLessThan(p.z);
@@ -44,9 +50,10 @@ describe.each([
   });
 
   it('has no cliffs', () => {
-    // The top of Whiteface, the front of Lookout Mountain and the sea cliffs of Stanley Park really are this steep.
-    const steepest = ({ 'whiteface-mountain': 7.5, 'lookout-mountain': 8, 'stanley-park': 9.5 } as Record<string, number>)[id] ?? 6;
+    // The top of Whiteface, the front of Lookout Mountain, the sea cliffs of Stanley Park and Wilmington Notch really are this steep.
+    const steepest = ({ 'whiteface-mountain': 7.5, 'lookout-mountain': 8, 'stanley-park': 9.5, 'lake-placid-roads': 10 } as Record<string, number>)[id] ?? 6;
     for (let d = 0; d < course.lapLength; d += 2111) {
+      if (gap(d)) continue;
       let prev: number | null = null;
       for (let o = 30; o < 1500; o += 5) {
         const p = beside(d, o);

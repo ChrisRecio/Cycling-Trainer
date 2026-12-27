@@ -1,4 +1,5 @@
 import type { Course } from '../../shared/course';
+import type { RoadEdge, Roads, Trail } from '../../shared/roads';
 import type { Segment } from '../../shared/segments';
 import { ZONES, zoneOf } from '../../shared/training';
 import { lengthOf, onTarget, type Block, type StepResult } from '../../shared/workout';
@@ -102,17 +103,22 @@ export function drawTrace(canvas: HTMLCanvasElement, d: number[], v: number[], c
   g.globalAlpha = 1;
 }
 
-/** Course outline, north up. Returns the pixel of a world position. */
-export function drawMap(canvas: HTMLCanvasElement, course: Course, line: string, width = 2.5): (x: number, y: number) => { x: number; y: number } {
-  const { g, w, h } = prepare(canvas);
+/** The middle of a course, and the scale that fits it on a map. */
+function fitMap(course: Course, w: number, h: number): { x0: number; y0: number; k: number } {
   let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
   for (let i = 0; i < course.n; i++) {
     x0 = Math.min(x0, course.x[i]); x1 = Math.max(x1, course.x[i]);
     y0 = Math.min(y0, course.y[i]); y1 = Math.max(y1, course.y[i]);
   }
   const pad = 12;
-  const k = Math.min((w - 2 * pad) / Math.max(1, x1 - x0), (h - 2 * pad) / Math.max(1, y1 - y0));
-  const at = (x: number, y: number) => ({ x: w / 2 + (x - (x0 + x1) / 2) * k, y: h / 2 - (y - (y0 + y1) / 2) * k });
+  return { x0: (x0 + x1) / 2, y0: (y0 + y1) / 2, k: Math.min((w - 2 * pad) / Math.max(1, x1 - x0), (h - 2 * pad) / Math.max(1, y1 - y0)) };
+}
+
+/** Course outline, north up. Returns the pixel of a world position. */
+export function drawMap(canvas: HTMLCanvasElement, course: Course, line: string, width = 2.5): (x: number, y: number) => { x: number; y: number } {
+  const { g, w, h } = prepare(canvas);
+  const { x0, y0, k } = fitMap(course, w, h);
+  const at = (x: number, y: number) => ({ x: w / 2 + (x - x0) * k, y: h / 2 - (y - y0) * k });
   g.strokeStyle = line;
   g.lineWidth = width * unit();
   g.lineJoin = 'round';
@@ -123,6 +129,80 @@ export function drawMap(canvas: HTMLCanvasElement, course: Course, line: string,
   }
   g.stroke();
   return at;
+}
+
+/** Dashed lines on a profile from `drawProfile`, where roads meet. */
+export function drawTicks(canvas: HTMLCanvasElement, at: ReturnType<typeof drawProfile>, places: number[]): void {
+  const g = canvas.getContext('2d')!;
+  g.save();
+  g.strokeStyle = 'rgba(255,255,255,.75)';
+  g.setLineDash([4, 4]);
+  g.beginPath();
+  for (const d of places) { g.moveTo(at(d).x, 0); g.lineTo(at(d).x, canvas.clientHeight); }
+  g.stroke();
+  g.restore();
+}
+
+/** One road of a network, on a map. */
+function traceRoad(g: CanvasRenderingContext2D, roads: Roads, e: RoadEdge, at: (p: { x: number; y: number }) => { x: number; y: number }): void {
+  for (let i = e.first; i <= e.last; i++) {
+    const p = at({ x: roads.x[i], y: roads.y[i] });
+    if (i > e.first) g.lineTo(p.x, p.y); else g.moveTo(p.x, p.y);
+  }
+}
+
+/** The roads around the rider, north up, with the way behind and ahead marked. */
+export function drawRoads(canvas: HTMLCanvasElement, trail: Trail, distance: number, reach = 2500): (p: { x: number; y: number }) => { x: number; y: number } {
+  const { g, w, h } = prepare(canvas);
+  const me = trail.centre(distance);
+  const k = Math.min(w, h) / (2 * reach);
+  const at = (p: { x: number; y: number }) => ({ x: w / 2 + (p.x - me.x) * k, y: h / 2 - (p.y - me.y) * k });
+  g.lineJoin = 'round';
+  g.strokeStyle = 'rgba(255,255,255,.7)';
+  g.lineWidth = 2 * unit();
+  g.beginPath();
+  for (const e of trail.roads.edges) traceRoad(g, trail.roads, e, at);
+  g.stroke();
+  g.strokeStyle = '#ffc22e';
+  g.lineWidth = 3 * unit();
+  g.beginPath();
+  for (let d = distance; d < distance + 2 * reach; d += 30) {
+    const p = at(trail.centre(d));
+    if (d > distance) g.lineTo(p.x, p.y); else g.moveTo(p.x, p.y);
+  }
+  g.stroke();
+  return at;
+}
+
+/** Every road of a network, for choosing where to start. Returns the pixel of a world position. */
+export function drawNetwork(canvas: HTMLCanvasElement, roads: Roads, line: string): (x: number, y: number) => { x: number; y: number } {
+  const { g, w, h } = prepare(canvas);
+  const { x0, y0, k } = fitMap(roads, w, h);
+  const at = (x: number, y: number) => ({ x: w / 2 + (x - x0) * k, y: h / 2 - (y - y0) * k });
+  g.strokeStyle = line;
+  g.lineWidth = 2.5 * unit();
+  g.lineJoin = 'round';
+  g.beginPath();
+  for (const e of roads.edges) traceRoad(g, roads, e, (p) => at(p.x, p.y));
+  g.stroke();
+  roads.file.network!.junctions.forEach((_, j) => { const p = roads.junction(j); dot(g, at(p.x, p.y), 2.2, line); });
+  return at;
+}
+
+/** Marks a stretch of the course on a map from `drawMap`. */
+export function drawStretch(canvas: HTMLCanvasElement, course: Course, project: ReturnType<typeof drawMap>, from: number, to: number, line: string, width: number): void {
+  const g = canvas.getContext('2d')!;
+  g.strokeStyle = line;
+  g.lineWidth = width * unit();
+  g.beginPath();
+  const steps = Math.max(1, Math.ceil((to - from) / (course.step * 2)));
+  for (let i = 0; i <= steps; i++) {
+    // Just short of the end, because a lap's end wraps to its start.
+    const c = course.centre(from + ((to - 0.01 - from) * i) / steps);
+    const p = project(c.x, c.y);
+    if (i) g.lineTo(p.x, p.y); else g.moveTo(p.x, p.y);
+  }
+  g.stroke();
 }
 
 export function dot(g: CanvasRenderingContext2D, p: { x: number; y: number }, r: number, color: string, ring = '#10201d'): void {

@@ -3,6 +3,7 @@ import { BotField, type Bot } from './bots';
 import type { Road } from './fec';
 import { RaceField, type RaceSetup } from './race';
 import { PaceGroup } from './pace';
+import { Trail, type Way } from './roads';
 import { airDrag, stepSpeed, type RiderBody } from './physics';
 import { emptySamples, rideTotals, ridden, SAMPLE_KEYS, summarize, type Ghost, type Ride, type RideHeader } from './rides';
 import type { WorkoutRun, RunEvent } from './workout';
@@ -30,8 +31,8 @@ export interface SessionOptions {
   resume?: { ride: Ride; away: number } | null;
 }
 
-/** Where a ride of so many laps finishes. */
-export const finishOf = (course: Course, laps: number): number => course.lapLength * Math.min(laps, course.maxLaps);
+/** Where a ride of so many laps finishes, or the end of the part of it that was chosen. */
+export const finishOf = (course: Course, laps: number, chosen = Infinity): number => (course.endless ? Infinity : Math.min(chosen, course.lapLength * Math.min(laps, course.maxLaps)));
 
 const AUTO_PAUSE_AFTER = 4; // seconds standing still
 const END_AFTER = 60; // seconds of rest once the finish is behind you
@@ -39,6 +40,8 @@ const END_AFTER = 60; // seconds of rest once the finish is behind you
 /** One ride from start to finish. Fed with sensor values; knows nothing about screens or devices. */
 export class RideSession {
   readonly course: Course;
+  /** The course, when you choose the way at junctions. */
+  readonly trail: Trail | null;
   readonly timer: SegmentTimer;
   readonly bots: { readonly bots: Bot[] };
   private readonly company: BotField | null;
@@ -49,7 +52,7 @@ export class RideSession {
   readonly workout: WorkoutRun | null;
   /** What happened in the workout since the screen last looked. */
   workoutEvents: RunEvent[] = [];
-  /** End of the road to ride. It moves on a lap when you ride through the finish of a loop. */
+  /** End of the road to ride. It moves on when you ride through the finish and there is more road. */
   finish: number;
   /** The moment you reached the finish. After it the ride goes on for as long as you like. */
   crossed: { time: number; ridden: number } | null = null;
@@ -58,7 +61,7 @@ export class RideSession {
 
   readonly start: number;
   /** The finish line. */
-  private readonly line: number;
+  readonly line: number;
   /** Place on the course, counted on through the laps. */
   distance: number;
   /** 1 along the course, -1 back towards its start line. */
@@ -90,9 +93,11 @@ export class RideSession {
 
   constructor(private readonly opts: SessionOptions) {
     this.course = opts.course;
+    this.trail = opts.course instanceof Trail ? opts.course : null;
     this.start = opts.header.startDistance;
     this.distance = opts.resume?.ride.samples.d.at(-1) ?? this.start;
-    this.line = finishOf(opts.course, opts.laps);
+    this.trail?.grow(this.distance);
+    this.line = finishOf(opts.course, opts.laps, opts.header.finishDistance);
     this.finish = this.line;
     this.timer = new SegmentTimer(opts.course, findSegments(opts.course));
     this.effortWkg = (opts.ftp * 0.65) / opts.body.riderKg;
@@ -127,7 +132,8 @@ export class RideSession {
     if (ride.finish) {
       const at = t.indexOf(ride.finish.seconds);
       this.crossed = { time: ride.finish.seconds, ridden: ridden(d, this.start)[at] };
-      if (this.course.isLoop) while (this.distance >= this.finish) this.finish += this.course.lapLength;
+      if (!this.course.isLoop) this.finish = this.course.lapLength;
+      else while (this.distance >= this.finish) this.finish += this.course.lapLength;
     }
     this.nextSample = Math.floor(this.time) + 1;
     this.sampled = { time: this.time, kilojoules: this.kilojoules };
@@ -154,9 +160,42 @@ export class RideSession {
   /** Your place in the race, final once you finished. */
   get place(): number | null { return this.race ? this.race.place(this.distance, this.crossed?.time ?? null) : null; }
 
+  /** The junction coming up: how far, the ways on from left to right, and which one you will take. `final` once it is too late to change. */
+  get junction(): { distance: number; ways: Way[]; picked: number; final: boolean } | null {
+    const next = this.trail?.ahead(this.distance);
+    if (!next) return null;
+    const distance = next.d - this.distance;
+    return { distance, ways: next.ways, picked: next.picked, final: distance < Trail.decideBefore(this.speed) };
+  }
+
+  /** Choose a way at the next junction. */
+  choose(way: number): boolean {
+    const { trail, junction } = this;
+    if (!trail || !junction || junction.final || !junction.ways[way] || way === junction.picked) return false;
+    const { leg } = trail.ahead(this.distance)!;
+    return this.change(trail, () => { trail.take(leg, junction.ways[way], this.distance); return true; });
+  }
+
+  /** Change the road ahead, and settle what depends on it. */
+  private change(trail: Trail, act: () => boolean, back = false): boolean {
+    const old = trail.copy();
+    if (!act()) return false;
+    this.company?.part(old, trail, back);
+    if (this.pace && (back || !this.pace.riders.every((r) => trail.sharedTo(old, r.d)))) this.pace.rejoin(this.distance, this.speed, 1);
+    this.timer.renew(findSegments(trail));
+    return true;
+  }
+
   /** Ride the other way. False in a race, when there is hardly any road that way, or right after the last turn. */
   turnAround(): boolean {
-    if (this.finished || this.paused || this.racing || this.time - this.turnedAt < 5 || (this.dir > 0 ? this.distance : this.finish - this.distance) < 100) return false;
+    const { trail } = this;
+    if (this.finished || this.paused || this.racing || this.time - this.turnedAt < 5) return false;
+    if (trail) {
+      if (!this.change(trail, () => trail.turnBack(this.distance), true)) return false;
+      this.turnedAt = this.time;
+      return true;
+    }
+    if ((this.dir > 0 ? this.distance : this.finish - this.distance) < 100) return false;
     this.turnedAt = this.time;
     this.speed = Math.min(this.speed, 3);
     // The furthest point has to be in the file, or the metres to it and back would be lost.
@@ -192,7 +231,7 @@ export class RideSession {
     const elevation = course.elevation(before);
     this.power3s += (input.power - this.power3s) * Math.min(1, dt / 1.5);
     this.effortWkg += (input.power / this.opts.body.riderKg - this.effortWkg) * Math.min(1, dt / 180);
-    this.drafting = !!this.opts.drafting && this.bots.bots.some((b) => b.dir === this.dir && (b.d - before) * b.dir > 0.8 && (b.d - before) * b.dir < 5 && b.speed > 4);
+    this.drafting = !!this.opts.drafting && this.bots.bots.some((b) => !b.on && b.dir === this.dir && (b.d - before) * b.dir > 0.8 && (b.d - before) * b.dir < 5 && b.speed > 4);
     this.speed = stepSpeed(this.opts.body, {
       speed: this.speed, power: input.power, grade: this.dir * course.gradeAt(before), elevation,
       maxSpeed: course.safeSpeedAt(before, this.dir), draft: this.shelter,
@@ -206,6 +245,7 @@ export class RideSession {
     this.race?.update(dt);
     this.company?.update(dt, this.distance, this.effortWkg, this.dir);
     const effort = this.timer.update(before, this.distance, this.time, dt);
+    if (this.trail?.grow(this.distance)) this.timer.renew(findSegments(this.trail));
 
     this.still = this.speed < 0.3 && input.power === 0 ? this.still + dt : 0;
     if (this.still > AUTO_PAUSE_AFTER) { this.waiting = true; this.still = 0; this.speed = 0; }
@@ -217,9 +257,10 @@ export class RideSession {
     return effort;
   }
 
-  /** Past the finish: another lap of a loop, or back the way you came where the road ends. */
+  /** Past the finish: another lap of a loop, the rest of the road, or back the way you came where it ends. */
   private goOn(): void {
     if (this.dir > 0 && this.course.isLoop) { this.finish += this.course.lapLength; return; }
+    if (this.dir > 0 && this.finish < this.course.lapLength) { this.finish = this.course.lapLength; return; }
     this.turnedAt = this.time;
     this.speed = Math.min(this.speed, 3);
     this.head(-this.dir);
@@ -241,7 +282,7 @@ export class RideSession {
   }
 
   toRide(): Ride {
-    const ride = summarize({ ...this.opts.header, ...(this.workout && { workout: this.workout.record() }), ...(this.opts.race && { race: this.opts.race }) }, this.samples, this.timer.efforts, (d) => this.course.elevation(d), this.line);
+    const ride = summarize({ ...this.opts.header, ...(this.workout && { workout: this.workout.record() }), ...(this.opts.race && { race: this.opts.race }), ...(this.trail && { route: this.trail.route(this.distance) }) }, this.samples, this.timer.efforts, (d) => this.course.elevation(d), this.line);
     if (ride.race && ride.finish) ride.race = { ...ride.race, results: this.race!.results({ seconds: ride.finish.seconds, wkg: round(ride.finish.avgPower / this.opts.body.riderKg, 2) }) };
     return ride;
   }
