@@ -56,9 +56,6 @@
       "**/*.node"
     ],
     "npmRebuild": false,
-    "electronFuses": {
-      "enableCookieEncryption": true
-    },
     "win": {
       "target": "nsis",
       "icon": "assets/icon.png"

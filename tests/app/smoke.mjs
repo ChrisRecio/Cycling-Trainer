@@ -43,6 +43,17 @@ try {
   await page.getByRole('button', { name: 'Settings' }).click();
   await page.getByLabel('Your bike in the ride').selectOption('beam');
   await shot(page, 'settings');
+  // News from the updater must not wipe a half-typed number, and shows up once it is entered.
+  const weight = page.getByLabel('Your weight, dressed to ride');
+  await weight.fill('82');
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.send('update', { state: 'latest' }));
+  await page.waitForTimeout(300);
+  assert.equal(await weight.inputValue(), '82');
+  await weight.press('Enter');
+  await page.getByText('This is the newest version.').waitFor();
+  assert.equal((await page.evaluate(() => window.api.settings())).riderKg, 82);
+  await weight.fill('75');
+  await weight.press('Tab');
   await page.getByRole('navigation').getByRole('button', { name: 'Ride', exact: true }).click();
   await page.getByRole('button', { name: /^Ironman Mont-Tremblant/ }).click();
   await page.getByRole('heading', { name: 'Ironman Mont-Tremblant' }).waitFor();
@@ -112,11 +123,15 @@ try {
   await page.keyboard.press('a');
   await page.getByRole('button', { name: 'Sit up (A)' }).waitFor();
   await page.keyboard.press('Escape');
+  await page.locator('.pause').getByLabel(/^Sound/).fill('40');
   await page.evaluate(() => { window.__ride.frame(); }); // one turn of the real frame loop
   await page.getByText('fps, slowest frame').waitFor();
   await drawn(page);
+  await shot(page, 'pause');
   await page.getByRole('button', { name: 'End and save ride' }).click();
-  await page.getByText('Saved.', { exact: true }).waitFor();
+  await page.getByText('Saved.').waitFor();
+  assert.equal(await page.getByText('Garmin Connect').count(), 0, 'nobody rode a try-out');
+  assert.equal((await page.evaluate(() => window.api.settings())).loudness, 0.4);
   const kj = page.locator('.stats .cell', { has: page.getByText('kJ', { exact: true }) }).locator('b');
   const shown = Number((await kj.textContent()).replace(/\D/g, ''));
   assert.ok(Math.abs(shown - ridden) <= 2, `summary says ${shown} kJ after ${ridden}`);
@@ -143,6 +158,7 @@ try {
     efforts: [{ segmentId, lap: 0, seconds, at: 10 }],
   })));
   await page.reload();
+  await page.getByRole('heading', { name: 'Ironman Mont-Tremblant' }).waitFor(); // the route ridden last
   await page.getByRole('button', { name: /^Ironman Mont-Tremblant/ }).click();
   await page.getByText('best of 3').click();
   const board = page.locator('dialog.board');
@@ -190,12 +206,17 @@ try {
   await page.getByLabel('Week 1, Sweet spot 3 × 10 done').check();
   await page.getByText('Week 1 of 6, 1 of 18 rides done').waitFor();
   await shot(page, 'plan');
+  await page.getByRole('navigation').getByRole('button', { name: 'Ride', exact: true }).click();
+  await page.getByText(/week 1\. Next:/).waitFor();
+  await shot(page, 'home-plan');
+  await page.getByRole('button', { name: 'Open workout' }).click();
 
   // Ride the ramp test to its result, as if on a trainer.
   await page.getByText('Ramp FTP test').first().click();
   await shot(page, 'ramp');
   await page.getByRole('button', { name: 'Try without a trainer' }).click();
   await page.locator('section.ride .workout-progress').waitFor({ timeout: 120000 });
+  assert.equal(await page.locator('.pace-card').count(), 0, 'a workout sets the power, not a pace group');
   const loads = await page.evaluate(() => {
     const ride = window.__ride;
     ride.hold();
@@ -227,13 +248,19 @@ try {
   await page.getByRole('button', { name: 'Go back to 250 W' }).click();
   await page.getByText('Your FTP is back at 250 W.').waitFor();
   assert.equal((await page.evaluate(() => window.api.settings())).ftp, 250);
+  await page.getByRole('button', { name: 'Delete ride' }).click();
+  await page.locator('dialog').getByRole('button', { name: 'Delete ride' }).click();
+  await page.getByRole('navigation').waitFor();
+  assert.equal((await page.evaluate(() => window.api.rides())).filter((r) => r.workout).length, 0);
   assert.deepEqual(errors, []);
   console.log(`App check passed: ${Math.round(state.distance)} m ridden, ${fits[0]} saved.`);
 } catch (e) {
   failed = true;
   console.error(e, errors);
 } finally {
-  await app.close();
+  // A failed check can leave a ride going, and closing would then wait for an answer.
+  if (failed) app.process().kill();
+  else await app.close();
   fs.rmSync(dir, { recursive: true, force: true });
 }
 process.exit(failed ? 1 : 0);

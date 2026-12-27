@@ -23,7 +23,7 @@ const server = http.createServer((req, res) => {
   const signedIn = /\bsession=yes\b/.test(req.headers.cookie ?? '');
   const reply = (status, body, headers = {}) => { res.writeHead(status, headers); res.end(body); };
   const html = { 'Content-Type': 'text/html' };
-  if (req.url === '/sign-in') return reply(200, '<title>Sign in</title><form method="post" action="/login"><input name="password" type="password"><button>Sign In</button></form>', html);
+  if (req.url === '/sign-in') return reply(200, '<title>Sign in</title><form method="post" action="/login"></form><script>setTimeout(() => document.forms[0].submit(), 1000)</script>', html);
   if (req.url === '/login') return reply(302, '', { Location: '/app/import-data', 'Set-Cookie': 'session=yes; Max-Age=86400; HttpOnly; Path=/' });
   if (req.url === '/app/import-data') {
     return signedIn ? reply(200, `<title>Import</title><meta name="csrf-token" content="${TOKEN}">`, html) : reply(302, '', { Location: '/sign-in' });
@@ -48,6 +48,8 @@ const server = http.createServer((req, res) => {
 const fitIn = (body) => body.subarray(body.indexOf('\r\n\r\n') + 4, body.lastIndexOf('\r\n--'));
 await new Promise((r) => { server.listen(0, '127.0.0.1', r); });
 const extra = { CYCLING_TRAINER_TEST_GARMIN: `http://127.0.0.1:${server.address().port}` };
+// On Windows the app finds Edge by itself, as it would for a rider.
+if (process.platform !== 'win32') extra.CYCLING_TRAINER_TEST_BROWSER = ['/usr/bin/google-chrome', '/opt/pw-browsers/chromium'].find((p) => fs.existsSync(p));
 
 /* ---------- the app ---------- */
 
@@ -68,14 +70,10 @@ const until = async (what, test) => {
   throw new Error(`Timed out: ${what}`);
 };
 const stateOf = (page, id) => page.evaluate(async (i) => (await window.api.garminStatus()).rides[i]?.state, id);
-const signIn = async (app, page) => {
-  const opened = app.waitForEvent('window');
+/** The stand-in's sign-in page fills itself in, because it opens in a browser this check does not control. */
+const signIn = async (page) => {
   await page.getByRole('button', { name: 'Sign in to Garmin' }).first().click();
-  const w = await opened;
-  const closed = w.waitForEvent('close');
-  await w.locator('input').fill('not-a-real-password');
-  // The window closes itself as soon as the sign-in worked, sometimes before the click has reported back.
-  await Promise.all([closed, w.getByRole('button', { name: 'Sign In' }).click().catch(() => {})]);
+  await until('signed in', () => page.evaluate(async () => (await window.api.garminStatus()).signedIn));
 };
 const open = async () => {
   const app = await launch(dir, packaged, extra);
@@ -94,7 +92,7 @@ try {
   await page.evaluate((r) => window.api.endRide(r), ride('ride-1', 1));
   assert.equal(await stateOf(page, 'ride-1'), undefined);
   await tab(page, 'Settings');
-  await signIn(app, page);
+  await signIn(page);
   await page.getByText('Signed in.', { exact: true }).waitFor();
   if (shots) await page.screenshot({ path: path.join(shots, 'garmin-settings.png') });
 
@@ -146,13 +144,13 @@ try {
   await page.locator('.history-layout > table tbody tr').first().getByRole('button', { name: 'Summary' }).click();
   await page.getByText('Garmin wants you to sign in again.').waitFor();
   if (shots) await page.screenshot({ path: path.join(shots, 'garmin-summary.png') });
-  await signIn(app, page);
+  await signIn(page);
   await page.getByText('Sent to Garmin Connect.').waitFor({ timeout: 40000 });
 
-  // Closing the app halfway through must not leave a hidden window running.
+  // Closing the app halfway through sends the ride at the next start.
   await page.evaluate((r) => window.api.endRide(r), ride('ride-6', 6));
   const gone = new Promise((r) => { app.process().once('exit', r); });
-  await app.evaluate(({ BrowserWindow }) => { BrowserWindow.getAllWindows().find((w) => w.isVisible()).close(); }).catch(() => {});
+  await app.evaluate(({ BrowserWindow }) => { BrowserWindow.getAllWindows()[0].close(); }).catch(() => {});
   await gone;
   ({ app, page } = await open());
   await until('ride 6 sent after closing early', async () => await stateOf(page, 'ride-6') === 'sent');
@@ -161,8 +159,7 @@ try {
   await tab(page, 'Settings');
   await page.getByRole('button', { name: 'Sign out' }).click();
   await page.getByRole('button', { name: 'Sign in to Garmin' }).waitFor();
-  const left = await app.evaluate(({ session }) => session.fromPartition('persist:garmin').cookies.get({}).then((c) => c.length));
-  assert.equal(left, 0);
+  await until('session deleted', () => !fs.existsSync(path.join(dir, 'data', 'garmin-browser')));
   const kept = fs.readFileSync(path.join(dir, 'data', 'garmin.json'), 'utf8');
   assert.ok(!kept.includes('password') && !kept.includes(TOKEN));
   console.log('Garmin check passed.');

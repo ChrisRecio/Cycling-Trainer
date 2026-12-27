@@ -1,8 +1,8 @@
-import { BrowserWindow, session, type Session } from 'electron';
 import fs from 'node:fs';
 import path from 'node:path';
 import { readAnswer, type GarminRide, type GarminStatus, type UploadResult } from '../shared/garmin';
 import type { Ride } from '../shared/rides';
+import { BrowserWindowOutside, findBrowser } from './browser';
 
 /** Automated checks talk to a stand-in on the same machine, and never to Garmin. */
 const TESTING = !!process.env.CYCLING_TRAINER_TEST_DIR;
@@ -10,7 +10,7 @@ const STAND_IN = TESTING ? process.env.CYCLING_TRAINER_TEST_GARMIN : undefined;
 const HOME = STAND_IN ?? 'https://connect.garmin.com';
 const START = `${HOME}/app/import-data`;
 const UPLOAD = '/gc-api/upload-service/upload/.fit';
-const LOAD_MS = STAND_IN ? 3000 : 30_000;
+const LOAD_MS = STAND_IN ? 5000 : 30_000;
 const OFFLINE = 'Could not reach Garmin Connect. Check your internet connection.';
 
 type Saved = Pick<GarminStatus, 'signedIn' | 'auto' | 'rides'>;
@@ -22,20 +22,24 @@ interface Rides {
 
 /**
  * Sends rides through Garmin Connect's own website, because Garmin gives individuals no upload access.
- * The rider signs in on Garmin's page. The app keeps the browser session that leaves behind, and never
- * handles the password.
+ * The rider signs in on Garmin's page, in a window of Edge or Chrome with a profile of its own. Garmin
+ * turns away windows made by the app itself, and accepts these. The app never handles the password;
+ * the browser keeps the session, encrypted, the way it does for any site.
  */
 export class Garmin {
   private readonly file: string;
   private readonly saved: Saved;
   private sending: string | null = null;
   private queue: Promise<void> = Promise.resolve();
-  private signInWindow: BrowserWindow | null = null;
-  private worker: BrowserWindow | null = null;
+  /** Two browsers cannot share the profile, so there is one at a time. */
+  private browser: BrowserWindowOutside | null = null;
+  private signingIn = false;
   private closed = false;
+  private readonly profile: string;
 
   constructor(dataDir: string, private readonly rides: Rides, private readonly tell: (s: GarminStatus) => void) {
     this.file = path.join(dataDir, 'garmin.json');
+    this.profile = path.join(dataDir, 'garmin-browser');
     let saved: Partial<Saved> = {};
     try { saved = JSON.parse(fs.readFileSync(this.file, 'utf8')) as Partial<Saved>; } catch { /* never used, or unreadable */ }
     this.saved = { signedIn: !!saved.signedIn, auto: saved.auto !== false, rides: saved.rides ?? {} };
@@ -99,12 +103,15 @@ export class Garmin {
     this.sending = id;
     this.changed();
     let result: UploadResult;
+    let fit: Buffer | null = null;
     try {
-      const fit = this.rides.fitPath(id);
-      result = fit ? await this.upload(fs.readFileSync(fit)) : { kind: 'refused', message: 'This ride could not be found.' };
+      const file = this.rides.fitPath(id);
+      fit = file ? fs.readFileSync(file) : null;
+      result = { kind: 'refused', message: 'This ride could not be found.' };
     } catch (e) {
       result = { kind: 'refused', message: (e as Error).message }; // such as a deleted course, which the FIT file needs
     }
+    if (fit) result = await this.upload(fit).catch((e: Error): UploadResult => ({ kind: 'later', message: e.message }));
     this.sending = null;
     if (this.closed) return; // still marked as waiting, for the next start
     if (result.kind === 'signIn') this.saved.signedIn = false;
@@ -117,109 +124,90 @@ export class Garmin {
   }
 
   private async upload(fit: Buffer): Promise<UploadResult> {
-    this.worker = this.open(false);
-    const { webContents } = this.worker;
+    const b = await this.open(true);
+    let result: UploadResult;
     try {
-      const page = await this.load(webContents);
+      const page = await this.load(b);
       if (page !== 'signedIn') return page === 'offline' ? { kind: 'later', message: OFFLINE } : { kind: 'signIn' };
-      const answer = await webContents.executeJavaScript(`(${uploadInPage.toString()})(${JSON.stringify([UPLOAD, fit.toString('base64')])})`) as
-        { status: number; body: string } | null;
-      const result: UploadResult = answer ? readAnswer(answer.status, answer.body) : { kind: 'later', message: OFFLINE };
-      // Its pages open but uploads do not, so start over. Otherwise signing in again would find the same dead session.
-      if (result.kind === 'signIn') await this.browser().clearStorageData();
-      return result;
+      const answer = await b.run<{ status: number; body: string } | null>(
+        `(${uploadInPage.toString()})(${JSON.stringify([UPLOAD, fit.toString('base64')])})`);
+      result = answer ? readAnswer(answer.status, answer.body) : { kind: 'later', message: OFFLINE };
     } finally {
-      if (this.worker && !this.worker.isDestroyed()) this.worker.destroy();
-      this.worker = null;
+      await this.shut(b);
     }
+    // Its pages open but uploads do not, so start over. Otherwise signing in again would find the same dead session.
+    if (result.kind === 'signIn') this.forgetSession();
+    return result;
   }
 
-  private async load(page: Electron.WebContents): Promise<'signedIn' | 'signedOut' | 'offline'> {
-    let failed = false;
-    page.on('did-fail-load', (_e, code, _text, _url, mainFrame) => { if (mainFrame && code !== -3) failed = true; }); // -3: replaced by another page
-    void page.loadURL(START).catch(() => {});
-    for (const end = Date.now() + LOAD_MS; Date.now() < end;) {
+  private async load(b: BrowserWindowOutside): Promise<'signedIn' | 'signedOut' | 'offline'> {
+    let onGarmin = false;
+    for (const end = Date.now() + LOAD_MS; Date.now() < end && !b.isClosed;) {
       await new Promise((r) => { setTimeout(r, 250); });
-      if (failed || page.isDestroyed()) return 'offline';
-      if (await isSignedIn(page)) return 'signedIn';
+      const { url, signedIn } = await look(b);
+      if (signedIn) return 'signedIn';
+      if (url.startsWith('chrome-error:')) return 'offline';
+      onGarmin ||= url.startsWith('http');
     }
     // A page that never arrived says nothing about being signed in.
-    return onGarmin(page.getURL()) ? 'signedOut' : 'offline';
+    return onGarmin ? 'signedOut' : 'offline';
   }
 
   /* ---------- signing in ---------- */
 
-  signIn(parent: BrowserWindow): void {
-    if (!this.available) return;
-    if (this.signInWindow) { this.signInWindow.focus(); return; }
-    const w = this.open(true, parent);
-    this.signInWindow = w;
-    let checking = false;
-    const check = setInterval(() => {
-      if (checking) return;
-      checking = true;
-      void isSignedIn(w.webContents).then((yes) => {
-        checking = false;
-        if (!yes || w.isDestroyed()) return;
-        w.destroy();
-        this.saved.signedIn = true;
-        this.changed();
-        this.sendWaiting();
-      });
-    }, 500);
-    w.on('closed', () => { clearInterval(check); this.signInWindow = null; });
-    void w.loadURL(START).catch(() => {});
+  /** Opens Garmin's sign-in page and waits until the rider is through, or has closed the window. */
+  async signIn(): Promise<void> {
+    if (!this.available || this.signingIn) return;
+    this.signingIn = true;
+    try {
+      await this.queue; // an upload may still be using the browser
+      const b = await this.open(false);
+      try {
+        while (!b.isClosed && !this.saved.signedIn) {
+          await new Promise((r) => { setTimeout(r, 500); });
+          if ((await look(b)).signedIn) this.saved.signedIn = true;
+        }
+      } finally { await this.shut(b); }
+      this.changed();
+      this.sendWaiting();
+    } finally { this.signingIn = false; }
   }
 
   async signOut(): Promise<void> {
     this.saved.signedIn = false;
     this.changed();
-    await this.browser().clearStorageData();
+    await this.queue;
+    this.forgetSession();
   }
 
-  close(): void {
+  private forgetSession(): void {
+    fs.rmSync(this.profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+  }
+
+  async close(): Promise<void> {
     this.closed = true;
-    for (const w of [this.signInWindow, this.worker]) if (w && !w.isDestroyed()) w.destroy();
+    await this.browser?.close();
   }
 
-  /* ---------- Garmin's website ---------- */
-
-  /** Garmin's cookies live apart from the app's own pages. Installed copies store them encrypted (see electronFuses). */
-  private browser(): Session {
-    const s = session.fromPartition('persist:garmin');
-    s.setPermissionRequestHandler((_w, _permission, answer) => answer(false));
-    return s;
+  private async open(minimized: boolean): Promise<BrowserWindowOutside> {
+    const exe = (TESTING && process.env.CYCLING_TRAINER_TEST_BROWSER) || findBrowser();
+    if (!exe) throw new Error('This needs Microsoft Edge or Google Chrome, and neither was found on this PC.');
+    const b = await BrowserWindowOutside.open(exe, this.profile, START, minimized);
+    this.browser = b;
+    if (this.closed) await b.close(); // the app was closed in the meantime
+    return b;
   }
 
-  private open(show: boolean, parent?: BrowserWindow): BrowserWindow {
-    const w = new BrowserWindow({
-      width: 560, height: 800, show, parent, autoHideMenuBar: true, title: 'Garmin Connect',
-      webPreferences: { session: this.browser(), contextIsolation: true, nodeIntegration: false, sandbox: true },
-    });
-    w.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
-    const stay = (e: Electron.Event, url: string) => { if (!onGarmin(url)) e.preventDefault(); };
-    w.webContents.on('will-navigate', (e) => stay(e, e.url));
-    w.webContents.on('will-redirect', (e) => { if (e.isMainFrame) stay(e, e.url); });
-    // There is no address bar, so the title says whose page this is.
-    w.on('page-title-updated', (e, title) => {
-      e.preventDefault();
-      w.setTitle(`${URL.parse(w.webContents.getURL())?.host ?? ''} – ${title}`);
-    });
-    return w;
+  private async shut(b: BrowserWindowOutside): Promise<void> {
+    await b.close();
+    if (this.browser === b) this.browser = null;
   }
-}
-
-function onGarmin(url: string): boolean {
-  const u = URL.parse(url);
-  if (!u) return false;
-  return u.origin === STAND_IN || (u.protocol === 'https:' && (u.hostname === 'garmin.com' || u.hostname.endsWith('.garmin.com')));
 }
 
 /** Garmin puts this token in its pages only for someone who is signed in. */
-async function isSignedIn(page: Electron.WebContents): Promise<boolean> {
-  if (page.isDestroyed() || page.isLoadingMainFrame() || URL.parse(page.getURL())?.origin !== HOME) return false;
-  return page.executeJavaScript(`location.pathname.startsWith('/app') && !!document.querySelector('meta[name="csrf-token"]')?.content`).catch(() => false);
-}
+const LOOK = `({ url: location.href, signedIn: location.origin === ${JSON.stringify(HOME)} && location.pathname.startsWith('/app')
+  && document.readyState !== 'loading' && !!document.querySelector('meta[name="csrf-token"]')?.content })`;
+const look = (b: BrowserWindowOutside) => b.run<{ url: string; signedIn: boolean }>(LOOK).catch(() => ({ url: '', signedIn: false }));
 
 /** Runs inside Garmin's page, so it can use nothing from this file. Null when the network failed. */
 async function uploadInPage([url, base64]: [string, string]): Promise<{ status: number; body: string } | null> {

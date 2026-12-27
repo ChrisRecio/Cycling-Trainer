@@ -158,7 +158,7 @@ function createWindow(): void {
   });
 
   void win.loadFile(path.join(__dirname, 'renderer', 'index.html'));
-  win.on('closed', () => { win = null; garmin.close(); });
+  win.on('closed', () => { win = null; });
 }
 
 let crashes: number[] = [];
@@ -269,7 +269,7 @@ function registerIpc(): void {
     return !!p;
   });
   handle('garminStatus', () => garmin.status);
-  handle('garminSignIn', () => { if (win) garmin.signIn(win); });
+  handle('garminSignIn', () => garmin.signIn());
   handle('garminSignOut', () => garmin.signOut());
   handle('garminAuto', (on: boolean) => garmin.setAuto(on));
   handle('garminSend', (id: string) => garmin.send(id));
@@ -298,5 +298,5 @@ void app.whenReady().then(() => {
 });
 
 app.on('window-all-closed', () => {
-  void antMode('off').finally(() => app.quit());
+  void Promise.allSettled([antMode('off'), garmin.close()]).then(() => app.quit());
 });

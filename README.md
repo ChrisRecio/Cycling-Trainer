@@ -33,7 +33,7 @@ The ride screen shows average speed and kilojoules as you go. Afterwards you get
 
 **Pace partners** ride at the W/kg you pick with your own weight and bike, so holding their watts keeps you together on every hill. The ride screen tells you when you are dropping off, and `G` brings the group back to you.
 
-During a ride, `A` moves you on and off the aero bars if your bike has them, `C` changes the camera, `H` hides the numbers, `F` shows the frame rate, `F11` fills the screen and `Esc` pauses. `L` makes the trainer hold the power you are riding at instead of following the hills: the up and down arrows change it by 5 W, and `L` again brings the hills back. **Try without a trainer** lets you look around, with the arrow keys setting your power.
+During a ride, `A` moves you on and off the aero bars if your bike has them, `C` changes the camera, `H` hides the numbers, `F` shows the frame rate, `F11` fills the screen and `Esc` pauses. The pause menu lists these keys again, and changes the sound and how strongly the trainer imitates the hills. `L` makes the trainer hold the power you are riding at instead of following the hills: the up and down arrows change it by 5 W, and `L` again brings the hills back. **Try without a trainer** lets you look around, with the arrow keys setting your power.
 
 A ride is written to disk every few seconds. If the app or the PC stops, the ride is saved at the next start and you can carry on where it was cut off. A workout is saved too, but cannot be carried on. The summary of an unfinished ride can start a new one from where you stopped.
 
@@ -89,9 +89,9 @@ Drafting behind simulated riders is off unless you turn it on. Trainers read a l
 
 ## Adding a ride to Garmin Connect
 
-Open **Settings**, choose **Sign in to Garmin** and sign in on Garmin's own page. Tick **Remember me** there, or Garmin will ask again sooner. From then on each ride is sent after it is saved. A ride that could not be sent waits, and is tried again when the app next starts or when you choose **Try Garmin again**. Older rides have a **Send to Garmin** button under **Past rides**. Try-outs without a trainer are never sent.
+Open **Settings**, choose **Sign in to Garmin** and sign in on Garmin's own page, which opens in a separate Microsoft Edge window. Tick **Remember me** there, or Garmin will ask again sooner. From then on each ride is sent after it is saved. A ride that could not be sent waits, and is tried again when the app next starts or when you choose **Try Garmin again**. Older rides have a **Send to Garmin** button under **Past rides**. Try-outs without a trainer are never sent.
 
-The app never sees your password. It keeps only the browser session Garmin leaves behind, encrypted on your PC, and **Sign out** deletes it.
+The app never sees your password. Edge keeps the session in a profile that only this app uses, encrypted as for any website, and **Sign out** deletes it. Without Edge, the app uses Chrome. Edge shows in the taskbar while a ride is being sent.
 
 This is unofficial. Garmin gives individuals no way to upload from their own programs, so the app uses Garmin Connect's website, and a change there can break it. Your rides and FIT files are safe either way: open [connect.garmin.com](https://connect.garmin.com), choose **Import Data**, and drop in the FIT file. **Show FIT file** in the app opens its folder.
 
