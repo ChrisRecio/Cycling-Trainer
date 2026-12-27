@@ -62,8 +62,8 @@ export class RideSound {
   private gust = 0;
   private readonly birds: number;
 
-  constructor(readonly ctx: BaseAudioContext, private readonly volumes: Volumes, weather: Weather = 'day', public loudness = 1) {
-    this.birds = BIRDS[weather];
+  constructor(readonly ctx: BaseAudioContext, private readonly volumes: Volumes, weather: Weather = 'day', public loudness = 1, birds = 1) {
+    this.birds = BIRDS[weather] * birds;
     this.master = ctx.createGain();
     this.master.gain.value = 0;
     const limit = ctx.createDynamicsCompressor();

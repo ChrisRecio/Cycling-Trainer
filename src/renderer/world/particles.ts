@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { Adrift, specks } from './adrift';
+import { look } from './season';
 import { glsl, light } from './sky';
 
 /** Small things in the air: pollen in the sun, falling leaves, and water thrown up by wet wheels. */
@@ -53,9 +54,11 @@ export class Leaves {
   private readonly air: Adrift;
 
   constructor() {
+    const hue = (k: number) => glsl(look.hues[k % look.hues.length].clone().multiplyScalar(0.16));
+    const tint = look.leaves === 'turned' ? `mix(${hue(1)}, seed.z > 0.5 ? ${hue(3)} : ${hue(0)}, seed.y)` : 'mix(vec3(0.16, 0.2, 0.035), vec3(0.42, 0.24, 0.05), seed.y)';
     const box = new THREE.Vector3(44, 13, 44);
     this.air = new Adrift(box, this.uniforms.drift.value);
-    this.mesh = new THREE.Mesh(specks(150, SQUARE), new THREE.ShaderMaterial({
+    this.mesh = new THREE.Mesh(specks(look.falling > 1 ? 420 : 150, SQUARE), new THREE.ShaderMaterial({
       uniforms: this.uniforms, side: THREE.DoubleSide, fog: false,
       vertexShader: `attribute vec4 seed; uniform vec3 drift; uniform float time, woods; varying vec2 vAt; varying vec3 vTint;
         void main() {
@@ -70,7 +73,7 @@ export class Leaves {
           float shown = step(seed.w, woods) * step(0.8, distance(p, cameraPosition));
           vec3 n = normalize(vec3(sin(roll) * cos(turn), 0.6 + 0.4 * cos(roll), sin(tip)));
           float lit = 0.25 + 0.75 * abs(dot(n, ${glsl(light.sun)}));
-          vTint = mix(vec3(0.16, 0.2, 0.035), vec3(0.42, 0.24, 0.05), seed.y) * lit * ${glsl(light.sunColor.clone().multiplyScalar(0.25 + light.sunPower * 0.2))};
+          vTint = ${tint} * lit * ${glsl(light.sunColor.clone().multiplyScalar(0.25 + light.sunPower * 0.2))};
           vAt = position.xy;
           gl_Position = projectionMatrix * viewMatrix * vec4(p + q * shown, 1.0);
         }`,
@@ -90,6 +93,43 @@ export class Leaves {
     u.woods.value += (woods - u.woods.value) * Math.min(1, dt * 0.5);
     this.mesh.visible = u.woods.value > 0.02;
     this.air.move(at, dt, new THREE.Vector3(0.9, -0.8, 0.4));
+  }
+
+  dispose(): void { this.mesh.geometry.dispose(); (this.mesh.material as THREE.Material).dispose(); }
+}
+
+/** Snowflakes, drifting down slowly. */
+export class Snow {
+  readonly mesh: THREE.Mesh;
+  private readonly uniforms = { drift: { value: new THREE.Vector3() }, time: { value: 0 } };
+  private readonly air: Adrift;
+
+  constructor() {
+    const box = new THREE.Vector3(30, 14, 30);
+    this.air = new Adrift(box, this.uniforms.drift.value);
+    this.mesh = new THREE.Mesh(specks(6000, SQUARE), new THREE.ShaderMaterial({
+      uniforms: this.uniforms, transparent: true, depthWrite: false, fog: false,
+      vertexShader: `attribute vec4 seed; uniform vec3 drift; uniform float time; varying float vSee; varying vec2 vAt;
+        void main() {
+          vec3 p = (fract(seed.xyz + drift) - 0.5) * ${vec(box)} + cameraPosition;
+          p += 0.22 * sin(time * (0.7 + 0.8 * seed.wxy) + seed.yzw * 50.0);
+          vec4 v = viewMatrix * vec4(p, 1.0);
+          float away = length(v.xyz);
+          v.xy += position.xy * max(0.007 + 0.01 * seed.w * seed.w, away * 0.0016);
+          vSee = smoothstep(0.7, 2.2, away) * (1.0 - smoothstep(9.0, 15.0, away));
+          vAt = position.xy;
+          gl_Position = projectionMatrix * v;
+        }`,
+      fragmentShader: `varying float vSee; varying vec2 vAt;
+        void main() { gl_FragColor = vec4(vec3(0.92, 0.95, 1.0), 0.85 * vSee * smoothstep(1.0, 0.35, length(vAt))); }`,
+    }));
+    this.mesh.frustumCulled = false;
+    this.mesh.renderOrder = 20;
+  }
+
+  update(at: { x: number; y: number; z: number }, dt: number, seconds: number): void {
+    this.uniforms.time.value = seconds;
+    this.air.move(at, dt, new THREE.Vector3(0.8, -1.1, 0.35));
   }
 
   dispose(): void { this.mesh.geometry.dispose(); (this.mesh.material as THREE.Material).dispose(); }

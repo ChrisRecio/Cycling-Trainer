@@ -7,6 +7,7 @@ import type { PaceState } from '../../shared/pace';
 import type { RemoteCommand, RemoteState } from '../../shared/remote';
 import type { RiderInput, RideSession } from '../../shared/session';
 import type { Heard } from '../../shared/sounds';
+import { pickSeason } from '../../shared/season';
 import { pickWeather } from '../../shared/weather';
 import { lengthOf, onTarget, previewBlocks, SCALE, type RunEvent } from '../../shared/workout';
 import type { Devices, Link } from '../devices';
@@ -136,8 +137,9 @@ export class RideScreen {
       this.hintBar,
       this.pauseMenu);
     document.body.append(this.el);
-    this.world = new World(course, session, host, o.assets, o.settings.graphics, ownLook(o.settings), weather);
-    this.sound = new RideSound(new AudioContext(), o.settings.volumes, weather, o.settings.loudness);
+    this.world = new World(course, session, host, o.assets, o.settings.graphics, ownLook(o.settings), weather, pickSeason(o.settings.timeOfYear, course.file.points[0][1]));
+    const { heard } = this.world;
+    this.sound = new RideSound(new AudioContext(), o.settings.volumes, heard.weather, o.settings.loudness, heard.birds);
     this.tuckButton.hidden = !this.world.canTuck;
     this.world.preload(session.distance);
     window.addEventListener('keydown', this.key);

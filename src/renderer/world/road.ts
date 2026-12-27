@@ -3,12 +3,13 @@ import type { Course } from '../../shared/course';
 import type { Ground } from './ground';
 import { hash, smoothstep } from './noise';
 import { grain } from './relief';
-import { light } from './sky';
+import { look, snowcapped, snowy } from './season';
+import { glsl, light } from './sky';
 
 export const HALF = 3.9;
 export const ROAD_CHUNK = 20; // samples per piece of road
 const SUB = 10; // drawn slices per sample
-const PATTERN = 36; // metres after which markings, asphalt and wear all line up again
+const PATTERN = 72; // metres after which markings, asphalt and wear all line up again
 
 /** Height of the sloping ground drawn beside the road, `road` metres from its middle. */
 export const vergeHeight = (roadHeight: number, road: number) => roadHeight - (road < HALF + 1.6 ? 0.035 + (road - HALF) * 0.128 : 0.24 + (road - HALF - 1.6) * 0.43);
@@ -18,7 +19,23 @@ export interface RoadTextures {
   gravel: THREE.Texture; gravelN: THREE.Texture; grass: THREE.Texture; noise: THREE.Texture; rough: THREE.Texture;
 }
 
+/** Leaves blow to the edges of the road in autumn. A plough keeps it open in winter, white with salt and with snow along the edges. */
+function seasonOnRoad(): string {
+  if (look.leaves === 'turned') {
+    const tone = (k: number) => glsl(look.hues[k % look.hues.length].clone().multiplyScalar(0.13));
+    return `vec3 leaf = texture2D(tNoise, vLane.xy / 0.6 + 0.4).rgb;
+        vec3 swirl = texture2D(tNoise, vLane.yx / vec2(6.0, 7.1)).rgb;
+        float fallen = smoothstep(0.72, 0.76, leaf.g * 0.55 + swirl.g * 0.32 + slow.b * 0.14 + 0.16 * smoothstep(1.8, 3.9, abs(x)));
+        diffuseColor.rgb = mix(diffuseColor.rgb, leaf.r > 0.5 ? ${tone(0)} : leaf.b > 0.5 ? ${tone(3)} : ${tone(1)}, fallen * 0.9);`;
+  }
+  return snowy() ? `float salt = snowDeep();
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.3, 0.31, 0.33), salt * (0.16 + 0.3 * smoothstep(0.35, 0.7, slow.g * 0.6 + chip.r * 0.4)));
+        float packed = salt * smoothstep(0.5, 0.62, smoothstep(2.6, 4.1, abs(x)) * 0.8 + (chip.g - 0.5) * 0.45 + (slow.r - 0.5) * 0.5);
+        diffuseColor.rgb = mix(diffuseColor.rgb, SNOW * 0.9, packed * 0.92);` : '';
+}
+
 function surfaceMaterial(t: RoadTextures): THREE.MeshStandardMaterial {
+  const roadSeason = seasonOnRoad();
   const m = new THREE.MeshStandardMaterial({ map: t.asphalt, normalMap: t.asphaltN, normalScale: new THREE.Vector2(0.9, 0.9), roughness: 0.9 });
   m.onBeforeCompile = (s) => {
     s.uniforms.tWear = { value: t.wear };
@@ -50,6 +67,7 @@ function surfaceMaterial(t: RoadTextures): THREE.MeshStandardMaterial {
         // Dust and grit gather outside the edge line.
         float dust = smoothstep(3.45, 3.95, abs(x) + (chip.g - 0.5) * 0.35);
         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.2, 0.18, 0.145), dust * 0.55);
+        ${roadSeason}
         roadGloss = mix(texture2D(tRough, vMapUv).r + (wear.b - 0.5) * 0.16, 0.58, max(wear.r * 0.6, painted)); // tar and paint are smoother than stone
         ${light.wet ? `// Wet tarmac is darker and shines, with standing water in the worn wheel tracks.
         float pool = smoothstep(0.55, 0.74, slow.g * 0.6 + chip.r * 0.12 + slow.b * 0.35);
@@ -69,7 +87,7 @@ function vergeMaterial(t: RoadTextures, tint: THREE.Color): THREE.MeshStandardMa
     s.uniforms.tGrass = { value: t.grass };
     s.uniforms.tNoise = { value: t.noise };
     s.uniforms.tRough = { value: t.rough };
-    s.uniforms.cGrass = { value: tint };
+    s.uniforms.cGrass = { value: tint.clone().multiply(look.grass) };
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec3 lane; varying vec3 vLane;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvLane = lane;');
     s.fragmentShader = s.fragmentShader
@@ -82,10 +100,13 @@ function vergeMaterial(t: RoadTextures, tint: THREE.Color): THREE.MeshStandardMa
         diffuseColor.rgb = mix(vec3(0.17, 0.155, 0.13), diffuseColor.rgb, 0.5) * vec3(0.8, 0.76, 0.68);
         float green = smoothstep(0.2, 0.95, out_ + (n1.g - 0.5) * 1.5 + (n2.b - 0.5) * 0.7);
         diffuseColor.rgb = mix(diffuseColor.rgb, turf, green);
+        ${look.leaves === 'turned' ? `vec3 leaf = texture2D(tNoise, vLane.xy / 0.6 + 0.4).rgb;
+        diffuseColor.rgb = mix(diffuseColor.rgb, leaf.r > 0.5 ? ${glsl(look.hues[0].clone().multiplyScalar(0.12))} : ${glsl(look.hues[Math.min(3, look.hues.length - 1)].clone().multiplyScalar(0.12))}, 0.85 * smoothstep(0.55, 0.6, leaf.g * 0.8 + n1.b * 0.2));` : ''}
+        ${snowy() ? 'float bank = snowDeep() * smoothstep(0.1, 0.35, out_ * 0.5 + (n2.b - 0.5) * 0.4 + (n1.g - 0.5) * 0.3 + 0.2);\n        diffuseColor.rgb = mix(diffuseColor.rgb, SNOW * (0.82 + 0.16 * smoothstep(0.0, 1.2, out_)), bank);' : ''}
         // The broken edge of the tarmac.
         float tar = 1.0 - smoothstep(0.02, 0.07, out_ + (n2.b - 0.5) * 0.35 + (n1.g - 0.5) * 0.2);
         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.05, 0.05, 0.052), tar * 0.85);
-        vergeRough = mix(texture2D(tRough, vMapUv).g, 0.86, green);`)
+        vergeRough = mix(texture2D(tRough, vMapUv).g, 0.86, green);${snowy() ? '\n        vergeRough = mix(vergeRough, 0.8, bank);' : ''}`)
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = vergeRough;');
   };
   m.customProgramCacheKey = () => 'verge';
@@ -96,7 +117,7 @@ export class Road {
   private readonly surface: THREE.Material;
   private readonly verge: THREE.Material;
   private readonly steel = new THREE.MeshStandardMaterial({ color: 0x9aa0a3, metalness: 0.75, roughness: 0.48, side: THREE.DoubleSide });
-  private readonly timber = new THREE.MeshStandardMaterial({ color: 0x5d4a38, roughness: 1, ...grain('y') });
+  private readonly timber = snowcapped(new THREE.MeshStandardMaterial({ color: 0x5d4a38, roughness: 1, ...grain('y') }));
   private readonly post = new THREE.BoxGeometry(0.15, 1.5, 0.2);
   private readonly delineator: THREE.BufferGeometry;
   private readonly plastic = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.6 });

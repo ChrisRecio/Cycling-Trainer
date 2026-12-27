@@ -6,6 +6,7 @@ import type { Ground } from './ground';
 import { hash } from './noise';
 import { grain, relief, shade } from './relief';
 import { HALF } from './road';
+import { snowcapped } from './season';
 
 /** What people have built along the road: houses, power lines and course arches. */
 
@@ -173,7 +174,7 @@ export interface Spot { x: number; y: number; z: number; turn: number; kind: num
 export class Village {
   private readonly models: Parts[] = [house(11, 7.5, 5.4, 0.75, false), house(13, 8, 2.9, 0.62, true), house(9.5, 7, 5.4, 0.95, true)];
   private readonly materials: Record<keyof Parts, THREE.MeshStandardMaterial>;
-  private readonly wood = new THREE.MeshStandardMaterial({ color: 0x6a5642, roughness: 1, ...grain('y') });
+  private readonly wood = snowcapped(new THREE.MeshStandardMaterial({ color: 0x6a5642, roughness: 1, ...grain('y') }));
   private readonly wire = new THREE.MeshStandardMaterial({ color: 0x17181a, roughness: 0.6 });
   private readonly pole: THREE.BufferGeometry;
 
@@ -184,10 +185,10 @@ export class Village {
     for (const t of [boards.normalMap, boards.roughnessMap]) t.repeat.copy(wallMap.repeat);
     this.materials = {
       walls: new THREE.MeshStandardMaterial({ map: wallMap, ...boards, roughness: 1 }),
-      roof: new THREE.MeshStandardMaterial({ map: shingles(), ...shingleRelief(), roughness: 1 }),
-      trim: new THREE.MeshStandardMaterial({ color: 0xeceae3, roughness: 0.6 }),
+      roof: snowcapped(new THREE.MeshStandardMaterial({ map: shingles(), ...shingleRelief(), roughness: 1 })),
+      trim: snowcapped(new THREE.MeshStandardMaterial({ color: 0xeceae3, roughness: 0.6 })),
       glass: new THREE.MeshStandardMaterial({ map: glass(), roughness: 0.12, metalness: 0.25 }),
-      stone: new THREE.MeshStandardMaterial({ color: 0x77716a, roughness: 0.95 }),
+      stone: snowcapped(new THREE.MeshStandardMaterial({ color: 0x77716a, roughness: 0.95 })),
     };
     const parts = [
       new THREE.CylinderGeometry(0.11, 0.16, 10.5, 10).translate(0, 4.4, 0),
@@ -210,7 +211,7 @@ export class Village {
         const x = ox + (i + 0.3 + 0.4 * hash(gx, gy)) * GRID;
         const y = oy + (j + 0.3 + 0.4 * hash(gy, gx + 7)) * GRID;
         const g = this.ground.sample(x, y);
-        if (g.lake || g.roadDistance < 24 || g.roadDistance > 75 || hash(gx + 5, gy + 9) > 0.42 || this.ground.forest(x, y, g.roadDistance) > 0.32) continue;
+        if (g.lake || g.roadDistance < 24 || g.roadDistance > 75 || hash(gx + 5, gy + 9) > 0.42 || this.ground.forest(x, y, g.roadDistance) > 0.32 || this.ground.taken(x, y)) continue;
         const e = 4;
         const sx = this.ground.sample(x + e, y);
         const sy = this.ground.sample(x, y + e);

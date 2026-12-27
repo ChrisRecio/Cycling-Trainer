@@ -15,6 +15,7 @@ import { LIBRARY } from '../shared/workoutLibrary';
 import { VOLUMES } from '../shared/sounds';
 import { Devices, type Link } from './devices';
 import { dot, drawMap, drawProfile, drawSteps, drawTrace } from './ui/charts';
+import { SEASONS, type SeasonChoice } from '../shared/season';
 import { WEATHERS, type WeatherChoice } from '../shared/weather';
 import { FTP_RANGE, onTarget, WorkoutRun, type StepResult, type Workout } from '../shared/workout';
 import { fmt, h, numberField, percentField, setUnits } from './ui/dom';
@@ -321,7 +322,9 @@ function rideTab(): HTMLElement {
             h('option', { value: '' }, 'None'), h('option', { value: 'on', selected: !!choice.pacing }, 'Show target watts'))),
         choice.pacing ? numberField('Effort (% of FTP)', choice.pacing, PACING_RANGE.min, PACING_RANGE.max, (v) => { choice.pacing = Math.round(v); render(); }) : null,
         h('label', {}, 'Weather', h('select', { onChange: (e: Event) => void save({ weather: (e.target as HTMLSelectElement).value as WeatherChoice }) },
-          ...[...WEATHERS, { id: 'surprise', name: 'Surprise me' }].map((w) => h('option', { value: w.id, selected: settings.weather === w.id }, w.name))))),
+          ...[...WEATHERS, { id: 'surprise', name: 'Surprise me' }].map((w) => h('option', { value: w.id, selected: settings.weather === w.id }, w.name)))),
+        h('label', {}, 'Time of year', h('select', { onChange: (e: Event) => void save({ timeOfYear: (e.target as HTMLSelectElement).value as SeasonChoice }) },
+          ...[{ id: 'date', name: 'Same as outside' }, ...SEASONS].map((s) => h('option', { value: s.id, selected: settings.timeOfYear === s.id }, s.name))))),
       choice.pacing ? pacingCard(c) : null,
       h('div', { class: 'go' },
         h('button', { class: 'primary large', disabled: !live, onClick: () => void startRide(false) }, 'Ride'),
