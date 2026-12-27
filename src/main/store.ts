@@ -48,11 +48,11 @@ export class Store {
       ftp: Math.round(num(s.ftp, FTP_RANGE.min, FTP_RANGE.max, D.ftp)), units: s.units === 'imperial' ? 'imperial' : 'metric',
       trainerFeel: num(s.trainerFeel, 0, 1, 1), bots: Math.round(num(s.bots, 0, 40, D.bots)),
       paceWkg: s.paceWkg ? num(s.paceWkg, PACE_RANGE.min, PACE_RANGE.max, 0) : 0,
-      sound: !!s.sound,
+      sound: !!s.sound, loudness: num(s.loudness, 0, 1, D.loudness),
       volumes: Object.fromEntries(VOLUMES.map(({ id }) => [id, num(s.volumes?.[id], 0, 1, D.volumes[id])])) as Volumes,
       graphics: s.graphics === 'light' ? 'light' : 'full', weather: isWeather(s.weather) ? s.weather : D.weather,
       bike: BIKES.some((b) => b.id === s.bike) ? s.bike : D.bike, bikeColor: /^#[0-9a-f]{6}$/i.test(s.bikeColor) ? s.bikeColor : D.bikeColor,
-      devices: Array.isArray(s.devices) ? s.devices : [], profileSet: !!s.profileSet,
+      devices: Array.isArray(s.devices) ? s.devices : [], profileSet: !!s.profileSet, courseId: typeof s.courseId === 'string' ? s.courseId : '',
     };
     writeAtomic(path.join(this.dataDir, 'settings.json'), JSON.stringify(clean, null, 2));
     return clean;

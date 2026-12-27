@@ -62,7 +62,7 @@ export class RideSound {
   private gust = 0;
   private readonly birds: number;
 
-  constructor(readonly ctx: BaseAudioContext, private readonly volumes: Volumes, weather: Weather = 'day') {
+  constructor(readonly ctx: BaseAudioContext, private readonly volumes: Volumes, weather: Weather = 'day', public loudness = 1) {
     this.birds = BIRDS[weather];
     this.master = ctx.createGain();
     this.master.gain.value = 0;
@@ -131,7 +131,7 @@ export class RideSound {
   update(heard: Heard | null, dt: number): void {
     const { currentTime: now } = this.ctx;
     const ease = (p: AudioParam, v: number, slow = EASE) => p.setTargetAtTime(v, now, slow);
-    ease(this.master.gain, heard ? 1 : 0, 0.25);
+    ease(this.master.gain, heard ? this.loudness : 0, 0.25);
     if (!heard) return;
     const l = mix(heard);
     const v = this.volumes;
@@ -188,6 +188,7 @@ export class RideSound {
 
   /** A short tune: rising for something good. */
   chime(good: boolean): void {
+    if (!this.loudness) return;
     const { ctx } = this;
     (good ? [523, 659, 784] : [523, 587]).forEach((f, i) => {
       const osc = ctx.createOscillator();
@@ -195,7 +196,7 @@ export class RideSound {
       const at = ctx.currentTime + i * 0.14;
       osc.frequency.value = f;
       osc.type = 'triangle';
-      gain.gain.setValueAtTime(0.18, at);
+      gain.gain.setValueAtTime(0.18 * this.loudness, at);
       gain.gain.exponentialRampToValueAtTime(0.001, at + 0.45);
       osc.connect(gain).connect(ctx.destination);
       osc.start(at);
