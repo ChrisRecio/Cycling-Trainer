@@ -6,6 +6,7 @@ import type { Leg, LonLat, Place } from './drawn';
 import type { GarminStatus } from './garmin';
 import type { RemoteCommand, RemoteState, RemoteStatus } from './remote';
 import type { TrainerData, TrainerLoad } from './fec';
+import type { Season } from './season';
 import type { EffortStats, Ride, RideHeader, RideSamples, RideSummary } from './rides';
 import type { SegmentEffort } from './segments';
 import type { PlanProgress } from './plans';
@@ -69,10 +70,12 @@ export interface Settings {
   /** The route ridden or looked at last; empty before the first. */
   courseId: string;
   weeklyGoal: WeeklyGoal;
+  /** The season being raced, or the last one. */
+  season: Season | null;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
-  riderKg: 75, bikeKg: 9, cda: CDA, crr: CRR, drafting: false, ftp: 200, units: 'metric', trainerFeel: 1, bots: 14, paceWkg: 0, sound: true, loudness: 1, volumes: { road: 0.6, bike: 0.6, riders: 0.6, nature: 0.6 }, graphics: 'full', weather: 'day', bike: 'triathlon', bikeColor: '#1d5f7a', look: DEFAULT_LOOK, devices: [], hidden: [], profileSet: false, courseId: '', weeklyGoal: { unit: 'hours', amount: 0 },
+  riderKg: 75, bikeKg: 9, cda: CDA, crr: CRR, drafting: false, ftp: 200, units: 'metric', trainerFeel: 1, bots: 14, paceWkg: 0, sound: true, loudness: 1, volumes: { road: 0.6, bike: 0.6, riders: 0.6, nature: 0.6 }, graphics: 'full', weather: 'day', bike: 'triathlon', bikeColor: '#1d5f7a', look: DEFAULT_LOOK, devices: [], hidden: [], profileSet: false, courseId: '', weeklyGoal: { unit: 'hours', amount: 0 }, season: null,
 };
 
 export type AntEvent =

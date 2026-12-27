@@ -5,6 +5,7 @@ import { LOCK_STEP, PowerLock } from '../../shared/powerHold';
 import { placeOf, SAMPLE_KEYS, type Ride, type RideSamples } from '../../shared/rides';
 import type { PaceState } from '../../shared/pace';
 import type { RemoteCommand, RemoteState } from '../../shared/remote';
+import { rivalOf } from '../../shared/rivals';
 import type { RiderInput, RideSession } from '../../shared/session';
 import type { Heard } from '../../shared/sounds';
 import { pickWeather } from '../../shared/weather';
@@ -618,10 +619,11 @@ export class RideScreen {
     const { race } = session;
     if (!race) return;
     const of = race.bots.length + 1;
-    const ahead = race.bots.filter((b) => b.d > distance).reduce((least, b) => Math.min(least, b.d - distance), Infinity);
+    const ahead = race.bots.filter((b) => b.d > distance).sort((p, q) => p.d - q.d).at(0);
+    const style = ahead && race.o.entries && rivalOf(ahead.name)?.style.name.toLowerCase();
     for (const b of race.attacks.splice(0)) if (session.racing && Math.abs(b.d - distance) < ATTACK_SEEN) this.toast(`${b.name} attacks`);
     this.raceCard.replaceChildren(h('strong', {}, `Race: ${fmt.place(session.place!)} of ${of}`),
-      h('span', {}, session.crossed ? 'You have finished' : ahead < Infinity ? `Next rider ${fmt.near(ahead)} ahead` : 'You are in the lead'));
+      h('span', {}, session.crossed ? 'You have finished' : ahead ? `${ahead.name}${style ? `, ${style},` : ''} ${fmt.near(ahead.d - distance)} ahead` : 'You are in the lead'));
   }
 
   private drawPace(distance: number): void {

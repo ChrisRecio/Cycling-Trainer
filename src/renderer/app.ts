@@ -4,7 +4,9 @@ import { Course, type CourseFile, type CourseKind } from '../shared/course';
 import { PACE_RANGE } from '../shared/pace';
 import { PACING_RANGE, PacingPlan } from '../shared/pacing';
 import { stepSpeed } from '../shared/physics';
-import { raceEffort, RACE_LEVELS, type RaceLevel, type RaceRecord } from '../shared/race';
+import { raceEffort, RACE_LEVELS, type RaceLevel, type RaceRecord, type RaceSetup } from '../shared/race';
+import { rivalOf, startList } from '../shared/rivals';
+import { seasonEntries } from '../shared/season';
 import { HAIRS, HELMETS, JERSEYS, SKINS, type RiderLook } from '../shared/riderLook';
 import { caloriesFor, Ghost, leaderboards, placeOf, interpolate, routeTimes, rideTotals, ridden, type BoardEntry, type Ride } from '../shared/rides';
 import { finishOf, RideSession } from '../shared/session';
@@ -19,6 +21,7 @@ import { WEATHERS, type WeatherChoice } from '../shared/weather';
 import { FTP_RANGE, onTarget, WorkoutRun, type StepResult, type Workout } from '../shared/workout';
 import { fmt, h, numberField, percentField, setUnits } from './ui/dom';
 import { garminPanel, garminRide, startGarmin } from './ui/garmin';
+import { RacesTab } from './ui/races';
 import { RouteMap } from './ui/routeMap';
 import { remotePanel, startRemote } from './ui/remote';
 import { RiderPreview } from './ui/riderPreview';
@@ -30,8 +33,8 @@ import { loadWorld, type WorldAssets } from './world/world';
 
 declare global { interface Window { api: Api; reconnectBle: (kind: SavedDevice['kind']) => Promise<void> } }
 
-type Tab = 'ride' | 'workouts' | 'devices' | 'history' | 'settings';
-const TABS: [Tab, string][] = [['ride', 'Ride'], ['workouts', 'Workouts'], ['devices', 'Trainer and sensors'], ['history', 'Past rides'], ['settings', 'Settings']];
+type Tab = 'ride' | 'races' | 'workouts' | 'devices' | 'history' | 'settings';
+const TABS: [Tab, string][] = [['ride', 'Ride'], ['races', 'Races'], ['workouts', 'Workouts'], ['devices', 'Trainer and sensors'], ['history', 'Past rides'], ['settings', 'Settings']];
 const LINK_TEXT: Record<Link, string> = { none: 'Not set up', searching: 'Searching…', live: 'Connected', lost: 'No signal' };
 const linkText = (kind: SavedDevice['kind']) => (kind === 'heartRate' && devices.link[kind] === 'lost' ? 'No heartbeat' : LINK_TEXT[devices.link[kind]]);
 
@@ -54,6 +57,19 @@ const workouts = new WorkoutsTab({
   start: (w, demo) => void startRide(demo, w),
   redraw: () => render(), whenShown: (fn) => whenShown(fn),
   confirm: (text, label, act) => confirmDelete(text, label, act), notice: (text) => notice(text),
+});
+const races = new RacesTab({
+  season: () => settings.season, saveSeason: (season) => save({ season }),
+  rides: () => rides, courses: () => courses, riders: () => settings.bots || DEFAULT_SETTINGS.bots, lapSeconds: (c) => estimateLap(c),
+  trainerReady: () => devices.link.trainer === 'live', trainerHint: () => trainerHint(),
+  start: (stage, demo) => {
+    const { courseId, laps } = settings.season!.stages[stage];
+    selectCourse(courses.find((c) => c.file.id === courseId)!);
+    choice.laps = laps;
+    void startRide(demo, undefined, undefined, stage);
+  },
+  openRide: (id) => void openPastRide(id, 'races'),
+  redraw: () => render(), confirm: (text, label, act) => confirmDelete(text, label, act, 'Keep this one'),
 });
 const choice = { courseId: '', laps: 1, start: 0, ghostId: '', race: '' as RaceLevel | '', pacing: 0 };
 const root = document.getElementById('app')!;
@@ -117,7 +133,7 @@ function render(): void {
   if (riding || loading || summaryOpen) return;
   stale = false;
   if (tab !== 'settings') preview.close();
-  const body = { ride: () => drawing?.el ?? rideTab(), workouts: () => workouts.view(), devices: devicesTab, history: historyTab, settings: settingsTab }[tab]();
+  const body = { ride: () => drawing?.el ?? rideTab(), races: () => races.view(), workouts: () => workouts.view(), devices: devicesTab, history: historyTab, settings: settingsTab }[tab]();
   const scrolled = shownTab === tab ? root.querySelector('.course-list')?.scrollTop ?? 0 : 0;
   shownTab = tab;
   root.replaceChildren(
@@ -159,9 +175,9 @@ function notice(text: string): void {
   d.showModal();
 }
 
-function confirmDelete(text: string, label: string, act: () => Promise<void>): void {
+function confirmDelete(text: string, label: string, act: () => Promise<void>, keep = 'Keep it'): void {
   const d = h('dialog', {}, h('p', {}, text), h('div', { class: 'row' },
-    h('button', { onClick: () => d.close() }, 'Keep it'),
+    h('button', { onClick: () => d.close() }, keep),
     h('button', { class: 'danger', onClick: () => { d.close(); void act(); } }, label)));
   d.addEventListener('close', () => d.remove());
   document.body.append(d);
@@ -445,7 +461,20 @@ async function importGpx(): Promise<void> {
   render();
 }
 
-async function startRide(demo: boolean, workout?: Workout, resume?: RecoveredRide): Promise<void> {
+/** A race on the chosen course, with riders who remember the earlier ones. `stage` is its number in the season. */
+function raceSetup(stage?: number): RaceSetup | null {
+  const seed = Math.floor(Math.random() * 2 ** 31);
+  const { season } = settings;
+  if (stage !== undefined && season) {
+    const entries = seasonEntries(season, rides);
+    return { level: season.level, riders: entries.length, seed, entries, season: { id: season.id, stage } };
+  }
+  if (!choice.race) return null;
+  const riders = settings.bots || DEFAULT_SETTINGS.bots;
+  return { level: choice.race, riders, seed, entries: startList(riders, rides, seed) };
+}
+
+async function startRide(demo: boolean, workout?: Workout, resume?: RecoveredRide, stage?: number): Promise<void> {
   if (loading) return;
   const c = course();
   if (settings.courseId !== c.file.id) void save({ courseId: c.file.id });
@@ -455,7 +484,7 @@ async function startRide(demo: boolean, workout?: Workout, resume?: RecoveredRid
     const assets = await loadWorld(c);
     // Building the first stretch of the course blocks drawing, so let the message appear first.
     await new Promise((done) => { setTimeout(done, 50); });
-    await openRide(c, assets, demo, workout, resume);
+    await openRide(c, assets, demo, workout, resume, stage);
   } catch (e) {
     riding = null;
     document.querySelector('section.ride')?.remove();
@@ -465,7 +494,7 @@ async function startRide(demo: boolean, workout?: Workout, resume?: RecoveredRid
   render();
 }
 
-async function openRide(c: Course, assets: WorldAssets, demo: boolean, workout?: Workout, cutOff?: RecoveredRide): Promise<void> {
+async function openRide(c: Course, assets: WorldAssets, demo: boolean, workout?: Workout, cutOff?: RecoveredRide, stage?: number): Promise<void> {
   const resume = cutOff?.ride;
   let ghost: Ghost | null = null;
   // A workout is set by time, so it always gets the whole course.
@@ -483,7 +512,7 @@ async function openRide(c: Course, assets: WorldAssets, demo: boolean, workout?:
     body: { riderKg: settings.riderKg, bikeKg: settings.bikeKg, cda: settings.cda, crr: settings.crr }, drafting: settings.drafting,
     // A workout sets your power, so a group holding its own would only be lost.
     paceWkg: workout ? 0 : settings.paceWkg,
-    race: resume ? resume.race : !workout && choice.race ? { level: choice.race, riders: settings.bots || DEFAULT_SETTINGS.bots, seed: Math.floor(Math.random() * 2 ** 31) } : null,
+    race: resume ? resume.race : workout ? null : raceSetup(stage),
     header: {
       id: resume?.id ?? `ride-${Date.now()}`, courseId: c.file.id, courseName: c.file.name,
       startedAt: resume?.startedAt ?? new Date().toISOString(), startDistance: start, demo, laps, ftp: resume?.ftp ?? settings.ftp,
@@ -517,7 +546,7 @@ async function finishRide(ride: Ride): Promise<void> {
   if (saved) await planDone(ride);
   rides = await window.api.rides();
   riding = null;
-  showSummary(ride, saved, note, 'ride', failed ? () => void finishRide(ride) : undefined);
+  showSummary(ride, saved, note, ride.race?.season ? 'races' : 'ride', failed ? () => void finishRide(ride) : undefined);
 }
 
 /** Tick a finished workout off in the training plan. */
@@ -577,7 +606,7 @@ function summary(ride: Ride, saved: boolean, note: string, close: () => void, re
       stat(String(ride.avgPower), 'avg watts'), stat(ride.avgHr ? String(ride.avgHr) : '--', 'avg bpm'),
       stat(totals.avgCadence ? String(totals.avgCadence) : '--', 'avg rpm')),
     ride.workout ? workoutResult(ride.workout, ride.demo) : null,
-    ride.race ? raceResult(ride.race) : null,
+    ride.race ? raceResult(ride.race, ride.demo) : null,
     routeResult(ride, c),
     ride.pacing && !ride.turned ? h('div', { class: 'workout-result' }, h('strong', {}, `Pacing plan: ${fmt.time(ride.pacing.seconds)} at ${ride.pacing.effort}% of FTP`),
       h('p', {}, !ride.finish ? 'You stopped before the finish.' : `You finished ${fmt.time(Math.abs(ride.finish.seconds - ride.pacing.seconds))} ${ride.finish.seconds > ride.pacing.seconds ? 'slower' : 'faster'} than planned.`)) : null,
@@ -619,15 +648,17 @@ function summary(ride: Ride, saved: boolean, note: string, close: () => void, re
 }
 
 /** Where you came in the race, and everyone's time. */
-function raceResult({ level, riders, results }: RaceRecord): HTMLElement {
+function raceResult({ level, riders, results, entries, season }: RaceRecord, demo: boolean): HTMLElement {
   const field = RACE_LEVELS.find((l) => l.id === level)!.name;
   if (!results) return h('div', { class: 'workout-result' }, h('strong', {}, 'Race not finished'), h('p', {}, `${field}, ${riders} riders.`));
   const place = results.findIndex((r) => r.you) + 1;
+  const firsts = (demo ? [] : entries ?? []).filter((e) => e.ahead && !e.behind && results.findIndex((r) => r.name === e.name) >= place).map((e) => e.name);
   return h('div', { class: 'workout-result' },
-    h('strong', {}, `Race: ${fmt.place(place)} of ${results.length}`), h('p', {}, { easier: 'A field weaker than you.', even: 'A field about as strong as you.', harder: 'A field stronger than you.' }[level]),
+    h('strong', {}, `${season ? `Season race ${season.stage + 1}` : 'Race'}: ${fmt.place(place)} of ${results.length}`), h('p', {}, { easier: 'A field weaker than you.', even: 'A field about as strong as you.', harder: 'A field stronger than you.' }[level]),
+    firsts.length ? h('p', {}, `You finished ahead of ${new Intl.ListFormat('en').format(firsts)} for the first time.`) : null,
     h('details', { open: true }, h('summary', {}, 'All results'), h('table', { class: 'race-results' },
       h('thead', {}, h('tr', {}, ...['', 'Rider', 'Time', 'Behind', 'W/kg'].map((t) => h('th', {}, t)))),
-      h('tbody', {}, ...results.map((r, i) => h('tr', { class: r.you ? 'gold' : '' }, h('td', {}, fmt.place(i + 1)), h('td', {}, r.name), h('td', {}, fmt.time(r.seconds)),
+      h('tbody', {}, ...results.map((r, i) => h('tr', { class: r.you ? 'gold' : '' }, h('td', {}, fmt.place(i + 1)), h('td', {}, r.name, entries && !r.you ? h('span', { class: 'small' }, ` ${rivalOf(r.name)?.style.name ?? ''}`) : ''), h('td', {}, fmt.time(r.seconds)),
         h('td', {}, i ? fmt.gap(r.seconds - results[0].seconds) : ''), h('td', {}, r.wkg.toFixed(1))))))));
 }
 

@@ -39,6 +39,10 @@ During a ride, `A` moves you on and off the aero bars if your bike has them, `U`
 
 **Races:** choose a field under **Race simulated riders** on the Ride page: weaker than you, about as strong, or stronger, measured by your FTP per kilogram. Everyone starts together and rides by the same physics as you. They pace themselves for the distance, push on climbs, attack now and then, and sprint for the line in races under about two and a half hours. They do not wait for you. With drafting switched on in Settings they shelter behind each other and form groups; with it off everyone rides alone, as in an Ironman. Your place shows as you ride, and the summary lists every result.
 
+**Rivals:** the riders you race are always the same 36, each a climber, sprinter, time trialist, attacker or all-rounder with a fixed weight and talent, so the route decides who is dangerous. Riders you have met turn up more often. One you beat comes back 1 percent stronger, up to 3 percent after three times in a row, and attacks before the finish the next time. One who keeps beating you takes it a little easier. The **Races** page shows how often each of you finished ahead. This is read from your past rides, so deleting a race makes them forget it. Rides without a trainer do not count.
+
+**Season:** on the **Races** page, six races on different routes of about 20 or 45 minutes each, always against the same field. The standings add up everyone's time, and the first time you finish a race is the one that counts.
+
 **After the finish** the ride goes on, so you can cool down: another lap of a loop, or back the way you came. Your time for the route is taken at the line. The ride ends and saves itself once you rest for a minute.
 
 **Turning around** works anywhere on a route. The hills, the trainer and the riders with you follow, and the ride ends at the start line if you go all the way back. A ride you turned around on does not count for whole-route times, and segments are only timed in their usual direction.
@@ -152,7 +156,9 @@ Work starts as a GitHub issue and is merged through a pull request once the chec
 
 1. Raise `version` in `package.json` and `package-lock.json` to the next free number.
 2. Run `npm run check` on Linux (needs `xvfb`), then on a Windows PC in a fresh clone. There it also builds the installer and tests the packaged app, in a temporary folder and without installing it. Note both results on the pull request.
-3. Merge. On Linux, check out `main` and run `npm run release -- --publish`. Installed apps find the new version from there.
+3. Merge, then publish. Installed apps find the new version from there. Either:
+   - On the Windows PC, use the installer the check just built, if the tested commit has the same files as `main`: `gh release create v<version> release/Cycling-Trainer-Setup-<version>.exe release/latest.yml --target <commit on main> --title "Cycling Trainer v<version>" --generate-notes --latest`.
+   - On Linux, check out `main` and run `npm run release -- --publish`. This needs a GitHub sign-in that may create releases, which Claude's cloud machines do not have.
 
 The same steps exist as a GitHub workflow, **Build and test**, which only runs when it is started by hand. It also tries an update from one installed version to the next.
 

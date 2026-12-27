@@ -251,6 +251,11 @@ section.ride { position: fixed; inset: 0; overflow: hidden; }
 }
 
 .history-layout { display: grid; gap: 1.2rem; }
+.races-layout { display: grid; gap: 1.2rem; max-width: 1200px; }
+.races-layout > .panel { justify-items: stretch; }
+.races-layout > .panel > button { justify-self: start; }
+.season-tables { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 2.5rem; align-items: start; }
+.season tr.gold td { color: var(--gold); }
 .training { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem; }
 .training .panel { justify-items: stretch; }
 .week-bars { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; height: 200px; }

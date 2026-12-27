@@ -415,6 +415,42 @@ try {
   await page.getByRole('button', { name: 'Use 276 W' }).click();
   await page.getByText('Your FTP is now 276 W.').waitFor();
   assert.equal((await page.evaluate(() => window.api.settings())).ftp, 276);
+  await page.getByRole('button', { name: 'Done' }).click();
+
+  // Race the first round of a season to its finish, as if on a trainer.
+  await page.getByRole('navigation').getByRole('button', { name: 'Races' }).click();
+  await page.getByRole('button', { name: 'Start the season' }).click();
+  await page.getByRole('heading', { name: /^Race 1 of 6: / }).waitFor();
+  await page.getByRole('button', { name: 'Try without a trainer' }).click({ timeout: 120000 });
+  await page.locator('section.ride .pace-card').waitFor({ timeout: 120000 });
+  await page.evaluate(() => {
+    const ride = window.__ride;
+    const { session } = ride.o;
+    ride.hold();
+    ride.o.demo = false;
+    session.opts.header.demo = false;
+    ride.o.devices.setLoad = () => {};
+    const second = () => { ride.gradeAt = -1e9; ride.step(1, { power: 300, cadence: 90, hr: 150 }); };
+    while (session.time < 100) second();
+    ride.drawOnce();
+  });
+  await drawn(page);
+  await page.locator('.pace-card', { hasText: /^Race: \d+(st|nd|rd|th) of 15/ }).waitFor();
+  await shot(page, 'race');
+  await page.evaluate(() => {
+    const ride = window.__ride;
+    while (!ride.o.session.crossed) { ride.gradeAt = -1e9; ride.step(1, { power: 300, cadence: 90, hr: 150 }); }
+  });
+  await page.evaluate(() => { window.__ride.drawOnce(); });
+  await drawn(page);
+  await page.getByRole('button', { name: 'End and save ride' }).first().click(); // on the finish card
+  await page.getByText(/^Season race 1: /).waitFor();
+  await shot(page, 'race-summary');
+  await page.getByRole('button', { name: 'Done' }).click();
+  await page.getByRole('heading', { name: /^Race 2 of 6: / }).waitFor();
+  assert.equal(await page.locator('.season-tables > div').nth(1).locator('tbody tr').count(), 15);
+  assert.equal(await page.getByText(/^(You|They) lead 1 to 0$/).count(), 14);
+  await shot(page, 'season');
   assert.deepEqual(errors, []);
   console.log(`App check passed: ${Math.round(state.distance)} m ridden, ${fits[0]} saved.`);
 } catch (e) {
