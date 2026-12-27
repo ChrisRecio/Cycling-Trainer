@@ -2,11 +2,12 @@ import { DEFAULT_SETTINGS, RIDE_NUMBERS, type Api, type RecoveredRide, type Ride
 import { BIKES, type BikeId } from '../shared/bikes';
 import { Course, type CourseFile, type CourseKind } from '../shared/course';
 import { PACE_RANGE } from '../shared/pace';
+import { PACING_RANGE, PacingPlan } from '../shared/pacing';
 import { stepSpeed } from '../shared/physics';
-import { RACE_LEVELS, type RaceLevel, type RaceRecord } from '../shared/race';
+import { raceEffort, RACE_LEVELS, type RaceLevel, type RaceRecord } from '../shared/race';
 import { HAIRS, HELMETS, JERSEYS, SKINS, type RiderLook } from '../shared/riderLook';
 import { caloriesFor, Ghost, leaderboards, placeOf, interpolate, routeTimes, rideTotals, ridden, type BoardEntry, type Ride } from '../shared/rides';
-import { RideSession } from '../shared/session';
+import { finishOf, RideSession } from '../shared/session';
 import { findSegments, type Segment } from '../shared/segments';
 import { suggestRide } from '../shared/suggest';
 import { ftpShown, rideStats } from '../shared/training';
@@ -53,7 +54,7 @@ const workouts = new WorkoutsTab({
   redraw: () => render(), whenShown: (fn) => whenShown(fn),
   confirm: (text, label, act) => confirmDelete(text, label, act), notice: (text) => notice(text),
 });
-const choice = { courseId: '', laps: 1, start: 0, ghostId: '', race: '' as RaceLevel | '' };
+const choice = { courseId: '', laps: 1, start: 0, ghostId: '', race: '' as RaceLevel | '', pacing: 0 };
 const root = document.getElementById('app')!;
 
 const course = () => courses.find((c) => c.file.id === choice.courseId) ?? courses[0];
@@ -63,6 +64,7 @@ function selectCourse(c: Course): void {
   choice.laps = c.usualLaps;
   choice.start = 0;
   choice.ghostId = '';
+  choice.pacing = 0;
 }
 
 async function save(patch: Partial<Settings>): Promise<void> {
@@ -311,13 +313,42 @@ function rideTab(): HTMLElement {
               return h('option', { value: wkg, selected: settings.paceWkg === wkg }, `${wkg.toFixed(1)} W/kg (${Math.round(wkg * settings.riderKg)} W)`);
             }))),
         numberField(choice.race ? 'Riders in the race' : 'Simulated riders', settings.bots, 0, 40, (v) => void save({ bots: v })),
+        h('label', {}, 'Pacing plan',
+          h('select', { onChange: (e: Event) => { choice.pacing = (e.target as HTMLSelectElement).value ? usualEffort(c) : 0; render(); } },
+            h('option', { value: '' }, 'None'), h('option', { value: 'on', selected: !!choice.pacing }, 'Show target watts'))),
+        choice.pacing ? numberField('Effort (% of FTP)', choice.pacing, PACING_RANGE.min, PACING_RANGE.max, (v) => { choice.pacing = Math.round(v); render(); }) : null,
         h('label', {}, 'Weather', h('select', { onChange: (e: Event) => void save({ weather: (e.target as HTMLSelectElement).value as WeatherChoice }) },
           ...[...WEATHERS, { id: 'surprise', name: 'Surprise me' }].map((w) => h('option', { value: w.id, selected: settings.weather === w.id }, w.name))))),
+      choice.pacing ? pacingCard(c) : null,
       h('div', { class: 'go' },
         h('button', { class: 'primary large', disabled: !live, onClick: () => void startRide(false) }, 'Ride'),
         h('button', { onClick: () => void startRide(true) }, 'Try without a trainer'),
         trainerHint()),
       c.file.attribution ? h('p', { class: 'small' }, c.file.attribution) : null));
+}
+
+/** An effort most riders can hold for about as long as the route takes. A long race course leaves something for the run. */
+function usualEffort(c: Course): number {
+  const seconds = (estimateLap(c) * (c.lapLength * choice.laps - choice.start)) / c.lapLength;
+  return Math.round(100 * raceEffort(seconds) * (c.file.kind === 'race' ? 0.9 : 0.95));
+}
+
+let lastPlan: { key: string; plan: PacingPlan } | null = null;
+function pacingPlan(c: Course, effort: number, start: number, laps: number): PacingPlan {
+  const { riderKg, bikeKg, cda, crr, ftp } = settings;
+  const key = [c.file.id, effort, start, laps, riderKg, bikeKg, cda, crr, ftp].join();
+  if (lastPlan?.key !== key) lastPlan = { key, plan: new PacingPlan({ course: c, start, finish: finishOf(c, laps), body: { riderKg, bikeKg, cda, crr }, ftp, effort }) };
+  return lastPlan.plan;
+}
+
+function pacingCard(c: Course): HTMLElement {
+  const plan = pacingPlan(c, choice.pacing, choice.start, choice.laps);
+  const { climbs, flat, descents } = plan.byRoad();
+  const parts = [climbs !== null && `about ${climbs} W on climbs`, flat !== null && `${flat} W on the flat`, descents !== null && `${descents} W downhill`].filter(Boolean);
+  return h('div', { class: 'panel plan-pacing' },
+    h('strong', {}, `Predicted time: ${fmt.time(plan.seconds)}`),
+    h('p', {}, `Ride ${parts.join(', ')}. That averages ${Math.round(plan.average)} W.`),
+    h('p', { class: 'small' }, 'Worked out from your weight, bike and air drag in Settings, with no wind and nobody to shelter behind. The ride screen shows the target and how far ahead or behind you are.'));
 }
 
 /** Why the ride cannot start yet, or nothing when the trainer is heard. */
@@ -439,6 +470,8 @@ async function openRide(c: Course, assets: WorldAssets, demo: boolean, workout?:
     const past = await window.api.ride(choice.ghostId);
     if (past && Ghost.covers(past, choice.start)) ghost = new Ghost(past, choice.start);
   }
+  const effort = workout ? 0 : resume ? resume.pacing?.effort ?? 0 : choice.pacing;
+  const plan = effort ? pacingPlan(c, effort, start, laps) : null;
   const session = new RideSession({
     course: c, laps, resume: resume ? { ride: resume, away } : null, workout: cutOff?.run ? WorkoutRun.restore(cutOff.run) : workout ? new WorkoutRun(workout, settings.ftp) : null, botCount: settings.bots, ftp: settings.ftp, ghost,
     body: { riderKg: settings.riderKg, bikeKg: settings.bikeKg, cda: settings.cda, crr: settings.crr }, drafting: settings.drafting,
@@ -448,10 +481,11 @@ async function openRide(c: Course, assets: WorldAssets, demo: boolean, workout?:
     header: {
       id: resume?.id ?? `ride-${Date.now()}`, courseId: c.file.id, courseName: c.file.name,
       startedAt: resume?.startedAt ?? new Date().toISOString(), startDistance: start, demo, laps, ftp: resume?.ftp ?? settings.ftp,
+      ...(plan && { pacing: { effort, seconds: Math.round(plan.seconds) } }),
     },
   });
   riding = new RideScreen({
-    session, course: c, assets, settings: { ...settings }, devices, demo,
+    session, plan, course: c, assets, settings: { ...settings }, devices, demo,
     times: new Map([...leaderboards(rides, c.file.id)].map(([id, board]) => [id, board.map((e) => e.seconds)])),
     onSettings: save,
     onDone: (ride) => void finishRide(ride),
@@ -539,6 +573,8 @@ function summary(ride: Ride, saved: boolean, note: string, close: () => void, re
     ride.workout ? workoutResult(ride.workout, ride.demo) : null,
     ride.race ? raceResult(ride.race) : null,
     routeResult(ride, c),
+    ride.pacing && !ride.turned ? h('div', { class: 'workout-result' }, h('strong', {}, `Pacing plan: ${fmt.time(ride.pacing.seconds)} at ${ride.pacing.effort}% of FTP`),
+      h('p', {}, !ride.finish ? 'You stopped before the finish.' : `You finished ${fmt.time(Math.abs(ride.finish.seconds - ride.pacing.seconds))} ${ride.finish.seconds > ride.pacing.seconds ? 'slower' : 'faster'} than planned.`)) : null,
     ftpSuggestion(ride),
     saved && !ride.demo ? goalLine(ride) : null,
     ride.workout?.steps?.length ? stepResults(ride.workout.steps, charts) : null,
