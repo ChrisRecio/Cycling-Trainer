@@ -54,7 +54,8 @@ export function parseGpx(xml: string, fallbackName: string, id: string): CourseF
   }
 
   const out = evenly(withEle);
-  const height = smooth(out.map((p) => p[2]), SMOOTH_SIGMA);
+  const heights = out.map((p) => p[2]);
+  const height = smooth(heights, SMOOTH_SIGMA, closes(out.map(([lon, lat]) => [lon, lat]), heights));
   const points = out.map((p, i): [number, number, number] =>
     [round(p[0], 6), round(p[1], 6), round(height[i], 2)]);
 
@@ -70,15 +71,25 @@ export function round(v: number, digits: number): number {
   return Math.round(v * k) / k;
 }
 
-/** Heights averaged with a bell-shaped weight `sigma` points wide. */
-export function smooth(z: number[], sigma: number): number[] {
+/** Whether a line of evenly spaced points ends where it began, by the same measure as a finished course. */
+export function closes(line: [number, number][], z: number[]): boolean {
+  const [a, b] = [line[0], line[line.length - 1]];
+  return haversine(a[0], a[1], b[0], b[1]) < 60 && Math.abs(z[0] - z[z.length - 1]) < 5;
+}
+
+/**
+ * Heights averaged with a bell-shaped weight `sigma` points wide. A loop is averaged across its start line,
+ * or on a hillside its two ends would come out at different heights.
+ */
+export function smooth(z: number[], sigma: number, loop = false): number[] {
+  const lap = z.length - 1; // the last point is the first one again
   const r = sigma * 3;
   const k = Array.from({ length: 2 * r + 1 }, (_, i) => Math.exp(-0.5 * ((i - r) / sigma) ** 2));
   return z.map((_, i) => {
     let sum = 0;
     let w = 0;
     for (let o = -r; o <= r; o++) {
-      const at = i + o;
+      const at = loop ? (((i + o) % lap) + lap) % lap : i + o;
       if (at < 0 || at >= z.length) continue;
       sum += z[at] * k[o + r];
       w += k[o + r];

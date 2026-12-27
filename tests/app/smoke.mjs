@@ -229,8 +229,12 @@ try {
   await page.getByText('Holding your power').waitFor();
   await shot(page, 'hold');
   // A phone that scanned the code pauses the ride and goes on.
-  const [phone] = await Promise.all([app.waitForEvent('window'), app.evaluate(({ BrowserWindow }, url) => {
-    void new BrowserWindow({ width: 390, height: 844, useContentSize: true }).loadURL(url);
+  // It was paired once before and then removed, so its old key means nothing any more.
+  const [phone] = await Promise.all([app.waitForEvent('window'), app.evaluate(async ({ BrowserWindow }, url) => {
+    const w = new BrowserWindow({ width: 390, height: 844, useContentSize: true });
+    await w.loadURL(url.replace(/#.*/, 'remote.css'));
+    await w.webContents.executeJavaScript("localStorage.setItem('cycling-trainer-key', 'removed')");
+    void w.loadURL(url);
   }, scanned)]);
   await phone.getByRole('button', { name: 'Back to the hills' }).waitFor();
   await shot(phone, 'phone');
@@ -321,6 +325,14 @@ try {
   fs.writeFileSync(path.join(rideDir, 'ride-strong.json'), JSON.stringify({
     ...saved, id: 'ride-strong', demo: false, startedAt: new Date(Date.now() - 3 * 86400_000).toISOString(), seconds: 1300, avgPower: 290, samples, efforts: [],
   }));
+  // And steady hours on which heart rate drifted up, less each time.
+  [[60, 9], [35, 7], [10, 4]].forEach(([days, percent], i) => {
+    const steady = Object.fromEntries(Object.entries(saved.samples).map(([k, v]) => [k, Array.from({ length: 4200 }, (_, s) => (
+      k === 't' || k === 'wall' ? s + 1 : k === 'power' ? 150 : k === 'hr' ? Math.round(135 * (s < 2400 ? 1 : 1 + percent / 100) + Math.sin(s / 7) * 1.4) : v[0]))]));
+    fs.writeFileSync(path.join(rideDir, `ride-steady-${i}.json`), JSON.stringify({
+      ...saved, id: `ride-steady-${i}`, demo: false, startedAt: new Date(Date.now() - days * 86400_000).toISOString(), seconds: 4200, avgPower: 150, samples: steady, efforts: [], finish: undefined, finished: false,
+    }));
+  });
   await page.reload();
   await page.getByRole('heading', { name: 'Ironman Mont-Tremblant' }).waitFor(); // the route ridden last
   await page.getByRole('button', { name: /^Ironman Mont-Tremblant/ }).click();
@@ -450,6 +462,18 @@ try {
   await shot(page, 'home-plan');
   await page.getByRole('button', { name: 'Open workout' }).click();
 
+  // Look at a plan built back from a race, without starting it, then go back to the ramp test.
+  await page.getByRole('button', { name: /^Plan for a race/ }).click();
+  await page.getByLabel('Name of the race').fill('Ironman Lake Placid');
+  await page.getByLabel('Name of the race').press('Tab');
+  const raceDay = new Date(Date.now() + 100 * 86400_000).toISOString().slice(0, 10);
+  await page.getByLabel('Race date').fill(raceDay);
+  await page.getByLabel('Race date').press('Tab');
+  await page.getByText(/^1[345] weeks, from /).waitFor();
+  await page.getByText('Race week', { exact: true }).waitFor();
+  await shot(page, 'race-plan');
+  await page.getByRole('button', { name: /^Raise your FTP/ }).click();
+
   // Ride the ramp test to its result, as if on a trainer.
   await group('FTP tests');
   await page.getByText('Ramp FTP test').first().click();
@@ -506,7 +530,21 @@ try {
   await page.getByText(/ of 3 hours this week/).waitFor();
   assert.deepEqual((await page.evaluate(() => window.api.settings())).weeklyGoal, { unit: 'hours', amount: 3 });
   await shot(page, 'goal');
+  // Heart rate drift shows for each steady ride, and one that cannot tell says why.
+  await page.getByText(/^[34]\.\d% on /).waitFor();
+  assert.equal(await page.locator('.drift-plot i').count(), 3);
+  await page.locator('.drift-plot i').first().hover();
+  await page.getByText(/^[89]\.\d% on /).waitFor();
+  await page.getByText('Every reading').click();
+  await page.locator('section.heart-drift').scrollIntoViewIfNeeded();
+  await shot(page, 'drift-history');
+  await page.getByRole('button', { name: 'Summary' }).nth(2).click();
+  await page.getByText(/^Heart rate drift: [34]\.\d%$/).waitFor();
+  await page.locator('.heart-drift').scrollIntoViewIfNeeded();
+  await shot(page, 'drift');
+  await page.getByRole('button', { name: 'Done' }).click();
   await page.getByRole('button', { name: 'Summary' }).nth(1).click(); // the try-out is newer
+  await page.getByText('Heart rate drift: no reading').waitFor();
   await page.getByText('points to about 276 W. Yours is set to 250 W.').waitFor();
   await shot(page, 'ftp-suggestion');
   await page.getByRole('button', { name: 'Use 276 W' }).click();
@@ -576,6 +614,29 @@ try {
   assert.equal(await page.locator('.season-tables > div').nth(1).locator('tbody tr').count(), 15);
   assert.equal(await page.getByText(/^(You|They) lead 1 to 0$/).count(), 14);
   await shot(page, 'season');
+
+  // Follow the race plan, miss a ride, and accept the changed plan.
+  await page.getByRole('navigation').getByRole('button', { name: 'Workouts' }).click();
+  await page.getByRole('button', { name: /^Plan for a race/ }).click();
+  await page.getByRole('button', { name: 'Start plan' }).click();
+  await page.locator('dialog').getByRole('button', { name: 'Start this plan' }).click();
+  await page.getByText(/^Race day is /).waitFor();
+  await page.evaluate(async () => {
+    const plan = await window.api.plan();
+    const d = new Date();
+    d.setDate(d.getDate() - 1);
+    plan.days['1.1'] = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    await window.api.savePlan(plan);
+  });
+  await page.reload();
+  await page.getByText('Change your plan?').waitFor();
+  await page.evaluate(() => { window.requestAnimationFrame = () => 0; });
+  await shot(page, 'plan-change');
+  await page.getByRole('button', { name: 'Change the plan' }).click();
+  await page.getByText('Change your plan?').waitFor({ state: 'detached' });
+  const { race, settled } = await page.evaluate(() => window.api.plan());
+  assert.equal(race.name, 'Ironman Lake Placid');
+  assert.deepEqual(settled, ['missed 1.1']);
 
   // Set off from Keene on connected roads, choose a way at the first junction and end up on that road.
   await page.getByRole('navigation').getByRole('button', { name: 'Ride', exact: true }).click();

@@ -1,5 +1,6 @@
 import { bestCurve, curveBefore, GOAL_MAX, goalProgress, trainingHistory, ZONES, type HistoryRide, type WeeklyGoal } from '../../shared/training';
 import { fmt, h, numberInput, svg } from './dom';
+import { driftPanel } from './drift';
 import { curveChart } from './powerCurve';
 
 const day = (d: Date) => d.toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
@@ -75,7 +76,8 @@ export function trainingView(rides: HistoryRide[], ftp: number, goal: WeeklyGoal
         h('span', {}, z.name),
         h('span', {}, ZONES[i + 1] ? `${Math.round(z.from * ftp)} to ${Math.round(ZONES[i + 1].from * ftp) - 1} W` : `${Math.round(z.from * ftp)} W and up`),
         h('div', {}, h('i', { style: `width:${(t.zoneSeconds[i] / zoneTop) * 100}%` })),
-        h('b', {}, t.zoneSeconds[i] ? hours(t.zoneSeconds[i]) : '--'))))));
+        h('b', {}, t.zoneSeconds[i] ? hours(t.zoneSeconds[i]) : '--'))))),
+    driftPanel(rides));
 }
 
 function trend(points: { day: Date; fitness: number; fatigue: number }[]): HTMLElement {

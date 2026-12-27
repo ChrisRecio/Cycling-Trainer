@@ -122,7 +122,7 @@ export class RaceTracks {
     note(0);
     for (let s = 1; s <= seconds; s++) { race.update(1); note(s); }
     if (setup.results) {
-      const now = new Map(race.results({ seconds: 0, wkg: 0 }).map((r) => [r.name, r.seconds]));
+      const now = new Map(race.results({ seconds: 0, avgPower: 0 }).map((r) => [r.name, r.seconds]));
       if (setup.results.some((r) => !r.you && Math.abs((now.get(r.name) ?? Infinity) - r.seconds) > 1)) return null;
     }
     return new RaceTracks(race.bots.map((b) => ({ ...b })), d, cadence);

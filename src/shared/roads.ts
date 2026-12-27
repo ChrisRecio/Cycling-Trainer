@@ -350,10 +350,13 @@ export class Trail extends Course {
     return false;
   }
 
-  /** The roads of this trail in order, up to the one at `d`. */
+  /** The roads of this trail in order, up to the one at `d`. Just before a turn in the middle of a road, the way back is there too. */
   route(d = Infinity): Stretch[] {
     const cm = (v: number) => Math.round(v * 100) / 100;
-    return this.legs.slice(0, this.legAt(d) + 1).map((l) => [this.roads.edges[l.edge].id, cm(l.from), cm(l.to)]);
+    const i = this.legAt(d);
+    const { edge, to } = this.legs[i];
+    const turning = to > 0.01 && to < this.roads.edges[edge].length - 0.01;
+    return this.legs.slice(0, i + (turning ? 2 : 1)).map((l) => [this.roads.edges[l.edge].id, cm(l.from), cm(l.to)]);
   }
 
   /** The junctions along this trail, for the elevation profile. */

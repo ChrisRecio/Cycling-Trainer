@@ -27,8 +27,9 @@ const PROFILE: Record<DeviceKind, { type: number; period: number; channel: numbe
 const ANT_PLUS_KEY = [0xb9, 0xa5, 0x21, 0xfb, 0xbd, 0x72, 0xc3, 0x45];
 const ANT_PLUS_RF = 57;
 const NETWORK = 0;
-const EVENT = { txCompleted: 5, txFailed: 6, searchTimeout: 1, rxFailGoToSearch: 8 };
+const EVENT = { txCompleted: 5, txFailed: 6, rxFailGoToSearch: 8 };
 const RESEND_MS = 2000; // the trainer drops its load if it stops hearing from us
+const WEIGHT_MS = 10_000; // for a trainer that goes on asking for the weight
 const SIGNAL_LOST_MS = 5000;
 
 /** A slope and a target power replace each other, so only the newest of the two may be sent. */
@@ -53,6 +54,9 @@ export class AntStick extends EventEmitter {
   private outbox: Uint8Array[] = [];
   private sending: Uint8Array | null = null;
   private sentAt = 0;
+  private weightAt = 0;
+  /** The trainer was out of reach, and may have forgotten everything. */
+  private missed = false;
   private ticker: ReturnType<typeof setInterval> | null = null;
   private beats = -1;
   private meter = new PowerMeterPages();
@@ -103,6 +107,7 @@ export class AntStick extends EventEmitter {
     this.meter = new PowerMeterPages();
     this.cranks = new CadencePages();
     this.calibrating = false;
+    this.missed = false;
     this.lastHeard = {};
     this.live = {};
     for (const { kind, id } of devices) {
@@ -120,7 +125,19 @@ export class AntStick extends EventEmitter {
 
   setBody(body: { riderKg: number; bikeKg: number }): void {
     this.body = body;
-    if (this.live.trainer) this.queue(userConfigPage(body.riderKg, body.bikeKg));
+    this.sendWeight();
+  }
+
+  private sendWeight(): void {
+    this.weightAt = Date.now();
+    this.queue(userConfigPage(this.body.riderKg, this.body.bikeKg));
+  }
+
+  /** Tell the trainer all it needs to know. */
+  private sendAll(): void {
+    this.sendWeight();
+    this.queue(windResistancePage(this.air));
+    this.queue(loadPage(this.load));
   }
 
   setLoad(load: TrainerLoad): void {
@@ -135,11 +152,11 @@ export class AntStick extends EventEmitter {
   calibrate(on: boolean): void {
     this.calibrating = false;
     if (on) {
-      this.outbox = [];
+      this.outbox = this.outbox.filter((p) => slot(p) !== 0x33);
       this.queue(spinDownPage());
     }
     this.calibrating = on;
-    if (!on) this.queue(loadPage(this.load));
+    if (!on) this.sendAll(); // it may have come back, or changed, in the meantime
   }
 
   async close(): Promise<void> {
@@ -163,7 +180,7 @@ export class AntStick extends EventEmitter {
       }
     }
     if (!this.live.trainer) return;
-    if (this.sending && now - this.sentAt > 1500) this.sending = null; // no answer from the stick
+    if (this.sending && now - this.sentAt > 1500) this.again(); // no answer from the stick
     if (now - this.sentAt > RESEND_MS && !this.calibrating) this.queue(loadPage(this.load));
     this.flush();
   }
@@ -173,6 +190,13 @@ export class AntStick extends EventEmitter {
     this.outbox = this.outbox.filter((p) => slot(p) !== slot(page));
     this.outbox.push(page);
     this.flush();
+  }
+
+  /** Put the page being sent back in line, unless a newer one of the same kind is waiting. */
+  private again(): void {
+    const page = this.sending;
+    this.sending = null;
+    if (page && !this.outbox.some((p) => slot(p) === slot(page))) this.outbox.unshift(page);
   }
 
   private flush(): void {
@@ -200,13 +224,16 @@ export class AntStick extends EventEmitter {
     if (id === ID.startup) { this.startup?.(); this.startup = null; return; }
     if (id === ID.event) {
       const [channel, about, code] = data;
+      if (about === ID.acknowledged) {
+        if (code !== 0) this.again(); // refused, because the trainer is out of reach or the radio busy: the next tick tries again
+        return;
+      }
       if (about !== 1) { this.replies.find((r) => r.id === about)?.done(code); return; }
+      if (channel === PROFILE.trainer.channel && code === EVENT.rxFailGoToSearch) this.missed = true;
       if (channel === PROFILE.trainer.channel && this.sending
         && (code === EVENT.txCompleted || code === EVENT.txFailed)) {
-        const page = this.sending;
-        this.sending = null;
-        // Retry a failed page unless a newer one of the same kind is waiting.
-        if (code === EVENT.txFailed && !this.outbox.some((p) => slot(p) === slot(page))) this.outbox.unshift(page);
+        if (code === EVENT.txFailed) this.again();
+        else this.sending = null;
         this.flush();
       }
       return;
@@ -227,15 +254,13 @@ export class AntStick extends EventEmitter {
     if (!this.live[kind]) {
       this.live[kind] = true;
       this.emit('signal', kind, true);
-      if (kind === 'trainer') {
-        this.queue(userConfigPage(this.body.riderKg, this.body.bikeKg));
-        this.queue(windResistancePage(this.air));
-        this.queue(loadPage(this.load));
-      }
+      if (kind === 'trainer') this.missed = true;
     }
     if (kind === 'trainer') {
+      if (this.missed) { this.missed = false; this.sendAll(); }
       if (page[0] === 0x01 || page[0] === 0x02) this.emit('calibration', page);
       const d = decodeTrainerPage(page);
+      if (d?.weightless && Date.now() - this.weightAt > WEIGHT_MS) this.sendWeight();
       if (d) this.emit('data', d, kind);
     } else if (kind === 'heartRate') {
       const { hr } = decodeHeartRatePage(page);

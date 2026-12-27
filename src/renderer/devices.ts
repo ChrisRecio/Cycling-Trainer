@@ -2,13 +2,14 @@ import { UUID, FTMS_REQUEST_CONTROL, FTMS_START, decodeHeartRate, decodeIndoorBi
 import { AntParser, ID } from '../shared/antMessage';
 import { decodeTrainerPage, loadPage, sameLoad, userConfigPage, windResistancePage, type TrainerData, type TrainerLoad } from '../shared/fec';
 import { DEVICE_KINDS, DEVICE_NAMES, type AntEvent, type DeviceKind as Kind, type SavedDevice, type Settings } from '../shared/api';
-import { Calibration, FTMS_SPIN_DOWN, spinDownPage } from '../shared/calibration';
+import { Calibration, FTMS_NO_CONTROL, FTMS_SPIN_DOWN, spinDownPage } from '../shared/calibration';
 import { CrankCounter, decodeCyclingPower, decodeSpeedCadence } from '../shared/cranks';
 import type { RiderInput } from '../shared/session';
 
 export type Link = 'none' | 'searching' | 'live' | 'lost';
 
 const STALE_MS = 4000;
+const ANSWER_MS = 1000; // for a fitness machine to answer a command
 
 /** Live sensor values from ANT+ and Bluetooth, and the slope or power sent back to the trainer. */
 export class Devices {
@@ -28,7 +29,10 @@ export class Devices {
     window.api.onAnt((e) => this.onAnt(e));
   }
 
-  setSettings(s: Settings): void { this.settings = s; }
+  setSettings(s: Settings): void {
+    this.settings = s;
+    this.ble.trainer?.setBody(s);
+  }
 
   saved(kind: Kind): SavedDevice | undefined { return this.settings.devices.find((d) => d.kind === kind); }
 
@@ -157,7 +161,7 @@ export class Devices {
   private take(kind: Kind, d: TrainerData): void {
     const at = performance.now();
     for (const k of ['power', 'cadence', 'hr', 'speed'] as const) if (d[k] !== undefined) this.heard.set(`${kind}/${k}`, { value: d[k], at });
-    if (d.uncalibrated && !this.uncalibrated) { this.uncalibrated = true; this.onChange(); }
+    if (d.uncalibrated !== undefined && d.uncalibrated !== this.uncalibrated) { this.uncalibrated = d.uncalibrated; this.onChange(); }
   }
 
   private onAnt(e: AntEvent): void {
@@ -170,6 +174,8 @@ export class Devices {
   }
 }
 
+type Body = Pick<Settings, 'riderKg' | 'bikeKg'>;
+
 class BleLink {
   private closed = false;
   private reconnecting = false;
@@ -181,9 +187,13 @@ class BleLink {
   private keepAlive: ReturnType<typeof setInterval> | null = null;
   private calibration: Calibration | null = null;
   private spinDown: Uint8Array = FTMS_SPIN_DOWN;
+  /** Sent once before the next load. Only Tacx's own service can be told the weight. */
+  private weight: Uint8Array | null = null;
+  private weigh: ((b: Body) => Uint8Array) | null = null;
+  private weighedAt = 0;
 
   constructor(
-    private readonly kind: Kind, private readonly device: BluetoothDevice, private readonly settings: Settings,
+    private readonly kind: Kind, private readonly device: BluetoothDevice, private body: Body,
     private readonly onData: (d: TrainerData) => void, private readonly onLink: (l: Link) => void,
   ) {
     device.addEventListener('gattserverdisconnected', this.dropped);
@@ -210,7 +220,8 @@ class BleLink {
       const ftms = await gatt.getPrimaryService(UUID.ftms).catch(() => null);
       if (ftms) await this.openFtms(ftms);
       else await this.openTacx(await gatt.getPrimaryService(UUID.tacxFec));
-      this.keepAlive ??= setInterval(() => this.sendLoad(), 2000);
+      this.keepAlive ??= setInterval(() => { if (!this.calibration) this.sendLoad(); else if (!this.calibration.over) void this.pump(); }, 2000);
+      this.sendLoad();
     }
     this.onLink('live');
   }
@@ -218,14 +229,44 @@ class BleLink {
   private async openFtms(service: BluetoothRemoteGATTService): Promise<void> {
     await listen(await service.getCharacteristic(UUID.indoorBikeData), (v) => this.onData(decodeIndoorBike(v)));
     const control = await service.getCharacteristic(UUID.controlPoint);
-    await listen(control, (v) => this.calibration?.controlReply(v)); // the trainer refuses commands unless its replies are being listened to
+    let answered: ((op: number, result: number) => void) | null = null;
+    let answers = true; // some machines carry commands out without ever answering
+    let inControl = false;
+    await listen(control, (v) => { // the trainer refuses commands unless its replies are being listened to
+      if (v.byteLength >= 3 && v.getUint8(0) === 0x80) { answers = true; answered?.(v.getUint8(1), v.getUint8(2)); }
+      this.calibration?.controlReply(v);
+    });
     const status = await service.getCharacteristic(UUID.machineStatus).catch(() => null);
-    if (status) await listen(status, (v) => this.calibration?.status(v)).catch(() => {});
+    if (status) {
+      await listen(status, (v) => {
+        if (v.getUint8(0) === 0xff || v.getUint8(0) === 0x01) inControl = false; // taken away, or the trainer was reset
+        this.calibration?.status(v);
+      }).catch(() => {});
+    }
+    /** The next command has to wait until this one is answered. */
+    const command = async (b: Uint8Array): Promise<number | null> => {
+      const answer = new Promise<number>((done) => { answered = (op, result) => { if (op === b[0]) done(result); }; });
+      await control.writeValueWithResponse(b as Uint8Array<ArrayBuffer>);
+      if (!answers) return null;
+      const result = await Promise.race([answer, new Promise<null>((r) => { setTimeout(() => r(null), ANSWER_MS); })]);
+      if (result === null) answers = false;
+      return result;
+    };
+    const takeControl = async () => {
+      await command(FTMS_REQUEST_CONTROL);
+      await command(FTMS_START);
+      inControl = true;
+    };
     this.encode = (l) => [ftmsLoad(l)];
     this.spinDown = FTMS_SPIN_DOWN;
-    await control.writeValueWithResponse(FTMS_REQUEST_CONTROL);
-    await control.writeValueWithResponse(FTMS_START);
-    this.write = (b) => control.writeValueWithResponse(b as Uint8Array<ArrayBuffer>);
+    this.weigh = null;
+    await takeControl();
+    this.write = async (b) => {
+      if (!inControl) await takeControl();
+      if (await command(b) !== FTMS_NO_CONTROL) return;
+      await takeControl();
+      if (await command(b) === FTMS_NO_CONTROL) throw new Error('The trainer does not take commands.');
+    };
   }
 
   private async openTacx(service: BluetoothRemoteGATTService): Promise<void> {
@@ -236,6 +277,7 @@ class BleLink {
         const page = m.data.subarray(1, 9);
         this.calibration?.page(page);
         const d = decodeTrainerPage(page);
+        if (d?.weightless && performance.now() - this.weighedAt > 10_000) this.setBody(this.body);
         if (d) this.onData(d);
       }
     });
@@ -243,8 +285,16 @@ class BleLink {
     const tx = await service.getCharacteristic(UUID.tacxFecWrite);
     this.encode = (l) => [...('grade' in l ? [windResistancePage(l.air)] : []), loadPage(l)].map(tacxFrame);
     const write = (b: Uint8Array) => tx.writeValue(b as Uint8Array<ArrayBuffer>);
-    await write(tacxFrame(userConfigPage(this.settings.riderKg, this.settings.bikeKg)));
+    this.weigh = (b) => tacxFrame(userConfigPage(b.riderKg, b.bikeKg));
+    this.setBody(this.body);
     this.write = write;
+  }
+
+  setBody(body: Body): void {
+    this.body = body;
+    this.weight = this.weigh?.(body) ?? null;
+    this.weighedAt = performance.now();
+    if (this.weight && !this.calibration) this.sendLoad();
   }
 
   setLoad(l: TrainerLoad): void {
@@ -274,7 +324,14 @@ class BleLink {
     while (this.pending && this.write) {
       const next = this.pending;
       this.pending = null;
-      try { for (const b of next) await this.write(b); } catch { break; } // the keep-alive sends it again
+      const { weight } = this;
+      try {
+        if (weight && next[0] !== this.spinDown) {
+          await this.write(weight);
+          if (this.weight === weight) this.weight = null;
+        }
+        for (const b of next) await this.write(b);
+      } catch { this.pending ??= next; break; } // the keep-alive sends it again
     }
     this.busy = false;
   }

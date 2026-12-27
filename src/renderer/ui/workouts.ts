@@ -7,13 +7,18 @@ import {
   addDays, afterWorkout, tick, dateOf, dayOf, layOut, mondayOf, moveRide, planOf, PLANS, putOff, rideKey, RIDES_A_WEEK, ridesLeft, ridesMissed, ridesThisWeek, USUAL_WEEKDAYS,
   type Plan, type PlanProgress,
 } from '../../shared/plans';
+import { adapt, settle } from '../../shared/adapt';
+import { aroundRace, buildRacePlan, layOutRace, RACE_PLAN } from '../../shared/racePlan';
+import { daysAgo, type SuggestRide, type Suggestion } from '../../shared/suggest';
 import { LIBRARY, LIBRARY_GROUPS } from '../../shared/workoutLibrary';
 import { drawWorkout } from './charts';
 import { fmt, h, numberField, numberInput } from './dom';
+import { adjustmentCard, raceDate, raceFields, raceOutlook, type RaceForm } from './racePlan';
 
 export interface WorkoutsHost {
   settings(): RiderBody & { ftp: number };
   saveFtp(ftp: number): Promise<void>;
+  rides(): SuggestRide[];
   courses(): Course[];
   course(): Course;
   selectCourse(c: Course): void;
@@ -61,13 +66,15 @@ export class WorkoutsTab {
   private weekdays: number[] | null = null;
   /** The week shown in the plan's calendar, counted from this one. */
   private weekShown = 0;
+  /** A race being planned for, before its plan is started. */
+  private race: RaceForm = { name: '', date: '', kind: 'long' };
   private readonly unfolded = new Set<string>();
   private reach = new Map<string, number>();
 
   constructor(private readonly host: WorkoutsHost) {}
 
-  /** The builder keeps its own fields up to date, so a sensor event must not replace it mid-typing. */
-  get editing(): boolean { return this.draft !== null; }
+  /** The builder and the race form keep their own fields up to date, so a sensor event must not replace it mid-typing. */
+  get editing(): boolean { return this.draft !== null || (this.openPlan === RACE_PLAN && !this.progress?.race); }
 
   async load(): Promise<void> {
     this.own = await window.api.workouts();
@@ -79,9 +86,21 @@ export class WorkoutsTab {
     if (this.progress) this.progress = await window.api.savePlan(afterWorkout(this.progress, workoutId));
   }
 
-  /** The next ride of the plan being followed, if there is one left. */
+  /** An offer to change the plan after missed rides or rides that were too hard. */
+  adjustment(): HTMLElement | null {
+    const p = this.progress;
+    const a = p && adapt(p, this.host.rides(), this.host.settings().ftp);
+    return a && adjustmentCard(a, () => void this.setProgress(a.next), () => void this.setProgress(settle(p, a.cause)));
+  }
+
+  /** What to do on race day and just after it. */
+  aroundRace(): Suggestion | null { return aroundRace(this.progress?.race, today()); }
+
+  /** The next ride of the plan being followed, if there is one left. A race plan can begin weeks from now. */
   nextInPlan(): { plan: string; week: number; workout: Workout; day?: string } | null {
     const next = this.progress && ridesLeft(this.progress)[0];
+    const { race } = this.progress ?? {};
+    if (race && (race.start > addDays(today(), 7) || race.date <= today())) return null;
     const workout = next && LIBRARY.find((w) => w.id === next.workoutId);
     return workout ? { plan: planOf(this.progress)!.name, week: next!.week + 1, workout, day: this.progress!.days?.[next!.key] } : null;
   }
@@ -111,7 +130,7 @@ export class WorkoutsTab {
     const { host } = this;
     const { ftp } = host.settings();
     const w = this.current();
-    const plan = PLANS.find((p) => p.id === this.openPlan);
+    const plan = this.openPlan === RACE_PLAN ? this.racePlan() : PLANS.find((p) => p.id === this.openPlan);
     const item = (x: Workout) => h('button', {
       class: x === w && !plan ? 'course on' : 'course', onClick: () => this.show(x.id),
     }, h('strong', {}, x.name), h('span', {}, `${x.test === 'ramp' ? 'About ' : ''}${duration(this.rounded(x, ftp))}`));
@@ -120,8 +139,8 @@ export class WorkoutsTab {
     const sidebar = h('aside', { class: 'course-list' },
       h('button', { onClick: () => this.edit({ id: `workout-${Date.now()}`, name: '', description: '', steps: [NEW_STEP.warmup!(), NEW_STEP.intervals!(), NEW_STEP.cooldown!()] }) }, 'Build a workout…'),
       h('button', { onClick: () => void this.importFiles() }, 'Import workouts…'),
-      h('h3', {}, 'Training plans'), ...PLANS.map((p) => h('button', {
-        class: p === plan ? 'course on' : 'course', onClick: () => { this.openPlan = p.id; this.weekdays = null; this.weekShown = 0; host.redraw(); },
+      h('h3', {}, 'Training plans'), ...[this.racePlan(), ...PLANS].map((p) => h('button', {
+        class: p.id === plan?.id ? 'course on' : 'course', onClick: () => { this.openPlan = p.id; this.weekdays = null; this.weekShown = 0; host.redraw(); },
       }, h('strong', {}, p.name), h('span', {}, this.planStatus(p)))),
       ...(this.own.length ? group('My workouts', this.own) : []),
       h('h3', {}, 'Library'),
@@ -184,11 +203,29 @@ export class WorkoutsTab {
 
   /* ---------- plans ---------- */
 
+  private isMine(p: Plan): boolean { return this.progress?.planId === p.id; }
+
+  /** The plan for a race: the one being followed, or the one the form describes. */
+  private racePlan(): Plan {
+    const mine = this.progress?.race ? planOf(this.progress) : null;
+    const preview = mine ? null : planOf(this.newRacePlan());
+    return mine ?? { id: RACE_PLAN, name: 'Plan for a race', description: 'Give the date, and the weeks are built back from it: base, strength, race effort, then lighter weeks. If you miss rides or they turn out too hard, the app offers a changed plan.', weeks: preview?.weeks ?? [] };
+  }
+
+  private newRacePlan(): PlanProgress | null {
+    const weekdays = this.weekdays ?? USUAL_WEEKDAYS;
+    if (!this.race.date || weekdays.length !== RIDES_A_WEEK) return null;
+    const now = new Date();
+    const tested = this.host.rides().some((r) => !r.demo && r.workout?.ftpAfter !== undefined && daysAgo(r.startedAt, now) <= 28);
+    return buildRacePlan(this.race, weekdays, today(), tested);
+  }
+
   private planStatus(p: Plan): string {
+    if (p.id === RACE_PLAN && !this.isMine(p)) return 'Built back from its date';
     const rides = p.weeks.reduce((n, w) => n + w.rides.length, 0);
-    if (this.progress?.planId !== p.id) return `${p.weeks.length} weeks, ${rides} rides`;
-    const next = ridesThisWeek(this.progress);
-    return next.length ? `Week ${next[0].week + 1} of ${p.weeks.length}, ${this.progress.done.length} of ${rides} rides done` : 'Finished';
+    if (!this.isMine(p)) return `${p.weeks.length} weeks, ${rides} rides`;
+    const next = ridesThisWeek(this.progress!);
+    return next.length ? `Week ${next[0].week + 1} of ${p.weeks.length}, ${this.progress!.done.length} of ${rides} rides done` : 'Finished';
   }
 
   private async setProgress(p: PlanProgress | null): Promise<void> {
@@ -199,21 +236,28 @@ export class WorkoutsTab {
   private planPage(p: Plan): HTMLElement {
     const { host } = this;
     const { ftp } = host.settings();
-    const mine = this.progress?.planId === p.id ? this.progress : null;
+    const mine = this.isMine(p) ? this.progress : null;
+    if (mine) p = planOf(mine)!; // its weeks may have been changed
+    const forRace = p.id === RACE_PLAN;
+    const fresh = forRace && !mine ? this.newRacePlan() : null;
     const next = mine ? ridesLeft(mine) : [];
     const weekdays = this.weekdays ?? mine?.weekdays ?? USUAL_WEEKDAYS;
     const other = mine ? null : planOf(this.progress);
-    const begin = () => this.setProgress(layOut({ planId: p.id, done: [] }, weekdays, today()));
-    const start = h('button', { class: 'primary large', disabled: weekdays.length !== RIDES_A_WEEK, onClick: () => (other && ridesThisWeek(this.progress!).length
+    const begin = () => this.setProgress(forRace ? fresh : layOut({ planId: p.id, done: [] }, weekdays, today()));
+    const start = h('button', { class: 'primary large', disabled: weekdays.length !== RIDES_A_WEEK || (forRace && !fresh), onClick: () => (other && ridesThisWeek(this.progress!).length
       ? host.confirm(`Leave "${other.name}" and start "${p.name}"? Your place in it will be lost. Your rides stay.`, 'Start this plan', begin) : void begin()) }, 'Start plan');
     const stop = h('button', { class: 'danger', onClick: () => host.confirm(`Stop "${p.name}"? Your place in it will be lost. Your rides stay.`, 'Stop plan', () => this.setProgress(null)) }, 'Stop plan');
     const nextUp = next[0] && LIBRARY.find((w) => w.id === next[0].workoutId);
     return h('section', { class: 'course-view' },
-      h('div', { class: 'course-head' }, h('div', {}, h('h2', {}, p.name), h('p', {}, p.description))),
+      h('div', { class: 'course-head' }, h('div', {}, h('h2', {}, p.name), h('p', {}, mine?.race ? `Race day is ${raceDate(mine.race.date)}.` : p.description))),
+      forRace && !mine ? raceFields(this.race, () => host.redraw()) : null,
+      forRace && !mine ? h('p', {}, raceOutlook(this.race, fresh, weekdays.length === RIDES_A_WEEK)) : null,
       h('div', { class: 'go' },
         !mine ? start : nextUp ? h('button', { class: 'primary large', onClick: () => this.show(nextUp.id) }, `Next: ${nextUp.name}`) : h('strong', {}, 'You have finished this plan.'),
-        mine && !nextUp ? h('button', { onClick: () => void begin() }, 'Start it again') : null,
-        mine && nextUp ? stop : null),
+        mine?.race && mine.race.date < today() ? h('button', { onClick: () => void this.setProgress(null) }, 'Plan another race') : null,
+        mine && !nextUp && !forRace ? h('button', { onClick: () => void begin() }, 'Start it again') : null,
+        mine && (nextUp || forRace) ? stop : null),
+      mine ? this.adjustment() : null,
       mine?.days && nextUp ? this.calendar(mine) : null,
       !mine || nextUp ? this.dayPicker(mine, weekdays) : null,
       h('div', { class: 'plan-weeks' }, ...p.weeks.map((week, i) => h('div', { class: next[0]?.week === i ? 'plan-week now' : 'plan-week' },
@@ -222,8 +266,10 @@ export class WorkoutsTab {
           const w = LIBRARY.find((x) => x.id === id)!;
           const key = rideKey(i, j);
           const done = !!mine?.done.includes(key);
-          return h('div', { class: done ? 'plan-ride done' : 'plan-ride' },
-            h('button', { class: 'plain', onClick: () => this.show(id) }, h('strong', {}, w.name), h('span', {}, `${duration(this.rounded(w, ftp))}${mine?.days?.[key] ? `, ${shortDay(mine.days[key])}` : ''}`)),
+          const out = !!mine?.skipped?.includes(key);
+          const day = (mine ?? fresh)?.days?.[key];
+          return h('div', { class: done || out ? 'plan-ride done' : 'plan-ride' },
+            h('button', { class: 'plain', onClick: () => this.show(id) }, h('strong', {}, w.name), h('span', {}, `${duration(this.rounded(w, ftp))}${out ? ', left out' : day ? `, ${shortDay(day)}` : ''}`)),
             mine ? h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: done, 'aria-label': `Week ${i + 1}, ${w.name} done`,
               onChange: () => void this.setProgress(tick(mine, key, today())) }), 'Done') : null);
         })))),
@@ -244,7 +290,7 @@ export class WorkoutsTab {
       !enough ? h('span', { class: 'small' }, `Choose ${RIDES_A_WEEK} days.`)
         : mine && changed ? h('button', { onClick: () => {
           this.weekdays = null;
-          void this.setProgress(layOut(mine, weekdays, today()));
+          void this.setProgress((mine.race ? layOutRace : layOut)(mine, weekdays, today()));
         } }, mine.days ? 'Move the rides to these days' : 'Put the rides on these days') : null);
   }
 
@@ -252,7 +298,8 @@ export class WorkoutsTab {
   private calendar(p: PlanProgress): HTMLElement {
     const now = today();
     const monday = addDays(mondayOf(now), this.weekShown * 7);
-    const all = planOf(p)!.weeks.flatMap((w, i) => w.rides.map((id, j) => ({ key: rideKey(i, j), workout: LIBRARY.find((x) => x.id === id)! })));
+    const all = planOf(p)!.weeks.flatMap((w, i) => w.rides.map((id, j) => ({ key: rideKey(i, j), workout: LIBRARY.find((x) => x.id === id)! })))
+      .filter((r) => !p.skipped?.includes(r.key));
     const missed = ridesMissed(p, now).length;
     const turn = (by: number) => { this.weekShown += by; this.host.redraw(); };
     const move = (key: string, day: string) => void this.setProgress(moveRide(p, key, day));
@@ -265,18 +312,18 @@ export class WorkoutsTab {
       h('button', { class: 'plain', onClick: () => this.show(workout.id) }, workout.name),
       done ? h('span', {}, 'Done') : h('span', { class: 'row' },
         h('button', { disabled: day <= now, title: 'A day earlier', 'aria-label': `${workout.name}, a day earlier`, onClick: () => move(key, addDays(day, -1)) }, '←'),
-        h('button', { title: 'A day later', 'aria-label': `${workout.name}, a day later`, onClick: () => move(key, day < now ? now : addDays(day, 1)) }, '→')));
+        h('button', { disabled: !!p.race && addDays(day, 1) >= p.race.date, title: 'A day later', 'aria-label': `${workout.name}, a day later`, onClick: () => move(key, day < now ? now : addDays(day, 1)) }, '→')));
     };
     return h('div', { class: 'calendar' },
       h('div', { class: 'calendar-head' },
         h('button', { 'aria-label': 'The week before', onClick: () => turn(-1) }, '‹'),
         h('strong', {}, this.weekShown === 0 ? 'This week' : this.weekShown === 1 ? 'Next week' : `Week of ${shortDay(monday)}`),
         h('button', { 'aria-label': 'The week after', onClick: () => turn(1) }, '›'),
-        missed ? h('span', { class: 'missed-note' }, `${missed === 1 ? '1 ride was' : `${missed} rides were`} not ridden.`,
+        missed && !p.race ? h('span', { class: 'missed-note' }, `${missed === 1 ? '1 ride was' : `${missed} rides were`} not ridden.`,
           h('button', { onClick: () => void this.setProgress(layOut(p, p.weekdays ?? USUAL_WEEKDAYS, now)) }, 'Carry on from today')) : null),
       h('div', { class: 'days' }, ...WEEKDAYS.map((name, d) => {
         const day = addDays(monday, d);
-        const open = day >= now;
+        const open = day >= now && !(p.race && day >= p.race.date);
         const box: HTMLElement = h('div', {
           class: day === now ? 'day now' : 'day', 'aria-label': shortDay(day), role: 'group',
           onDragover: (e: DragEvent) => { if (open) { e.preventDefault(); box.classList.add('over'); } },
@@ -286,7 +333,7 @@ export class WorkoutsTab {
             const key = e.dataTransfer!.getData('text/plain');
             if (open && all.some((r) => r.key === key) && !p.done.includes(key)) move(key, day);
           },
-        }, h('span', {}, `${name.slice(0, 3)} ${dateOf(day).getDate()}`), ...all.filter((r) => p.days![r.key] === day).map((r) => card(r, day)));
+        }, h('span', {}, `${name.slice(0, 3)} ${dateOf(day).getDate()}`), p.race?.date === day ? h('strong', { class: 'race-day' }, p.race.name || 'Race day') : null, ...all.filter((r) => p.days![r.key] === day).map((r) => card(r, day)));
         return box;
       })));
   }

@@ -744,14 +744,14 @@ export class RideScreen {
     const { race } = session;
     if (!race) return;
     const of = race.bots.length + 1;
-    const ahead = race.bots.filter((b) => b.d > distance).sort((p, q) => p.d - q.d).at(0);
+    const ahead = race.bots.filter((b) => !b.finished && b.d > distance).sort((p, q) => p.d - q.d).at(0);
     const style = ahead && race.o.entries && rivalOf(ahead.name)?.style.name.toLowerCase();
     for (const b of race.attacks.splice(0)) if (session.racing && Math.abs(b.d - distance) < ATTACK_SEEN) {
       this.toast(`${b.name} attacks`);
       this.voice.say({ kind: 'race', text: `${b.name} attacks.` });
     }
     this.raceCard.replaceChildren(h('strong', {}, `Race: ${fmt.place(session.place!)} of ${of}`),
-      h('span', {}, session.crossed ? 'You have finished' : ahead ? `${ahead.name}${style ? `, ${style},` : ''} ${fmt.near(ahead.d - distance)} ahead` : 'You are in the lead'));
+      h('span', {}, session.crossed ? 'You have finished' : ahead ? `${ahead.name}${style ? `, ${style},` : ''} ${fmt.near(ahead.d - distance)} ahead` : session.place === 1 ? 'You are in the lead' : 'Everyone ahead of you has finished'));
   }
 
   private drawPace(distance: number): void {

@@ -8,7 +8,7 @@ import { bundled, straight } from './helpers';
 const body = { riderKg: 75, bikeKg: 9, cda: CDA, crr: CRR };
 const lake = new Course(bundled('mirror-lake'));
 const field = (o: Partial<RaceOptions> = {}) => new RaceField({ course: lake, start: 0, finish: 3 * lake.lapLength, body, ftp: 220, drafting: false, level: 'even', riders: 14, seed: 5, ...o });
-const times = (f: RaceField) => f.results({ seconds: 1e6, wkg: 0 }).filter((r) => !r.you).map((r) => r.seconds);
+const times = (f: RaceField) => f.results({ seconds: 1e6, avgPower: 0 }).filter((r) => !r.you).map((r) => r.seconds);
 const middle = (v: number[]) => v[Math.floor(v.length / 2)];
 const START = { course: lake, body, laps: 1, botCount: 14, ftp: 220, ghost: null };
 const HEADER = { id: 'ride-1', courseId: 'x', courseName: 'X', startedAt: '2026-12-27T15:00:00.000Z', startDistance: 0, demo: false, laps: 1, ftp: 220 };

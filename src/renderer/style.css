@@ -22,7 +22,7 @@ h3 { font-size: 1rem; }
 b, td, output, .gap { font-variant-numeric: tabular-nums; }
 .small { font-size: .85rem; color: var(--soft); }
 
-button, select, input[type=number], input[type=text], input[type=password] {
+button, select, input[type=number], input[type=text], input[type=password], input[type=date] {
   font: inherit; color: var(--text); background: var(--raised); border: 1px solid var(--line);
   border-radius: 6px; padding: .5rem .9rem;
 }
@@ -371,3 +371,17 @@ section.replay.loading { grid-template-rows: 1fr; place-items: center; font-size
 .curve .level { position: absolute; right: 100%; padding-right: .6rem; transform: translateY(-50%); white-space: nowrap; color: var(--soft); font-size: .8rem; }
 .curve .marks { height: 1.3rem; color: var(--soft); font-size: .8rem; }
 .curve .marks span { position: absolute; white-space: nowrap; }
+.drift-plot { position: relative; height: 150px; margin: .6rem .5rem .6rem 3.4rem; }
+.drift-plot .level { position: absolute; left: -.5rem; right: -.5rem; border-top: 1px solid var(--line); }
+.drift-plot .level.mark { border-top: 1px dashed var(--soft); }
+.drift-plot .level span { position: absolute; right: 100%; padding-right: .6rem; transform: translateY(-50%); color: var(--soft); font-size: .8rem; }
+.drift-plot i { position: absolute; width: 24px; height: 24px; margin: -12px; border-radius: 50%; }
+.drift-plot i::before { content: ""; position: absolute; inset: 7px; border-radius: 50%; background: #ff8f77; box-shadow: 0 0 0 2px var(--panel); }
+.drift-plot i:hover::before, .drift-plot i:focus-visible::before { inset: 5px; }
+.heart-drift .ends { margin-left: 3.4rem; }
+.heart-drift summary { cursor: pointer; }
+input[type=date] { color-scheme: dark; }
+.today { display: grid; gap: .6rem; }
+.adjustment { display: grid; gap: .6rem; justify-items: start; border: 1px solid var(--gold); padding: .9rem 1rem; }
+.adjustment ul { margin: 0; padding-left: 1.2rem; }
+.day .race-day { color: #1d1a08; background: var(--gold); border-radius: 6px; padding: .4rem .5rem; font-size: .92rem; }

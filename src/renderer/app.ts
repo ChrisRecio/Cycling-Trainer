@@ -35,6 +35,7 @@ import { openReplay } from './ui/replay';
 import { remotePanel, startRemote } from './ui/remote';
 import { RiderPreview } from './ui/riderPreview';
 import { RideScreen } from './ui/rideScreen';
+import { driftResult } from './ui/drift';
 import { rideCurve } from './ui/powerCurve';
 import { goalText, trainingView } from './ui/training';
 import { localVoices, onVoices, pickVoice, Voice } from './ui/voice';
@@ -59,6 +60,7 @@ let loading = false;
 let summaryOpen = false;
 let update: UpdateStatus = { state: 'off' };
 const workouts = new WorkoutsTab({
+  rides: () => rides,
   settings: () => settings,
   saveFtp: (ftp) => save({ ftp }),
   courses: () => courses, course: () => course(), selectCourse: (c) => selectCourse(c),
@@ -565,15 +567,16 @@ function profileCard(): HTMLElement {
 /** What to ride today: the plan's next ride, or one that suits the last weeks. */
 function todayCard(): HTMLElement | null {
   const next = workouts.nextInPlan();
-  if (!next && !rides.some((r) => !r.demo)) return null;
-  const s = suggestRide(rides, settings.ftp, next && { workoutId: next.workout.id, plan: `${next.plan}, week ${next.week}`, day: next.day });
+  const race = workouts.aroundRace();
+  if (!next && !race && !rides.some((r) => !r.demo)) return null;
+  const s = race ?? suggestRide(rides, settings.ftp, next && { workoutId: next.workout.id, plan: `${next.plan}, week ${next.week}`, day: next.day });
   const workout = LIBRARY.find((w) => w.id === s.workoutId);
-  return h('div', { class: 'panel plan-next' },
+  return h('div', { class: 'today' }, h('div', { class: 'panel plan-next' },
     h('span', {}, 'Today: ', h('b', {}, workout?.name ?? 'Rest'), `. ${s.reason}`),
     h('div', { class: 'row' },
       s.putOff ? h('button', { onClick: () => void workouts.putOffNext() }, `Move ${next!.workout.name} to tomorrow`) : null,
       next?.day ? h('button', { onClick: () => { workouts.showPlan(); go('workouts'); } }, 'Your week') : null,
-      workout ? h('button', { onClick: () => { workouts.open(workout.id); go('workouts'); } }, 'Open workout') : null));
+      workout ? h('button', { onClick: () => { workouts.open(workout.id); go('workouts'); } }, 'Open workout') : null)), workouts.adjustment());
 }
 
 /** Offer to carry on a ride that a crash or power cut ended. It is already saved as it stands. */
@@ -595,7 +598,7 @@ function offerToContinue({ ride, run }: RecoveredRide): void {
       h('button', { onClick: () => d.close() }, possible ? 'Leave it there' : 'OK')));
   d.addEventListener('close', () => {
     d.remove();
-    void window.api.recoveredSeen();
+    void window.api.recoveredSeen(carryingOn);
     if (!carryingOn) void planDone(ride);
   });
   document.body.append(d);
@@ -801,6 +804,7 @@ function summary(ride: Ride, saved: boolean, note: string, close: () => void, re
     ftpSuggestion(ride),
     saved && !ride.demo ? goalLine(ride) : null,
     ride.workout?.steps?.length ? stepResults(ride.workout.steps, charts) : null,
+    driftResult(ride),
     rideCurve(ride, rides),
     figures,
     ride.efforts.length ? h('table', {},
