@@ -10,12 +10,13 @@ import { lengthOf, previewBlocks, type RunEvent } from '../../shared/workout';
 import type { Devices, Link } from '../devices';
 import { LANE, World, type WorldAssets } from '../world/world';
 import { dot, drawEffort, drawMap, drawProfile, drawWorkout, effortColor, gradeColor, zoneName } from './charts';
-import { fmt, h } from './dom';
+import { fmt, h, percentField } from './dom';
 import { RideSound } from './sound';
 
 const LOG_EVERY = 5; // seconds of riding between crash-safe saves
 const AHEAD = 4000;
 const MAX_STEP = 0.1;
+const HINTS_FOR = 40; // seconds of riding before the list of keys goes away
 /** Shortest time between drawn frames, ms. A 60 Hz screen draws every frame; a 144 Hz one every second frame, so the graphics card can rest. */
 const FRAME_GAP = 13;
 
@@ -28,8 +29,8 @@ export interface RideScreenOptions {
   demo: boolean;
   /** Earlier times on each segment, fastest first. */
   times: Map<string, number[]>;
-  /** A test arrived at a new FTP. Not called in a try-out. */
-  onFtp: (ftp: number) => Promise<void>;
+  /** The rider changed something from the pause menu, or a test arrived at a new FTP. */
+  onSettings: (patch: Partial<Settings>) => Promise<void>;
   onDone: (ride: Ride) => void;
 }
 
@@ -43,6 +44,9 @@ export class RideScreen {
   /** When recent frames were drawn, for the frame rate display. */
   private frames: number[] = [];
   private readonly rate = h('span', { hidden: true });
+  private readonly hints = h('span', {});
+  private readonly keys = h('ul', { class: 'keys' });
+  private readonly feel: HTMLElement;
   private readonly tuckButton = h('button', { class: 'tuck', hidden: true, onClick: () => this.toggleTuck() }, 'Get on the aero bars (A)');
   private readonly background: ReturnType<typeof setInterval>;
   private hudAt = 0;
@@ -50,6 +54,8 @@ export class RideScreen {
   private logged = 0;
   private logging = false;
   private demoPower: number;
+  private readonly startedAt: number;
+  private readonly hintBar = h('div', { class: 'hints' }, this.hints, this.rate);
   private ended = false;
   private readonly text = new Map<string, HTMLElement>();
   private readonly lapProfile = h('canvas', { class: 'lap-profile' });
@@ -73,18 +79,23 @@ export class RideScreen {
   constructor(private readonly o: RideScreenOptions) {
     const { session, course } = o;
     this.demoPower = Math.round(o.settings.ftp * 0.7);
+    this.startedAt = session.time;
     const weather = pickWeather(o.settings.weather);
     const cell = (key: string, label: string, cls = '') => {
       const v = h('b', {}, '0');
       this.text.set(key, v);
       return h('div', { class: `cell ${cls}` }, v, h('span', {}, label));
     };
+    this.feel = percentField('Hill strength on the trainer', o.settings.trainerFeel, (v) => this.change({ trainerFeel: v }));
     this.pauseMenu = h('div', { class: 'pause', hidden: true },
       h('div', { class: 'panel' },
         h('h2', {}, 'Paused'),
         h('button', { class: 'primary', onClick: () => this.togglePause() }, 'Keep riding'),
         this.endTest,
-        h('button', { onClick: () => this.end() }, 'End and save ride')));
+        h('button', { onClick: () => this.end() }, 'End and save ride'),
+        this.feel,
+        percentField('Sound', o.settings.loudness, (v) => { this.sound.loudness = v; this.change({ loudness: v }); }),
+        this.keys));
     const host = h('div', { class: 'world' });
     this.el = h('section', { class: 'ride' }, host,
       h('div', { class: 'left-column' },
@@ -102,12 +113,12 @@ export class RideScreen {
       h('div', { class: 'hud-right' }, this.map, session.pace ? this.paceCard : null, this.nearby),
       h('div', { class: 'hud-bottom' }, this.aheadProfile, this.lapProfile),
       this.toasts, this.banner, this.tuckButton,
-      h('div', { class: 'hints' }, o.demo ? `↑ ↓ ${session.workout ? 'free power' : 'power'}   L hold power   A aero bars   C camera   H hide numbers   F frame rate   F11 full screen   Esc pause` : 'L hold power   A aero bars   C camera   H hide numbers   F frame rate   F11 full screen   Esc pause', session.pace ? '   G bring group back' : '', this.rate),
+      this.hintBar,
       this.pauseMenu);
     document.body.append(this.el);
     this.world = new World(course, session, host, o.assets, o.settings.graphics,
       { bike: o.settings.bike, frame: Number.parseInt(o.settings.bikeColor.slice(1), 16) }, weather);
-    this.sound = new RideSound(new AudioContext(), o.settings.volumes, weather);
+    this.sound = new RideSound(new AudioContext(), o.settings.volumes, weather, o.settings.loudness);
     this.tuckButton.hidden = !this.world.canTuck;
     this.world.preload(session.distance);
     window.addEventListener('keydown', this.key);
@@ -137,7 +148,7 @@ export class RideScreen {
     this.frames = this.frames.filter((t) => t > now - 1000);
     if (this.rate.hidden) return;
     const longest = this.frames.reduce((most, t, i) => (i ? Math.max(most, t - this.frames[i - 1]) : 0), 0);
-    this.rate.textContent = `   ${this.frames.length} fps, slowest frame ${Math.round(longest)} ms, sharpness ${Math.round(this.world.sharpness * 100)}%`;
+    this.rate.textContent = `${this.frames.length} fps, slowest frame ${Math.round(longest)} ms, sharpness ${Math.round(this.world.sharpness * 100)}%`;
   }
 
   private input(): RiderInput {
@@ -235,11 +246,29 @@ export class RideScreen {
       this.chime(true);
     } else if (this.o.demo) this.toast(`This try-out came to an FTP of ${e.ftp} W. Yours has not been changed.`, true);
     else {
-      this.o.onFtp(e.ftp).then(
+      this.o.settings.ftp = e.ftp;
+      this.o.onSettings({ ftp: e.ftp }).then(
         () => this.toast(`Your FTP is now ${e.ftp} W. It was ${run.ftp} W.`, true),
         () => this.toast(`Your FTP came to ${e.ftp} W, but it could not be saved. Set it under Workouts.`),
       );
     }
+  }
+
+  /** Use a setting from now on, and keep it for later rides. */
+  private change(patch: Partial<Settings>): void {
+    Object.assign(this.o.settings, patch);
+    this.o.onSettings(patch).catch(() => this.toast('That could not be saved, so it lasts only for this ride.'));
+  }
+
+  /** The keys that do something right now. */
+  private keyList(): [string, string][] {
+    const { demo, session } = this.o;
+    const list: [string | false, string][] = [
+      [demo && '↑ ↓', this.inWorkout ? 'free power' : 'power'], [!this.inWorkout && 'L', 'hold power'],
+      [this.world.canTuck && 'A', 'aero bars'], [!!session.pace && 'G', 'bring group back'],
+      ['C', 'camera'], ['H', 'hide numbers'], ['F', 'frame rate'], ['F11', 'full screen'], ['Esc', 'pause'],
+    ];
+    return list.filter((k): k is [string, string] => !!k[0]);
   }
 
   /** A workout decides the load itself until it is over. */
@@ -276,6 +305,7 @@ export class RideScreen {
 
   private key = (e: KeyboardEvent): void => {
     if (e.key === 'Escape') this.togglePause();
+    else if (e.target instanceof HTMLInputElement) return; // a slider in the pause menu
     else if (e.key.toLowerCase() === 'a') { if (!e.repeat) this.toggleTuck(); }
     else if (e.key.toLowerCase() === 'c') this.world.nextView();
     else if (e.key.toLowerCase() === 'e' && this.o.session.workout?.inRamp && !this.o.session.paused) this.finishRamp();
@@ -306,6 +336,8 @@ export class RideScreen {
     session.paused = !session.paused;
     this.pauseMenu.hidden = !session.paused;
     this.endTest.hidden = !session.workout?.inRamp;
+    this.feel.hidden = this.o.demo || this.inWorkout;
+    this.keys.replaceChildren(...this.keyList().map(([k, what]) => h('li', {}, h('b', {}, k), ` ${what}`)));
     if (session.paused) this.pauseMenu.querySelector('button')?.focus();
   }
 
@@ -364,6 +396,9 @@ export class RideScreen {
     this.banner.hidden = !message;
     this.banner.textContent = message;
     this.watchHeart();
+    this.hints.hidden = session.time - this.startedAt > HINTS_FOR;
+    if (!this.hints.hidden) this.hints.textContent = this.keyList().map((k) => k.join(' ')).join('   ');
+    this.hintBar.hidden = this.hints.hidden && this.rate.hidden;
   }
 
   private heart: Link | null = null;

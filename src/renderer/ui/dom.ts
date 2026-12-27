@@ -59,3 +59,13 @@ export function numberInput(value: number, min: number, max: number, onChange: (
 export function numberField(label: string, value: number, min: number, max: number, onChange: (v: number) => void, step = 1): HTMLElement {
   return h('label', {}, label, numberInput(value, min, max, onChange, { step }));
 }
+
+/** A slider that shows its value as a percentage while it moves. */
+export function percentField(name: string, value: number, set: (v: number) => void): HTMLElement {
+  const shown = h('span', { class: 'percent' }, `${Math.round(value * 100)}%`);
+  return h('label', {}, h('span', {}, `${name} `, shown), h('input', {
+    type: 'range', min: 0, max: 100, step: 5, value: Math.round(value * 100),
+    onInput: (e: Event) => { shown.textContent = `${(e.target as HTMLInputElement).value}%`; },
+    onChange: (e: Event) => set(Number((e.target as HTMLInputElement).value) / 100),
+  }));
+}

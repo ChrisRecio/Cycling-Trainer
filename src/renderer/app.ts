@@ -11,7 +11,7 @@ import { Devices, type Link } from './devices';
 import { dot, drawMap, drawProfile, drawTrace } from './ui/charts';
 import { WEATHERS, type WeatherChoice } from '../shared/weather';
 import { FTP_RANGE, WorkoutRun, type Workout } from '../shared/workout';
-import { fmt, h, numberField, setUnits } from './ui/dom';
+import { fmt, h, numberField, percentField, setUnits } from './ui/dom';
 import { RideScreen } from './ui/rideScreen';
 import { trainingView } from './ui/training';
 import { WorkoutsTab } from './ui/workouts';
@@ -56,16 +56,51 @@ function selectCourse(c: Course): void {
 }
 
 async function save(patch: Partial<Settings>): Promise<void> {
-  settings = await window.api.saveSettings({ ...settings, ...patch });
+  // Taken over at once, so a second change made before the first is on disk does not undo it.
+  const mine = settings = { ...settings, ...patch };
+  const clean = await window.api.saveSettings(mine);
+  if (settings === mine) settings = clean;
   setUnits(settings.units);
   devices.setSettings(settings);
 }
 
 /* ---------- frame ---------- */
 
+let stale = false;
+let pressing = false;
+/** The field whose value has been handed over, though the cursor may still be in it. */
+let committed: EventTarget | null = null;
+
+/** A redraw now would throw away what is being typed, or take a button from under the pointer. */
+function busy(): boolean {
+  const at = document.activeElement;
+  return pressing || (at !== committed && !!at?.matches('main :is(input:not([type=checkbox]), select)'));
+}
+
+/** Redraw for something the rider did not do, such as a sensor waking up. */
+function refresh(): void {
+  if (!busy()) return render();
+  stale = true;
+  renewLinks();
+}
+
+function renewLinks(): void { root.querySelector('.links')?.replaceWith(links()); }
+
+function watchTyping(): void {
+  // A click arrives just after the button is let go, so wait for it to be dealt with.
+  const catchUp = () => setTimeout(() => { if (stale && !busy()) render(); });
+  root.addEventListener('focusin', () => { committed = null; });
+  root.addEventListener('input', () => { committed = null; });
+  root.addEventListener('change', (e) => { committed = e.target; catchUp(); });
+  root.addEventListener('focusout', catchUp);
+  window.addEventListener('pointerdown', () => { pressing = true; });
+  for (const over of ['pointerup', 'pointercancel', 'blur']) window.addEventListener(over, () => { pressing = false; catchUp(); });
+}
+
 let shownTab: Tab | null = null;
 function render(): void {
   if (riding || loading || summaryOpen) return;
+  stale = false;
   const body = { ride: rideTab, workouts: () => workouts.view(), devices: devicesTab, history: historyTab, settings: settingsTab }[tab]();
   const scrolled = shownTab === tab ? root.querySelector('.course-list')?.scrollTop ?? 0 : 0;
   shownTab = tab;
@@ -201,7 +236,7 @@ function rideTab(): HTMLElement {
       ...GROUPS.flatMap(([kind, title]) => {
         const list = courses.filter((x) => x.file.kind === kind);
         return list.length ? [h('h3', {}, title), ...list.map((x) => h('button', {
-          class: x === c ? 'course on' : 'course', onClick: () => { selectCourse(x); render(); },
+          class: x === c ? 'course on' : 'course', onClick: () => { selectCourse(x); void save({ courseId: x.file.id }); render(); },
         },
         h('strong', {}, x.file.name), h('em', { title: `At ${Math.round(settings.ftp * 0.7)} W` }, fmt.about(estimateLap(x))), h('span', {}, x.file.location),
         h('span', {}, `${fmt.distU(x.lapLength)}${x.maxLaps > 1 ? ' a lap' : ''}, ${fmt.height(x.gainPerLap)} up`)))] : [];
@@ -209,6 +244,7 @@ function rideTab(): HTMLElement {
       h('button', { onClick: () => void importGpx() }, 'Import a GPX route…')),
     h('section', { class: 'course-view' },
       settings.profileSet ? null : profileCard(),
+      planCard(),
       h('div', { class: 'course-head' },
         h('div', {}, h('h2', {}, c.file.name),
           h('p', {}, `${fmt.distU(finish)}, ${fmt.height(c.gainPerLap * choice.laps)} of climbing. About ${fmt.about(estimateLap(c) * choice.laps)} at ${Math.round(settings.ftp * 0.7)} W.`)),
@@ -264,6 +300,14 @@ function profileCard(): HTMLElement {
     h('button', { class: 'primary', onClick: () => void save({ profileSet: true }).then(render) }, 'These are right'));
 }
 
+/** The next ride of the plan being followed. */
+function planCard(): HTMLElement | null {
+  const next = workouts.nextInPlan();
+  return next && h('div', { class: 'panel plan-next' },
+    h('span', {}, `${next.plan}, week ${next.week}. Next: `, h('b', {}, next.workout.name)),
+    h('button', { onClick: () => { workouts.open(next.workout.id); go('workouts'); } }, 'Open workout'));
+}
+
 /** Offer to carry on a ride that a crash or power cut ended. It is already saved as it stands. */
 function offerToContinue(ride: Ride): void {
   const c = courses.find((x) => x.file.id === ride.courseId);
@@ -297,6 +341,7 @@ async function importGpx(): Promise<void> {
 async function startRide(demo: boolean, workout?: Workout, resume?: Ride): Promise<void> {
   if (loading) return;
   const c = course();
+  if (settings.courseId !== c.file.id) void save({ courseId: c.file.id });
   loading = true;
   root.replaceChildren(h('main', { class: 'loading', role: 'status' }, h('p', {}, `Loading ${c.file.name}…`)));
   try {
@@ -325,16 +370,18 @@ async function openRide(c: Course, assets: WorldAssets, demo: boolean, workout?:
   }
   const session = new RideSession({
     course: c, laps, resume: resume ? { ride: resume, away } : null, workout: workout ? new WorkoutRun(workout, settings.ftp) : null, botCount: settings.bots, ftp: settings.ftp, ghost,
-    body: { riderKg: settings.riderKg, bikeKg: settings.bikeKg, cda: settings.cda, crr: settings.crr }, drafting: settings.drafting, paceWkg: settings.paceWkg,
+    body: { riderKg: settings.riderKg, bikeKg: settings.bikeKg, cda: settings.cda, crr: settings.crr }, drafting: settings.drafting,
+    // A workout sets your power, so a group holding its own would only be lost.
+    paceWkg: workout ? 0 : settings.paceWkg,
     header: {
       id: resume?.id ?? `ride-${Date.now()}`, courseId: c.file.id, courseName: c.file.name,
       startedAt: resume?.startedAt ?? new Date().toISOString(), startDistance: start, demo, laps, ftp: resume?.ftp ?? settings.ftp,
     },
   });
   riding = new RideScreen({
-    session, course: c, assets, settings, devices, demo,
+    session, course: c, assets, settings: { ...settings }, devices, demo,
     times: new Map([...leaderboards(rides, c.file.id)].map(([id, board]) => [id, board.map((e) => e.seconds)])),
-    onFtp: (ftp) => save({ ftp }),
+    onSettings: save,
     onDone: (ride) => void finishRide(ride),
   });
   (window as unknown as { __ride: unknown }).__ride = riding;
@@ -428,7 +475,7 @@ function summary(ride: Ride, saved: boolean, note: string, close: () => void, re
             ? h('button', { onClick: () => showBoard(segment, board, ride.id) }, `${fmt.place(place)} of ${board.length}`) : '--'));
       }))) : null,
     ride.demo ? h('p', {}, 'This was a try-out without a trainer, so it does not count towards your best times.') : null,
-    note || saved ? h('p', {}, [note, saved ? 'To add it to Garmin Connect, open connect.garmin.com, choose Import Data and drop in the FIT file.' : ''].filter(Boolean).join(' ')) : null,
+    note || saved ? h('p', {}, [note, saved && !ride.demo ? 'To add it to Garmin Connect, open connect.garmin.com, choose Import Data and drop in the FIT file.' : ''].filter(Boolean).join(' ')) : null,
     h('div', { class: 'row' },
       retry ? h('button', { class: 'primary', onClick: retry }, 'Try saving again') : null,
       h('button', { class: retry ? '' : 'primary', onClick: close }, 'Done'),
@@ -438,7 +485,8 @@ function summary(ride: Ride, saved: boolean, note: string, close: () => void, re
         close();
         go('ride');
       } }, `Start a ride from ${fmt.distU(to)}`) : null,
-      saved ? h('button', { onClick: () => showFit(ride.id) }, 'Show FIT file') : null));
+      saved ? h('button', { onClick: () => showFit(ride.id) }, 'Show FIT file') : null,
+      saved ? h('button', { class: 'danger', onClick: () => deleteRide(ride, close) }, 'Delete ride') : null));
   new ResizeObserver(() => { for (const [canvas, draw] of charts) draw(canvas); }).observe(el);
   return el;
 }
@@ -463,6 +511,14 @@ function workoutResult(w: NonNullable<Ride['workout']>, demo: boolean): HTMLElem
     }
   }
   return box;
+}
+
+function deleteRide(ride: Pick<Ride, 'id' | 'startedAt'>, then: () => void): void {
+  confirmDelete(`Delete your ride from ${fmt.date(ride.startedAt)}? Its segment times go too. The FIT file stays in your Documents folder.`, 'Delete ride', async () => {
+    await window.api.deleteRide(ride.id);
+    rides = await window.api.rides();
+    then();
+  });
 }
 
 function showFit(id: string): void {
@@ -553,11 +609,7 @@ function historyTab(): HTMLElement {
       h('td', { class: 'row' },
         h('button', { onClick: () => void openPastRide(r.id) }, 'Summary'),
         h('button', { onClick: () => showFit(r.id) }, 'Show FIT file'),
-        h('button', { class: 'danger', onClick: () => confirmDelete(`Delete your ride from ${fmt.date(r.startedAt)}? Its segment times go too. The FIT file stays in your Documents folder.`, 'Delete ride', async () => {
-          await window.api.deleteRide(r.id);
-          rides = await window.api.rides();
-          render();
-        }) }, 'Delete')))))));
+        h('button', { class: 'danger', onClick: () => deleteRide(r, render) }, 'Delete')))))));
 }
 
 /** Weight, bike weight, FTP and units. */
@@ -576,6 +628,9 @@ function bodyFields(): HTMLElement[] {
   ];
 }
 
+/** Kept through redraws while the updater reports its progress. */
+let typedKey = '';
+
 function updatePanel(): HTMLElement {
   const text = {
     off: 'Updates work in the installed app.', checking: 'Looking for a newer version…', latest: 'This is the newest version.',
@@ -583,7 +638,7 @@ function updatePanel(): HTMLElement {
     downloading: `Downloading version ${'version' in update ? update.version : ''}…`, ready: `Version ${'version' in update ? update.version : ''} is ready.`,
     error: 'message' in update ? update.message : '',
   }[update.state];
-  const key = h('input', { type: 'password', autocomplete: 'off', placeholder: 'github_pat_…' });
+  const key = h('input', { type: 'password', autocomplete: 'off', placeholder: 'github_pat_…', value: typedKey, onInput: () => { typedKey = key.value; } });
   const askForKey = update.state === 'needsKey' || update.state === 'error';
   return h('div', { class: 'panel settings-form' },
     h('h2', {}, `Version ${window.api.version}`),
@@ -592,47 +647,45 @@ function updatePanel(): HTMLElement {
       h('span', { class: 'small' }, 'Use a fine-grained key that can only read the Cycling-Trainer repository. It is stored encrypted on this PC.')) : null,
     h('div', { class: 'row' },
       askForKey ? h('button', { class: 'primary', onClick: () => {
-        window.api.setUpdateKey(key.value).catch((e: Error) => notice(e.message.replace(/^.*?Error: /, '')));
+        window.api.setUpdateKey(key.value).then(() => { typedKey = ''; }).catch((e: Error) => notice(e.message.replace(/^.*?Error: /, '')));
       } }, 'Save key') : null,
       update.state === 'ready' ? h('button', { class: 'primary', onClick: () => void window.api.installUpdate() }, 'Restart and update')
         : h('button', { disabled: ['off', 'checking', 'downloading'].includes(update.state), onClick: () => void window.api.checkForUpdate() }, 'Check for updates')));
 }
 
 function settingsTab(): HTMLElement {
-  const feel = h('output', {}, `${Math.round(settings.trainerFeel * 100)}%`);
-  return h('div', { class: 'settings-layout' }, h('div', { class: 'panel settings-form' },
-    ...bodyFields(),
-    h('label', {}, h('span', {}, 'Hill strength on the trainer ', feel),
-      h('input', { type: 'range', min: 0, max: 100, step: 5, value: Math.round(settings.trainerFeel * 100),
-        onInput: (e: Event) => { feel.textContent = `${(e.target as HTMLInputElement).value}%`; },
-        onChange: (e: Event) => void save({ trainerFeel: Number((e.target as HTMLInputElement).value) / 100 }) }),
-      h('span', { class: 'small' }, 'Keep this at 100% to match outdoors. Lower it for easier gearing on steep climbs. Your speed on screen always uses the real hill.')),
-    h('div', {}, numberField('Air drag (CdA, m²)', settings.cda, 0.15, 0.7, (v) => void save({ cda: v }), 0.005),
-      h('span', { class: 'small' }, 'About 0.32 with hands on the hoods and 0.25 on aero bars. This matters most on flat roads.')),
-    h('div', {}, numberField('Rolling resistance (Crr)', settings.crr, 0.002, 0.012, (v) => void save({ crr: v }), 0.0005),
-      h('span', { class: 'small' }, 'About 0.005 for road tyres on ordinary asphalt and 0.004 on very smooth roads.')),
-    h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: settings.drafting,
-      onChange: (e: Event) => void save({ drafting: (e.target as HTMLInputElement).checked }) }), 'Draft behind simulated riders, which makes you faster for the same power'),
-    h('label', {}, 'Your bike in the ride', h('select', { onChange: (e: Event) => void save({ bike: (e.target as HTMLSelectElement).value as BikeId }) },
-      ...BIKES.map((b) => h('option', { value: b.id, selected: settings.bike === b.id }, b.name))),
-      h('span', { class: 'small' }, 'This changes the look only, not your speed.')),
-    h('label', {}, 'Bike colour', h('input', { type: 'color', value: settings.bikeColor,
-      onChange: (e: Event) => void save({ bikeColor: (e.target as HTMLInputElement).value }) })),
-    h('label', {}, 'Graphics', h('select', { onChange: (e: Event) => void save({ graphics: (e.target as HTMLSelectElement).value as Settings['graphics'] }) },
-      h('option', { value: 'full', selected: settings.graphics === 'full' }, 'Full detail'),
-      h('option', { value: 'light', selected: settings.graphics === 'light' }, 'Lighter, for slower PCs')),
-      h('span', { class: 'small' }, 'If the picture still stutters, the ride lowers its sharpness by itself.')),
-    h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: settings.sound,
-      onChange: (e: Event) => void save({ sound: (e.target as HTMLInputElement).checked }) }), 'Play a chime for segments and workout steps'),
-    ...VOLUMES.map(({ id, name }) => {
-      const shown = h('output', {}, `${Math.round(settings.volumes[id] * 100)}%`);
-      return h('label', {}, h('span', {}, `${name}, loudness `, shown),
-        h('input', { type: 'range', min: 0, max: 100, step: 5, value: Math.round(settings.volumes[id] * 100),
-          onInput: (e: Event) => { shown.textContent = `${(e.target as HTMLInputElement).value}%`; },
-          onChange: (e: Event) => void save({ volumes: { ...settings.volumes, [id]: Number((e.target as HTMLInputElement).value) / 100 } }) }));
-    }),
-    ),
-    updatePanel());
+  const group = (title: string, ...fields: HTMLElement[]) => h('section', { class: 'panel settings-form' }, h('h2', {}, title), ...fields);
+  const note = (text: string) => h('span', { class: 'small' }, text);
+  return h('div', { class: 'settings-layout' },
+    h('div', {},
+      group('You and your bike', ...bodyFields()),
+      group('Looks',
+        h('label', {}, 'Your bike in the ride', h('select', { onChange: (e: Event) => void save({ bike: (e.target as HTMLSelectElement).value as BikeId }) },
+          ...BIKES.map((b) => h('option', { value: b.id, selected: settings.bike === b.id }, b.name))),
+          note('This changes the look only, not your speed.')),
+        h('label', {}, 'Bike colour', h('input', { type: 'color', value: settings.bikeColor,
+          onChange: (e: Event) => void save({ bikeColor: (e.target as HTMLInputElement).value }) })),
+        h('label', {}, 'Graphics', h('select', { onChange: (e: Event) => void save({ graphics: (e.target as HTMLSelectElement).value as Settings['graphics'] }) },
+          h('option', { value: 'full', selected: settings.graphics === 'full' }, 'Full detail'),
+          h('option', { value: 'light', selected: settings.graphics === 'light' }, 'Lighter, for slower PCs')),
+          note('If the picture still stutters, the ride lowers its sharpness by itself.')))),
+    h('div', {},
+      group('Trainer and speed',
+        h('div', {}, percentField('Hill strength on the trainer', settings.trainerFeel, (v) => void save({ trainerFeel: v })),
+          note('Keep this at 100% to match outdoors. Lower it for easier gearing on steep climbs. Your speed on screen always uses the real hill. You can also change it when you pause a ride.')),
+        h('div', {}, numberField('Air drag (CdA, m²)', settings.cda, 0.15, 0.7, (v) => void save({ cda: v }), 0.005),
+          note('About 0.32 with hands on the hoods and 0.25 on aero bars. This matters most on flat roads.')),
+        h('div', {}, numberField('Rolling resistance (Crr)', settings.crr, 0.002, 0.012, (v) => void save({ crr: v }), 0.0005),
+          note('About 0.005 for road tyres on ordinary asphalt and 0.004 on very smooth roads.')),
+        h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: settings.drafting,
+          onChange: (e: Event) => void save({ drafting: (e.target as HTMLInputElement).checked }) }), 'Draft behind simulated riders, which makes you faster for the same power'))),
+    h('div', {},
+      group('Sound',
+        percentField('Everything', settings.loudness, (v) => void save({ loudness: v })),
+        ...VOLUMES.map(({ id, name }) => percentField(name, settings.volumes[id], (v) => void save({ volumes: { ...settings.volumes, [id]: v } }))),
+        h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: settings.sound,
+          onChange: (e: Event) => void save({ sound: (e.target as HTMLInputElement).checked }) }), 'Play a chime for segments and workout steps')),
+      updatePanel()));
 }
 
 /* ---------- start-up ---------- */
@@ -650,6 +703,7 @@ async function main(): Promise<void> {
   settings = await window.api.settings();
   setUnits(settings.units);
   devices = new Devices(settings);
+  watchTyping();
   let last = '';
   devices.onChange = () => {
     // Redraw only on real changes, so a slider being dragged is not replaced under the pointer.
@@ -657,14 +711,14 @@ async function main(): Promise<void> {
     if (now === last) return;
     last = now;
     // The builder holds half-typed values, so only the connection buttons above it are renewed.
-    if (tab === 'workouts' && workouts.editing) root.querySelector('.links')?.replaceWith(links());
-    else render();
+    if (tab === 'workouts' && workouts.editing) renewLinks();
+    else refresh();
   };
   window.api.onEndRide(() => riding?.end());
   window.api.onUpdate((s) => {
     update = s;
-    if (tab === 'settings') render();
-    else root.querySelector('.links')?.replaceWith(links());
+    if (tab === 'settings') refresh();
+    else renewLinks();
   });
   update = await window.api.updateStatus();
   window.api.onBleFound((list) => { bleFound = list; if (blePicking) render(); });
@@ -672,8 +726,8 @@ async function main(): Promise<void> {
   await loadCourses();
   await workouts.load();
   rides = await window.api.rides();
-  selectCourse(courses[0]);
-  window.addEventListener('resize', () => { if (tab === 'ride' || tab === 'workouts') render(); });
+  selectCourse(courses.find((c) => c.file.id === settings.courseId) ?? courses[0]);
+  window.addEventListener('resize', () => { if (tab === 'ride' || tab === 'workouts') refresh(); });
   render();
   const cutOff = await window.api.recovered();
   if (cutOff) offerToContinue(cutOff);
