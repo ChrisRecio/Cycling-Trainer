@@ -27,7 +27,7 @@ This repository is private, so the app needs a key to see its releases:
 1. Plug in the ANT+ stick and close other cycling programs, because only one can use the stick at a time.
 2. Open **Trainer and sensors**, choose **Search ANT+**, turn the pedals and put on the heart rate strap. Pick your devices from the list. They are remembered. A power meter or a cadence sensor can be added there too, and is then used instead of the trainer's own numbers. **Calibrate** runs a spin-down after you have ridden for ten minutes. If your trainer does not answer it, use the maker's app: the trainer keeps the result.
 3. On the **Ride** page, check your weight, bike weight and FTP. Speed is only as accurate as these, so see [Matching outdoor riding](#matching-outdoor-riding).
-4. Pick a course and a start point, then choose **Ride**.
+4. Pick a course, then choose **Ride**. To ride [only a part of it](#riding-part-of-a-course), choose that first.
 
 The ride screen shows average speed and kilojoules as you go. Afterwards you get a summary with calories, charts and segment times, and **Past rides** can reopen it. That page also adds up your weeks and shows your best power, your time in power zones and how your fitness is moving. You can set a weekly goal there in hours, distance or rides. The **Ride** page suggests what to do today, from your training plan or from how hard the last weeks were, and shows your best time for the whole route. Calories are estimated from the work at the pedals, about one per kilojoule.
 
@@ -75,6 +75,12 @@ A ride is written to disk every few seconds. If the app or the PC stops, the rid
 | Whiteface Mountain Climb | Wilmington, New York | 12.9 km | 1,083 m |
 
 The list shows how long each lap takes at 70% of your FTP. Loops can be ridden for several laps; the climbs end at the top.
+
+### Riding part of a course
+
+Under **Ride**, choose the last 5 to 50 km of a course or one of its climbs, which come with a short run-up. For any other stretch, drag across the profile or move the **Start at** and **Finish at** sliders. The part gets its own start and finish arches, distance, climbing and time estimate, and races and the pacing plan run to its finish. Past that finish the road goes on, so you can cool down.
+
+Rides of the same part are ranked together. They never count as a time for the whole route, but climbs and sprints that you ride in full count as usual. You can race any past ride that passed your start point.
 
 ## Workouts and FTP
 

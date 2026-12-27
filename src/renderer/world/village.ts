@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { Course } from '../../shared/course';
+import type { Section } from '../../shared/section';
 import type { Segment } from '../../shared/segments';
 import type { Ground } from './ground';
 import { hash } from './noise';
@@ -324,7 +325,7 @@ function banner(text: string, bg: string, fg: string): THREE.Texture {
 export interface Sign { d: number; object: THREE.Group }
 
 /** Aluminium truss arches over the road for the start, finish and segments, read by riders coming towards them. */
-export function buildArches(course: Course, segments: Segment[]): Sign[] {
+export function buildArches(course: Course, segments: Segment[], ride: Section): Sign[] {
   const metal = new THREE.MeshStandardMaterial({ color: 0xc3c9cc, metalness: 0.9, roughness: 0.35 });
   const foot = new THREE.MeshStandardMaterial({ color: 0x24282b, roughness: 0.8 });
   const truss = (length: number) => {
@@ -380,5 +381,9 @@ export function buildArches(course: Course, segments: Segment[]): Sign[] {
     const bg = s.kind === 'climb' ? '#b03a24' : '#1c6f46';
     signs.push(arch(s.start, s.name.toUpperCase(), bg), arch(s.end, s.kind === 'climb' ? 'SUMMIT' : 'SPRINT FINISH', bg));
   }
+  // Riding only a part has its own start and finish, unless an arch stands there already.
+  const free = (d: number) => signs.every((s) => Math.abs(course.lapDistance(d) - s.d) > 60);
+  if (ride.start > 0 && free(ride.start + 40)) signs.push(arch(course.lapDistance(ride.start + 40), 'START', '#12343b'));
+  if (free(ride.finish) && ride.finish % course.lapLength > 1) signs.push(arch(course.lapDistance(ride.finish), 'FINISH', '#12343b'));
   return signs;
 }

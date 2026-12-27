@@ -505,7 +505,9 @@ export class RideScreen {
         from, Math.min(2 * distance, from + AHEAD), { minSpan: 90 });
     }
     dot(this.aheadProfile.getContext('2d')!, a(distance), 5, '#ffc22e');
-    const b = drawProfile(this.lapProfile, course, lap * course.lapLength, (lap + 1) * course.lapLength, { segments });
+    // A chosen part of the course fills the picture for as long as you are on it.
+    const part = session.line - session.start < course.lapLength - 1 && !session.crossed && distance >= session.start;
+    const b = drawProfile(this.lapProfile, course, part ? session.start : lap * course.lapLength, part ? session.line : (lap + 1) * course.lapLength, { segments });
     dot(this.lapProfile.getContext('2d')!, b(distance), 5, '#ffc22e');
 
     const project = drawMap(this.map, course, 'rgba(255,255,255,.85)');
