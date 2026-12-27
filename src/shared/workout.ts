@@ -23,6 +23,20 @@ export interface Workout {
   test?: TestKind;
 }
 
+/** How one step went. */
+export interface StepResult {
+  label: string;
+  seconds: number;
+  /** Average power the step asked for; null when the effort was the rider's own. */
+  asked: number | null;
+  average: number;
+}
+
+/** Within 5% of what a step asked for counts as holding it. */
+export function onTarget(average: number, asked: number): 'low' | 'good' | 'high' {
+  return average < asked * 0.95 ? 'low' : average > asked * 1.05 ? 'high' : 'good';
+}
+
 /** What a ride remembers about its workout. */
 export interface WorkoutRecord {
   /** Missing on rides from version 0.3. */
@@ -35,6 +49,8 @@ export interface WorkoutRecord {
   ftpBefore: number;
   /** Set when a test gave a result. */
   ftpAfter?: number;
+  /** Missing on rides from before version 0.11. */
+  steps?: StepResult[];
 }
 
 /** One stretch of a workout with a single instruction. Power moves evenly from `from` to `to`. */
@@ -156,6 +172,8 @@ export class WorkoutRun {
   result: number | null = null;
   /** The step before this one, with the power it averaged. */
   previous: { label: string; average: number } | null = null;
+  /** Steps already left behind. */
+  private readonly steps: StepResult[] = [];
   private step = { time: 0, joules: 0, asked: 0 };
   private index = 0;
   private started = false;
@@ -246,13 +264,21 @@ export class WorkoutRun {
   record(): WorkoutRecord {
     const { workout: { id, name, test }, done, ftp, result } = this;
     const mainDone = done || (!this.next && this.workout.steps.at(-1)?.kind === 'cooldown');
-    return { id, mainDone, name, ...(test && { test }), completed: done, ftpBefore: ftp, ...(result !== null && { ftpAfter: result }) };
+    return { id, mainDone, name, ...(test && { test }), completed: done, ftpBefore: ftp, ...(result !== null && { ftpAfter: result }), steps: [...this.steps, ...this.stepSoFar()] };
+  }
+
+  /** The present step, once it has lasted long enough to say something. */
+  private stepSoFar(): StepResult[] {
+    const { average, askedAverage: asked } = this;
+    if (this.done || average === null || this.step.time < 5) return [];
+    return [{ label: this.block.label, seconds: Math.round(this.step.time), asked: asked === null ? null : Math.round(asked), average: Math.round(average) }];
   }
 
   private advance(): RunEvent[] {
     const events: RunEvent[] = [];
     const left = this.block;
     if (this.average !== null) this.previous = { label: left.label, average: this.average };
+    this.steps.push(...this.stepSoFar());
     this.step = { time: 0, joules: 0, asked: 0 };
     const { next } = this;
     if (left.scored && !next?.scored) {

@@ -129,6 +129,24 @@ export function leaderboards(
   return boards;
 }
 
+/**
+ * Times for the whole route from the start line to the finish, by number of laps, fastest first.
+ * Rides that started further along or stopped early do not count.
+ */
+export function routeTimes(rides: (RideSummary & { efforts?: unknown })[], course: { id: string; lapLength: number }): Map<number, BoardEntry[]> {
+  const boards = new Map<number, BoardEntry[]>();
+  for (const r of rides) {
+    if (r.courseId !== course.id || r.demo || !r.finished || r.startDistance > 0) continue;
+    const laps = Math.round(r.distance / course.lapLength);
+    if (laps < 1) continue;
+    boards.set(laps, [...(boards.get(laps) ?? []), {
+      segmentId: 'route', lap: 0, seconds: r.seconds, avgPower: r.avgPower, avgHr: r.avgHr, rideId: r.id, startedAt: r.startedAt,
+    }]);
+  }
+  for (const b of boards.values()) b.sort((x, y) => x.seconds - y.seconds || x.startedAt.localeCompare(y.startedAt));
+  return boards;
+}
+
 /** Place of a time among others: 1 for the fastest. */
 export const placeOf = (seconds: number, others: number[]): number => 1 + others.filter((x) => x < seconds).length;
 

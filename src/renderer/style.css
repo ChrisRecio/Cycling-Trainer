@@ -241,3 +241,24 @@ section.ride { position: fixed; inset: 0; overflow: hidden; }
 .zone b { font-size: 1.15rem; line-height: 1.8; padding-left: .5rem; border-left: .35rem solid transparent; white-space: nowrap; }
 .effort { grid-column: 1 / -1; width: 100%; height: 3.4rem; }
 .ride.bare :is(.left-column, .hud-top, .hud-right, .hud-bottom, .segment-card, .hints) { display: none; }
+
+.course-list details { display: grid; }
+.course-list summary { display: flex; justify-content: space-between; gap: .6rem; padding: .5rem .9rem; cursor: pointer; border-radius: 6px; list-style: none; }
+.course-list summary::before { content: '›'; color: var(--soft); transition: transform .12s; }
+.course-list details[open] > summary::before { transform: rotate(90deg); }
+.course-list summary strong { flex: 1; font-weight: 600; }
+.course-list summary span { color: var(--soft); font-size: .88rem; }
+.course-list summary:hover { background: var(--raised); }
+.course-list details .course { width: 100%; }
+.route-best { margin-top: .6rem; font-size: .92rem; padding: .35rem .7rem; }
+.goal { margin-top: 1rem; display: flex; align-items: end; gap: 1.6rem; flex-wrap: wrap; }
+.goal input { width: 6rem; }
+.goal-progress { display: grid; gap: .4rem; flex: 1; min-width: 16rem; }
+.goal-progress .bar { height: .7rem; background: var(--ground); border-radius: .35rem; overflow: hidden; }
+.goal-progress .bar i { display: block; height: 100%; background: var(--gold); }
+.goal-progress .bar.met i { background: var(--good); }
+.step-results canvas { height: 110px; }
+.step-results summary { cursor: pointer; }
+.step-results td.good { color: var(--good); }
+.step-results td.low { color: #ff9c80; }
+.step-results td.high { color: #8fe9ff; }
