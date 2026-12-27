@@ -160,7 +160,7 @@ try {
   await page.getByRole('button', { name: /^Ironman Mont-Tremblant/ }).click();
   await page.getByRole('heading', { name: 'Ironman Mont-Tremblant' }).waitFor();
   // Choose a part of the course: from the list, by dragging, and all of it again.
-  await page.getByLabel(/^RideThe whole course/).selectOption('last-30');
+  await page.getByLabel(/^Which partThe whole course/).selectOption('last-30');
   await page.getByText(/^Part of the course, 59\.0 to 89\.0 km: 30\.0 km, /).waitFor();
   await shot(page, 'part-of-course');
   const picture = page.locator('.course-profile');
@@ -171,8 +171,9 @@ try {
   await page.mouse.move(box.x + box.width * 0.5, box.y + 50, { steps: 4 });
   await page.mouse.up();
   await page.getByText(/^Part of the course, 44\.\d to 66\.\d km: 22\.\d km, /).waitFor();
-  await page.getByLabel(/^RideThe whole course/).selectOption('');
+  await page.getByLabel(/^Which partThe whole course/).selectOption('');
   await page.getByText(/^89\.0 km, /).waitFor();
+  await page.getByText('More options').click();
   await page.getByLabel('Pace partners').selectOption('2.5');
   await page.getByLabel('Weather').selectOption('rain');
   // Draw only when asked. Without a graphics card the frame loop would keep the machine busy for minutes.
@@ -355,6 +356,7 @@ try {
 
   // Rehearse a race: race-day weather moves its time, reminders come up, and the summary reviews the watts.
   await page.getByRole('button', { name: /^Lookout Mountain/ }).click();
+  await page.getByText('More options').click(); // the reload folded them
   await page.getByLabel('Pacing plan').selectOption('rehearse');
   await page.getByText(/^Predicted time: /).waitFor();
   await page.getByLabel(/^Race-day wind/).fill('20');

@@ -31,9 +31,17 @@ This repository is private, so the app needs a key to see its releases:
 ## First ride
 
 1. Plug in the ANT+ stick and close other cycling programs, because only one can use the stick at a time.
-2. Open **Trainer and sensors**, choose **Search ANT+**, turn the pedals and put on the heart rate strap. Pick your devices from the list. They are remembered. A power meter or a cadence sensor can be added there too, and is then used instead of the trainer's own numbers. **Calibrate** runs a spin-down after you have ridden for ten minutes. If your trainer does not answer it, use the maker's app: the trainer keeps the result.
+2. Choose **Set up your trainer…** at the bottom of the **Ride** page. The search over ANT+ starts by itself. Turn the pedals and put on the heart rate strap. Pick your devices from the list. They are remembered. A power meter or a cadence sensor can be added there too, and is then used instead of the trainer's own numbers. **Calibrate** runs a spin-down after you have ridden for ten minutes. If your trainer does not answer it, use the maker's app: the trainer keeps the result.
 3. On the **Ride** page, check your weight, bike weight and FTP. Speed is only as accurate as these, so see [Matching outdoor riding](#matching-outdoor-riding).
-4. Pick a course, then choose **Ride**. To ride [only a part of it](#riding-part-of-a-course), choose that first.
+4. Pick a course, then choose **Ride**. To ride [only a part of it](#riding-part-of-a-course), choose that first. The trainer may still be asleep: the ride loads and waits until you turn the pedals.
+
+The next time, the **Ride** page gets you going with one press:
+
+- **Ride it again** starts your last ride once more, with the same laps, part of the course, race and pacing plan. It shows when the page is set to something else.
+- **Start workout** starts what the page suggests for today, on the course you have open, or on another one if that is too short.
+- The routes you rode last are at the top of the list. Search the list by name or place and press Enter for the first match, or show only routes up to a certain time a lap.
+
+Pace partners, the number of other riders, the pacing plan, the time of year and the start and finish sliders are under **More options**, which names the ones in use.
 
 **Try without a trainer** lets you look around, with the arrow keys setting your power. The **Ride** page suggests what to do today, from your training plan or from how hard the last weeks were, and shows your best time for the whole route.
 
@@ -54,7 +62,7 @@ The ride screen shows average speed and kilojoules as you go. Choose which numbe
 | `H` | Hide the numbers |
 | `F` | Show the frame rate |
 | `F11` | Fill the screen |
-| `Esc` | Pause |
+| `Esc` | Pause, like the **Pause** button |
 
 On connected roads the left and right arrows choose the way. [Workouts](#workouts-and-ftp) have keys of their own.
 
@@ -126,19 +134,19 @@ Climbs and sprints are timed in both directions, however you reach them, and hav
 
 ### Riding part of a course
 
-Under **Ride**, choose the last 5 to 50 km of a course or one of its climbs, which come with a short run-up. For any other stretch, drag across the profile or move the **Start at** and **Finish at** sliders. The part gets its own start and finish arches, distance, climbing and time estimate, and races and the pacing plan run to its finish. Past that finish the road goes on, so you can cool down.
+Under **Which part** on the Ride page, choose the last 5 to 50 km of a course or one of its climbs, which come with a short run-up. For any other stretch, drag across the profile, or move the **Start at** and **Finish at** sliders under **More options**. The part gets its own start and finish arches, distance, climbing and time estimate, and races and the pacing plan run to its finish. Past that finish the road goes on, so you can cool down.
 
 Rides of the same part are ranked together. They never count as a time for the whole route, but climbs and sprints that you ride in full count as usual. You can race any past ride that passed your start point.
 
 ### Drawing a route
 
-Press **Draw a route…** under the list of routes, click where you want to start and then click along the way. The line follows roads and paths unless you switch that off. **Close the loop** and **Same way back** bring you back to the start. The map, the place search and the roads come from OpenStreetMap services and the heights from the public Terrain Tiles, so those services see which places you look at. The heights are coarser than on the built-in routes: compared with the laser-measured heights of two of the Ironman courses, the climbing came out within about 8 percent, but single steep ramps can be off by several percent of grade.
+Press **Draw a route…** below the list of routes, click where you want to start and then click along the way. The line follows roads and paths unless you switch that off. **Close the loop** and **Same way back** bring you back to the start. The map, the place search and the roads come from OpenStreetMap services and the heights from the public Terrain Tiles, so those services see which places you look at. The heights are coarser than on the built-in routes: compared with the laser-measured heights of two of the Ironman courses, the climbing came out within about 8 percent, but single steep ramps can be off by several percent of grade.
 
 ## Riding with others
 
 ### Pace partners
 
-Pace partners ride at the W/kg you pick with your own weight and bike, so holding their watts keeps you together on every hill. The ride screen tells you when you are dropping off, and `G` brings the group back to you.
+Pace partners, under **More options** on the Ride page, ride at the W/kg you pick with your own weight and bike, so holding their watts keeps you together on every hill. The ride screen tells you when you are dropping off, and `G` brings the group back to you.
 
 ### Races
 
@@ -156,7 +164,7 @@ On the **Races** page, six races on different routes of about 20 or 45 minutes e
 
 ### Pacing plan
 
-Switch on **Show target watts** on the Ride page and choose an effort. The plan asks for more on climbs and less downhill, which is faster than even power for the same strain, and predicts your time with the same physics as the ride. The ride screen shows the target, the next change, and how far ahead of or behind the plan you are. Afterwards the summary draws your power against the target and lists, stretch by stretch, where you went over or under.
+On the Ride page, under **More options**, set **Pacing plan** to **Show target watts** and choose an effort. The plan asks for more on climbs and less downhill, which is faster than even power for the same strain, and predicts your time with the same physics as the ride. The ride screen shows the target, the next change, and how far ahead of or behind the plan you are. Afterwards the summary draws your power against the target and lists, stretch by stretch, where you went over or under.
 
 ### Race-day weather
 
@@ -247,6 +255,7 @@ npm ci
 npm start            # build and open the app
 npm test             # unit tests
 npm run test:app     # rides in the real app (run `npm run build` first)
+npm run test:start   # the quick ways into a ride, in the real app
 npm run test:recovery  # cuts rides off in the real app and checks that they survive
 npm run test:garmin    # sends rides to a stand-in for Garmin Connect
 npm run check          # everything above, the way it has to pass before a merge

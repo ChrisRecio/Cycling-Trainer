@@ -12,6 +12,7 @@ export interface RacesHost {
   courses(): Course[];
   riders(): number;
   lapSeconds(c: Course): number;
+  /** A trainer is set up. It may still be asleep. */
   trainerReady(): boolean;
   /** What is missing before a ride with the trainer can start. */
   trainerHint(): HTMLElement | null;

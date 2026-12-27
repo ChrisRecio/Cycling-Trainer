@@ -16,6 +16,7 @@
     "typecheck": "tsc -p .",
     "test": "vitest run",
     "test:app": "node tests/app/smoke.mjs",
+    "test:start": "node tests/app/start.mjs",
     "test:recovery": "node tests/app/recovery.mjs",
     "test:garmin": "node tests/app/garmin.mjs",
     "check": "node scripts/check.mjs",
