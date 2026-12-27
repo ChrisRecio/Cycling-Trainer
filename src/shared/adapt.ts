@@ -71,7 +71,7 @@ export function adapt(p: PlanProgress, all: SuggestRide[], ftp: number, now = ne
     const moved = p.race ? catchUp(p, missed, today, from) : layOut(p, p.weekdays ?? USUAL_WEEKDAYS, from);
     const next = long ? ease(moved, upTo(moved, today, 7)) : moved;
     const what = missed.length === 1 ? `${nameOf(missed[0].workoutId)} was not ridden.` : `${missed.length} rides were not ridden.`;
-    const found = propose(`missed ${missed.map((r) => r.key).join()}`, `${what}${long ? ' After a break it is better to start again gently.' : p.race ? ' The race stays where it is, so the plan makes the most of the days left.' : ''}`, next);
+    const found = propose(`missed ${missed.map((r) => `${r.key} on ${p.days![r.key]}`).join()}`, `${what}${long ? ' After a break it is better to start again gently.' : p.race ? ' The race stays where it is, so the plan makes the most of the days left.' : ''}`, next);
     if (found) return found;
   }
 

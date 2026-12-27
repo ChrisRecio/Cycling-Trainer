@@ -219,8 +219,9 @@ export class Store {
     const ride = summarize(header, samples, efforts, (d) => course?.elevation(d) ?? 0, finish);
     if (course && ride.race && ride.finish) {
       // The same riders again, because nobody may come back to this ride.
-      const { riderKg, bikeKg, cda, crr, ftp, drafting } = this.settings();
-      const field = new RaceField({ ...ride.race, course, start: ride.startDistance, finish, body: { riderKg, bikeKg, cda, crr }, ftp: ride.ftp ?? ftp, drafting });
+      const { riderKg, bikeKg, cda, crr, ftp, ...now } = this.settings();
+      const { body, drafting } = ride.scene ?? { body: { riderKg, bikeKg, cda, crr }, drafting: now.drafting };
+      const field = new RaceField({ ...ride.race, course, start: ride.startDistance, finish, body, ftp: ride.ftp ?? ftp, drafting });
       ride.race = { ...ride.race, results: field.results(ride.finish) };
     }
     return { ride, run };

@@ -15,6 +15,7 @@ import { Grass } from './grass';
 import { Ground, type HeightModel } from './ground';
 import { FAR_TILE, type GridSpot, type HeightGrid, landGeometry, landMaterial, readGrid, THEMES, TILE } from './land';
 import { type LandmarkData, Landmarks } from './landmarks';
+import { levelled } from './level';
 import { hash } from './noise';
 import { GpuClock } from './gpuClock';
 import { Mirror } from './mirror';
@@ -185,8 +186,11 @@ export class World {
   private readonly eyeline = new Eyeline();
   private readonly resize: ResizeObserver;
 
+  private readonly course: Course;
+
   /** `course` is the road the world is built around. The ride may take its own way over it. */
-  constructor(private readonly course: Course, session: Shown, private readonly host: HTMLElement, private readonly assets: WorldAssets, detail: Detail = 'full', mine: CyclistLook, private readonly weather: Weather = 'day', season: Season = 'summer') {
+  constructor(course: Course, session: Shown, private readonly host: HTMLElement, private readonly assets: WorldAssets, detail: Detail = 'full', mine: CyclistLook, private readonly weather: Weather = 'day', season: Season = 'summer') {
+    this.course = course = levelled(course);
     setSeason(course.file.theme, season); // both before anything that writes a shader
     setWeather(weather);
     installHaze();
@@ -409,7 +413,8 @@ export class World {
   }
 
   /** Where a rider is, `lane` metres to their own right of the middle. `way` turns them round to the left. */
-  private place(course: Course, d: number, lane: number, way = 1): Placed {
+  private place(ridden: Course, d: number, lane: number, way = 1): Placed {
+    const course = this.course.endless ? ridden : this.course; // as drawn
     const a = course.lane(d - 0.6, lane * way);
     const b = course.lane(d + 0.6, lane * way);
     for (const p of [a, b]) p.z = this.road.heightAt(p.x, p.y) ?? p.z;

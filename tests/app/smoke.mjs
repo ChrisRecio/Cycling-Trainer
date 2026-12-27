@@ -600,6 +600,15 @@ try {
   assert.equal(replayed.riders, 14, 'the riders of the race are back');
   assert.ok(replayed.distance > 300 && replayed.triangles > 100000, `replayed ${JSON.stringify(replayed)}`);
   assert.ok(replayed.camera > 6, 'the camera stands beside the road, away from the rider');
+  // The same moment can be chosen twice in a row.
+  const place = () => page.evaluate(() => window.__replay.playback.distance);
+  await page.getByLabel('Go to').selectOption({ index: 1 });
+  const moment = await place();
+  await page.evaluate(() => { window.__replay.seek(100); window.__replay.advance(1); });
+  assert.notEqual(await place(), moment);
+  await page.getByLabel('Go to').selectOption({ index: 1 });
+  assert.equal(await place(), moment);
+  await page.evaluate(() => { window.__replay.seek(100); window.__replay.advance(1); });
   await page.evaluate(() => { window.__replay.world.renderer.getContext().finish(); });
   await shot(page, 'replay');
   await page.evaluate(() => window.__replay.saveClip(0.1));
@@ -623,12 +632,13 @@ try {
   await page.getByRole('button', { name: 'Start plan' }).click();
   await page.locator('dialog').getByRole('button', { name: 'Start this plan' }).click();
   await page.getByText(/^Race day is /).waitFor();
-  await page.evaluate(async () => {
+  const yesterday = await page.evaluate(async () => {
     const plan = await window.api.plan();
     const d = new Date();
     d.setDate(d.getDate() - 1);
     plan.days['1.1'] = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
     await window.api.savePlan(plan);
+    return plan.days['1.1'];
   });
   await page.reload();
   await page.getByText('Change your plan?').waitFor();
@@ -638,7 +648,7 @@ try {
   await page.getByText('Change your plan?').waitFor({ state: 'detached' });
   const { race, settled } = await page.evaluate(() => window.api.plan());
   assert.equal(race.name, 'Ironman Lake Placid');
-  assert.deepEqual(settled, ['missed 1.1']);
+  assert.deepEqual(settled, [`missed 1.1 on ${yesterday}`]);
 
   // Set off from Keene on connected roads, choose a way at the first junction and end up on that road.
   await page.getByRole('navigation').getByRole('button', { name: 'Ride', exact: true }).click();

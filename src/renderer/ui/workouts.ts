@@ -4,7 +4,7 @@ import {
   blocksOf, FTP_RANGE, lengthOf, MAX_STEPS, previewBlocks, STEP_SECONDS, TARGET_RANGE, wattsOf, type Block, type Step, type Target, type Workout,
 } from '../../shared/workout';
 import {
-  addDays, afterWorkout, tick, dateOf, dayOf, layOut, mondayOf, moveRide, planOf, PLANS, putOff, rideKey, RIDES_A_WEEK, ridesLeft, ridesMissed, ridesThisWeek, USUAL_WEEKDAYS,
+  addDays, afterWorkout, tick, dateOf, dayOf, layOut, mondayOf, moveRide, nextRide, planOf, PLANS, putOff, rideKey, RIDES_A_WEEK, ridesMissed, ridesThisWeek, USUAL_WEEKDAYS,
   type Plan, type PlanProgress,
 } from '../../shared/plans';
 import { adapt, settle } from '../../shared/adapt';
@@ -82,8 +82,8 @@ export class WorkoutsTab {
   }
 
   /** A real workout was ridden to its end, so the plan may move on. */
-  async finished(workoutId: string): Promise<void> {
-    if (this.progress) this.progress = await window.api.savePlan(afterWorkout(this.progress, workoutId));
+  async finished(workoutId: string, day: string): Promise<void> {
+    if (this.progress) this.progress = await window.api.savePlan(afterWorkout(this.progress, workoutId, day));
   }
 
   /** An offer to change the plan after missed rides or rides that were too hard. */
@@ -98,7 +98,7 @@ export class WorkoutsTab {
 
   /** The next ride of the plan being followed, if there is one left. A race plan can begin weeks from now. */
   nextInPlan(): { plan: string; week: number; workout: Workout; day?: string } | null {
-    const next = this.progress && ridesLeft(this.progress)[0];
+    const next = this.progress && nextRide(this.progress, today());
     const { race } = this.progress ?? {};
     if (race && (race.start > addDays(today(), 7) || race.date <= today())) return null;
     const workout = next && LIBRARY.find((w) => w.id === next.workoutId);
@@ -107,7 +107,7 @@ export class WorkoutsTab {
 
   /** Move the plan's next ride to tomorrow. */
   async putOffNext(): Promise<void> {
-    const next = this.progress && ridesLeft(this.progress)[0];
+    const next = this.progress && nextRide(this.progress, today());
     if (next) await this.setProgress(putOff(this.progress!, next.key, addDays(today(), 1)));
   }
 
@@ -224,8 +224,8 @@ export class WorkoutsTab {
     if (p.id === RACE_PLAN && !this.isMine(p)) return 'Built back from its date';
     const rides = p.weeks.reduce((n, w) => n + w.rides.length, 0);
     if (!this.isMine(p)) return `${p.weeks.length} weeks, ${rides} rides`;
-    const next = ridesThisWeek(this.progress!);
-    return next.length ? `Week ${next[0].week + 1} of ${p.weeks.length}, ${this.progress!.done.length} of ${rides} rides done` : 'Finished';
+    const next = nextRide(this.progress!, today());
+    return next ? `Week ${next.week + 1} of ${p.weeks.length}, ${this.progress!.done.length} of ${rides} rides done` : 'Finished';
   }
 
   private async setProgress(p: PlanProgress | null): Promise<void> {
@@ -240,14 +240,14 @@ export class WorkoutsTab {
     if (mine) p = planOf(mine)!; // its weeks may have been changed
     const forRace = p.id === RACE_PLAN;
     const fresh = forRace && !mine ? this.newRacePlan() : null;
-    const next = mine ? ridesLeft(mine) : [];
+    const next = mine ? nextRide(mine, today()) : undefined;
     const weekdays = this.weekdays ?? mine?.weekdays ?? USUAL_WEEKDAYS;
     const other = mine ? null : planOf(this.progress);
     const begin = () => this.setProgress(forRace ? fresh : layOut({ planId: p.id, done: [] }, weekdays, today()));
     const start = h('button', { class: 'primary large', disabled: weekdays.length !== RIDES_A_WEEK || (forRace && !fresh), onClick: () => (other && ridesThisWeek(this.progress!).length
       ? host.confirm(`Leave "${other.name}" and start "${p.name}"? Your place in it will be lost. Your rides stay.`, 'Start this plan', begin) : void begin()) }, 'Start plan');
     const stop = h('button', { class: 'danger', onClick: () => host.confirm(`Stop "${p.name}"? Your place in it will be lost. Your rides stay.`, 'Stop plan', () => this.setProgress(null)) }, 'Stop plan');
-    const nextUp = next[0] && LIBRARY.find((w) => w.id === next[0].workoutId);
+    const nextUp = next && LIBRARY.find((w) => w.id === next.workoutId);
     return h('section', { class: 'course-view' },
       h('div', { class: 'course-head' }, h('div', {}, h('h2', {}, p.name), h('p', {}, mine?.race ? `Race day is ${raceDate(mine.race.date)}.` : p.description))),
       forRace && !mine ? raceFields(this.race, () => host.redraw()) : null,
@@ -260,7 +260,7 @@ export class WorkoutsTab {
       mine ? this.adjustment() : null,
       mine?.days && nextUp ? this.calendar(mine) : null,
       !mine || nextUp ? this.dayPicker(mine, weekdays) : null,
-      h('div', { class: 'plan-weeks' }, ...p.weeks.map((week, i) => h('div', { class: next[0]?.week === i ? 'plan-week now' : 'plan-week' },
+      h('div', { class: 'plan-weeks' }, ...p.weeks.map((week, i) => h('div', { class: next?.week === i ? 'plan-week now' : 'plan-week' },
         h('div', {}, h('strong', {}, `Week ${i + 1}`), h('span', {}, week.focus)),
         ...week.rides.map((id, j) => {
           const w = LIBRARY.find((x) => x.id === id)!;
