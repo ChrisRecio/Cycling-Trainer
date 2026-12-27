@@ -11,6 +11,7 @@ const HOME = STAND_IN ?? 'https://connect.garmin.com';
 const START = `${HOME}/app/import-data`;
 const UPLOAD = '/gc-api/upload-service/upload/.fit';
 const LOAD_MS = STAND_IN ? 5000 : 30_000;
+const RETRY_MS = 4000;
 const OFFLINE = 'Could not reach Garmin Connect. Check your internet connection.';
 
 type Saved = Pick<GarminStatus, 'signedIn' | 'auto' | 'rides'>;
@@ -32,7 +33,7 @@ export class Garmin {
   private sending: string | null = null;
   private queue: Promise<void> = Promise.resolve();
   /** Two browsers cannot share the profile, so there is one at a time. */
-  private browser: BrowserWindowOutside | null = null;
+  private browser: Promise<BrowserWindowOutside> | null = null;
   private signingIn = false;
   private closed = false;
   private readonly profile: string;
@@ -111,7 +112,12 @@ export class Garmin {
     } catch (e) {
       result = { kind: 'refused', message: (e as Error).message }; // such as a deleted course, which the FIT file needs
     }
-    if (fit) result = await this.upload(fit).catch((e: Error): UploadResult => ({ kind: 'later', message: e.message }));
+    if (fit) {
+      result = await this.upload(fit)
+        // An Edge left over from the last run may still hold the profile. It lets go within seconds.
+        .catch(() => new Promise((r) => { setTimeout(r, RETRY_MS); }).then(() => this.upload(fit)))
+        .catch((e: Error): UploadResult => ({ kind: 'later', message: e.message }));
+    }
     this.sending = null;
     if (this.closed) return; // still marked as waiting, for the next start
     if (result.kind === 'signIn') this.saved.signedIn = false;
@@ -149,6 +155,7 @@ export class Garmin {
       if (url.startsWith('chrome-error:')) return 'offline';
       onGarmin ||= url.startsWith('http');
     }
+    if (b.isClosed) throw new Error('The browser closed before the ride was sent.');
     // A page that never arrived says nothing about being signed in.
     return onGarmin ? 'signedOut' : 'offline';
   }
@@ -186,21 +193,21 @@ export class Garmin {
 
   async close(): Promise<void> {
     this.closed = true;
-    await this.browser?.close();
+    // It may still be starting. Leaving now would leave it running with nobody to close it.
+    await this.browser?.then((b) => b.close(), () => {});
   }
 
   private async open(minimized: boolean): Promise<BrowserWindowOutside> {
+    if (this.closed) throw new Error('The app is closing.');
     const exe = (TESTING && process.env.CYCLING_TRAINER_TEST_BROWSER) || findBrowser();
     if (!exe) throw new Error('This needs Microsoft Edge or Google Chrome, and neither was found on this PC.');
-    const b = await BrowserWindowOutside.open(exe, this.profile, START, minimized);
-    this.browser = b;
-    if (this.closed) await b.close(); // the app was closed in the meantime
-    return b;
+    this.browser = BrowserWindowOutside.open(exe, this.profile, START, minimized);
+    return this.browser;
   }
 
   private async shut(b: BrowserWindowOutside): Promise<void> {
     await b.close();
-    if (this.browser === b) this.browser = null;
+    this.browser = null;
   }
 }
 
