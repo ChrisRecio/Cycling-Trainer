@@ -59,6 +59,31 @@ export const ZONES: { name: string; from: number }[] = [
 ];
 export const zoneOf = (watts: number, ftp: number): number => ZONES.findLastIndex((z) => watts >= z.from * ftp - 1e-9);
 
+/**
+ * The FTP a ride shows: 95% of its best 20 minutes, or its best hour if that is more. Null when it was
+ * too short to tell.
+ */
+export function ftpShown({ best }: Pick<RideStats, 'best'>): number | null {
+  const [twenty, hour] = [best[BEST_SECONDS.indexOf(1200)], best[BEST_SECONDS.indexOf(3600)]];
+  return twenty === null ? null : Math.round(Math.max(twenty * 0.95, hour ?? 0));
+}
+
+/** What the rider wants to do each week; an amount of 0 means no goal. */
+export interface WeeklyGoal { unit: 'hours' | 'km' | 'rides'; amount: number }
+export const GOAL_MAX = { hours: 40, km: 1500, rides: 14 };
+
+const towards = (w: Week, unit: WeeklyGoal['unit']) => ({ hours: w.seconds / 3600, km: w.distance / 1000, rides: w.rides })[unit];
+
+/** Progress this week, and how many weeks in a row the goal was met. This week only counts once it is met. */
+export function goalProgress(weeks: Week[], goal: WeeklyGoal): { done: number; met: boolean; streak: number } | null {
+  if (!(goal.amount > 0)) return null;
+  const met = weeks.map((w) => towards(w, goal.unit) >= goal.amount - 1e-6);
+  const thisWeek = met.at(-1)!;
+  const before = met.slice(0, -1);
+  const miss = before.lastIndexOf(false);
+  return { done: towards(weeks.at(-1)!, goal.unit), met: thisWeek, streak: before.length - 1 - miss + (thisWeek ? 1 : 0) };
+}
+
 export interface HistoryRide {
   startedAt: string; seconds: number; distance: number; ascent: number; kilojoules: number; demo: boolean;
   /** FTP on the day. Rides saved before it was kept use today's. */

@@ -3,18 +3,21 @@ import { BIKES, type BikeId } from '../shared/bikes';
 import { Course, type CourseFile, type CourseKind } from '../shared/course';
 import { PACE_RANGE } from '../shared/pace';
 import { stepSpeed } from '../shared/physics';
-import { caloriesFor, Ghost, leaderboards, placeOf, rideTotals, type BoardEntry, type Ride } from '../shared/rides';
+import { caloriesFor, Ghost, leaderboards, placeOf, routeTimes, rideTotals, type BoardEntry, type Ride } from '../shared/rides';
 import { RideSession } from '../shared/session';
 import { findSegments, type Segment } from '../shared/segments';
+import { suggestRide } from '../shared/suggest';
+import { ftpShown, rideStats } from '../shared/training';
+import { LIBRARY } from '../shared/workoutLibrary';
 import { VOLUMES } from '../shared/sounds';
 import { Devices, type Link } from './devices';
-import { dot, drawMap, drawProfile, drawTrace } from './ui/charts';
+import { dot, drawMap, drawProfile, drawSteps, drawTrace } from './ui/charts';
 import { WEATHERS, type WeatherChoice } from '../shared/weather';
-import { FTP_RANGE, WorkoutRun, type Workout } from '../shared/workout';
+import { FTP_RANGE, onTarget, WorkoutRun, type StepResult, type Workout } from '../shared/workout';
 import { fmt, h, numberField, percentField, setUnits } from './ui/dom';
 import { garminPanel, garminRide, startGarmin } from './ui/garmin';
 import { RideScreen } from './ui/rideScreen';
-import { trainingView } from './ui/training';
+import { goalText, trainingView } from './ui/training';
 import { WorkoutsTab } from './ui/workouts';
 import { loadWorld, type WorldAssets } from './world/world';
 
@@ -155,18 +158,30 @@ function confirmDelete(text: string, label: string, act: () => Promise<void>): v
 
 /** All your efforts on one segment, fastest first. */
 function showBoard(segment: Segment, board: BoardEntry[], current = ''): void {
+  showTimes(segment.name, `${segment.kind === 'climb' ? 'Climb' : 'Sprint'}, ${fmt.distU(segment.end - segment.start)} at ${fmt.pct(segment.avgGrade)}`,
+    board, current, 'No times yet. Ride the whole segment from its start to get on the board.', true);
+}
+
+const lapsText = (n: number) => (n === 1 ? '1 lap' : `${n} laps`);
+/** All your times for a whole route. */
+function showRoute(c: Course, laps: number, board: BoardEntry[], current = ''): void {
+  showTimes(c.file.name, `Whole route${c.maxLaps > 1 ? `, ${lapsText(laps)}` : ''}, ${fmt.distU(c.lapLength * laps)}`,
+    board, current, 'No times yet. Ride from the start line to the finish to get on the board.', false);
+}
+
+function showTimes(title: string, detail: string, board: BoardEntry[], current: string, empty: string, showLap: boolean): void {
   const d = h('dialog', { class: 'board' },
-    h('h2', {}, segment.name),
-    h('p', { class: 'small' }, `${segment.kind === 'climb' ? 'Climb' : 'Sprint'}, ${fmt.distU(segment.end - segment.start)} at ${fmt.pct(segment.avgGrade)}`),
+    h('h2', {}, title),
+    h('p', { class: 'small' }, detail),
     board.length ? h('div', { class: 'board-rows' }, h('table', {},
-      h('thead', {}, h('tr', {}, ...['', 'Time', 'Behind', 'Avg watts', 'Avg bpm', 'Lap', 'Date', ''].map((t) => h('th', {}, t)))),
+      h('thead', {}, h('tr', {}, ...['', 'Time', 'Behind', 'Avg watts', 'Avg bpm', ...(showLap ? ['Lap'] : []), 'Date', ''].map((t) => h('th', {}, t)))),
       h('tbody', {}, ...board.map((e) => h('tr', { class: e.rideId === current ? 'current' : undefined },
         h('td', {}, fmt.place(placeOf(e.seconds, board.map((x) => x.seconds)))), h('td', {}, h('b', {}, fmt.time(e.seconds))),
         h('td', {}, e === board[0] ? '' : fmt.gap(e.seconds - board[0].seconds)),
         h('td', {}, e.avgPower ? String(e.avgPower) : '--'), h('td', {}, e.avgHr ? String(e.avgHr) : '--'),
-        h('td', {}, String(e.lap + 1)), h('td', {}, fmt.date(e.startedAt)),
+        showLap ? h('td', {}, String(e.lap + 1)) : null, h('td', {}, fmt.date(e.startedAt)),
         h('td', {}, e.rideId === current ? 'This ride' : summaryOpen ? '' : h('button', { onClick: () => { d.close(); void openPastRide(e.rideId, 'ride'); } }, 'Open ride')))))))
-      : h('p', {}, 'No times yet. Ride the whole segment from its start to get on the board.'),
+      : h('p', {}, empty),
     h('button', { class: 'primary', onClick: () => d.close() }, 'Close'));
   d.addEventListener('close', () => d.remove());
   document.body.append(d);
@@ -245,10 +260,11 @@ function rideTab(): HTMLElement {
       h('button', { onClick: () => void importGpx() }, 'Import a GPX route…')),
     h('section', { class: 'course-view' },
       settings.profileSet ? null : profileCard(),
-      planCard(),
+      todayCard(),
       h('div', { class: 'course-head' },
         h('div', {}, h('h2', {}, c.file.name),
-          h('p', {}, `${fmt.distU(finish)}, ${fmt.height(c.gainPerLap * choice.laps)} of climbing. About ${fmt.about(estimateLap(c) * choice.laps)} at ${Math.round(settings.ftp * 0.7)} W.`)),
+          h('p', {}, `${fmt.distU(finish)}, ${fmt.height(c.gainPerLap * choice.laps)} of climbing. About ${fmt.about(estimateLap(c) * choice.laps)} at ${Math.round(settings.ftp * 0.7)} W.`),
+          bestRoute(c, choice.laps)),
         c.file.id.startsWith('gpx-') ? h('button', {
           class: 'danger', onClick: () => confirmDelete(`Remove "${c.file.name}"? Rides on it stay, but can no longer be raced or exported.`, 'Remove route', async () => {
             await window.api.deleteCourse(c.file.id);
@@ -292,6 +308,13 @@ function rideTab(): HTMLElement {
       c.file.attribution ? h('p', { class: 'small' }, c.file.attribution) : null));
 }
 
+/** The best time for the chosen number of laps, which opens all of them. */
+function bestRoute(c: Course, laps: number): HTMLElement | null {
+  const board = routeTimes(rides, { id: c.file.id, lapLength: c.lapLength }).get(laps);
+  return board ? h('button', { class: 'route-best', onClick: () => showRoute(c, laps, board) },
+    'Your best for the whole route: ', h('b', {}, fmt.time(board[0].seconds)), board.length > 1 ? ` of ${board.length} rides` : '') : null;
+}
+
 /** Shown until the rider has looked at the numbers that speed, calories and workouts depend on. */
 function profileCard(): HTMLElement {
   return h('div', { class: 'panel profile' },
@@ -301,12 +324,15 @@ function profileCard(): HTMLElement {
     h('button', { class: 'primary', onClick: () => void save({ profileSet: true }).then(render) }, 'These are right'));
 }
 
-/** The next ride of the plan being followed. */
-function planCard(): HTMLElement | null {
+/** What to ride today: the plan's next ride, or one that suits the last weeks. */
+function todayCard(): HTMLElement | null {
   const next = workouts.nextInPlan();
-  return next && h('div', { class: 'panel plan-next' },
-    h('span', {}, `${next.plan}, week ${next.week}. Next: `, h('b', {}, next.workout.name)),
-    h('button', { onClick: () => { workouts.open(next.workout.id); go('workouts'); } }, 'Open workout'));
+  if (!next && !rides.some((r) => !r.demo)) return null;
+  const s = suggestRide(rides, settings.ftp, next && { workoutId: next.workout.id, plan: `${next.plan}, week ${next.week}` });
+  const workout = LIBRARY.find((w) => w.id === s.workoutId);
+  return h('div', { class: 'panel plan-next' },
+    h('span', {}, 'Today: ', h('b', {}, workout?.name ?? 'Rest'), `. ${s.reason}`),
+    workout ? h('button', { onClick: () => { workouts.open(workout.id); go('workouts'); } }, 'Open workout') : null);
 }
 
 /** Offer to carry on a ride that a crash or power cut ended. It is already saved as it stands. */
@@ -460,6 +486,10 @@ function summary(ride: Ride, saved: boolean, note: string, close: () => void, re
       stat(String(ride.avgPower), 'avg watts'), stat(ride.avgHr ? String(ride.avgHr) : '--', 'avg bpm'),
       stat(totals.avgCadence ? String(totals.avgCadence) : '--', 'avg rpm')),
     ride.workout ? workoutResult(ride.workout, ride.demo) : null,
+    routeResult(ride, c),
+    ftpSuggestion(ride),
+    saved && !ride.demo ? goalLine(ride) : null,
+    ride.workout?.steps?.length ? stepResults(ride.workout.steps, charts) : null,
     figures,
     ride.efforts.length ? h('table', {},
       h('thead', {}, h('tr', {}, ...['Segment', 'Lap', 'Time', 'Against your best', 'Leaderboard'].map((t) => h('th', {}, t)))),
@@ -491,6 +521,63 @@ function summary(ride: Ride, saved: boolean, note: string, close: () => void, re
       saved ? h('button', { class: 'danger', onClick: () => deleteRide(ride, close) }, 'Delete ride') : null));
   new ResizeObserver(() => { for (const [canvas, draw] of charts) draw(canvas); }).observe(el);
   return el;
+}
+
+/** Your place among earlier rides of the whole route, when this one went from start to finish. */
+function routeResult(ride: Ride, c: Course | undefined): HTMLElement | null {
+  if (!c) return null;
+  const mine = [...routeTimes([ride], { id: c.file.id, lapLength: c.lapLength })][0];
+  if (!mine) return null;
+  const [laps] = mine;
+  const board = routeTimes(rides, { id: c.file.id, lapLength: c.lapLength }).get(laps) ?? [];
+  const before = board.filter((e) => e.startedAt < ride.startedAt);
+  const gap = before.length ? ride.seconds - before[0].seconds : 0;
+  return h('div', { class: 'workout-result' },
+    h('strong', {}, `Whole route${c.maxLaps > 1 ? `, ${lapsText(laps)}` : ''}: ${fmt.time(ride.seconds)}`),
+    h('p', {}, !before.length ? 'Your first time for this route.' : gap < 0 ? `A new best, by ${fmt.time(-gap)}.` : `${fmt.time(gap)} off your best at the time.`),
+    board.length ? h('button', { onClick: () => showRoute(c, laps, board, ride.id) }, 'All your times') : null);
+}
+
+const SUGGEST_DAYS = 42;
+/** Offers a higher FTP when a recent ride shows one. Nothing changes until the rider says so. */
+function ftpSuggestion(ride: Ride): HTMLElement | null {
+  const old = Date.now() - Date.parse(ride.startedAt) > SUGGEST_DAYS * 86400_000;
+  if (ride.demo || old || ride.workout?.ftpAfter !== undefined) return null; // a test has already set it
+  const shown = Math.min(FTP_RANGE.max, ftpShown(rideStats(ride.samples)) ?? 0);
+  if (shown < settings.ftp + 3) return null;
+  const before = settings.ftp;
+  const text = h('p', {}, `The hardest part of this ride points to about ${shown} W. Yours is set to ${before} W. Change it?`);
+  const buttons = h('div', { class: 'row' },
+    h('button', { class: 'primary', onClick: () => void save({ ftp: shown }).then(() => {
+      text.textContent = `Your FTP is now ${shown} W. Workouts follow it.`;
+      buttons.remove();
+    }, () => { text.textContent = 'The new FTP could not be saved. Set it under Workouts.'; }) }, `Use ${shown} W`),
+    h('button', { onClick: () => box.remove() }, `Keep ${before} W`));
+  const box = h('div', { class: 'workout-result ftp-suggestion' }, h('strong', {}, 'Your FTP may be higher'), text, buttons);
+  return box;
+}
+
+function goalLine(ride: Ride): HTMLElement | null {
+  const recent = Date.now() - Date.parse(ride.startedAt) < 86400_000;
+  const text = recent ? goalText(rides, settings.ftp, settings.weeklyGoal) : null;
+  return text ? h('p', {}, `Weekly goal: ${text}`) : null;
+}
+
+/** What each step of a workout asked for, against what was ridden. */
+function stepResults(steps: StepResult[], charts: [HTMLCanvasElement, (canvas: HTMLCanvasElement) => void][]): HTMLElement {
+  const asked = steps.filter((s) => s.asked !== null);
+  const held = asked.filter((s) => onTarget(s.average, s.asked!) === 'good').length;
+  const canvas = h('canvas', { role: 'img', 'aria-label': 'Power ridden in each step against its target' });
+  charts.push([canvas, (v) => drawSteps(v, steps)]);
+  return h('div', { class: 'traces step-results' },
+    h('figure', {}, h('figcaption', {}, h('strong', {}, 'Planned and ridden power'),
+      h('span', {}, asked.length ? `${held} of ${asked.length} steps within 5% of the target` : '')), canvas),
+    h('p', { class: 'small' }, 'Each bar is the power you rode and the white line is the target. Green is within 5%, orange below and blue above.'),
+    h('details', { open: steps.length <= 8 }, h('summary', {}, 'Every step'),
+      h('table', {}, h('thead', {}, h('tr', {}, ...['Step', 'Time', 'Planned', 'Ridden', 'Difference'].map((t) => h('th', {}, t)))),
+        h('tbody', {}, ...steps.map((s) => h('tr', {},
+          h('td', {}, s.label), h('td', {}, fmt.time(s.seconds)), h('td', {}, s.asked === null ? 'Your own effort' : `${s.asked} W`), h('td', {}, `${s.average} W`),
+          h('td', { class: s.asked === null ? '' : onTarget(s.average, s.asked) }, s.asked === null ? '' : `${s.average > s.asked ? '+' : s.average < s.asked ? '−' : ''}${Math.abs(s.average - s.asked)} W`)))))));
 }
 
 function workoutResult(w: NonNullable<Ride['workout']>, demo: boolean): HTMLElement {
@@ -602,7 +689,7 @@ async function pairBle(kind: SavedDevice['kind']): Promise<void> {
 
 function historyTab(): HTMLElement {
   if (!rides.length) return h('p', { class: 'empty' }, 'Your rides will be listed here once you have finished one.');
-  return h('div', { class: 'history-layout' }, rides.some((r) => !r.demo) ? trainingView(rides, settings.ftp) : null, h('h2', {}, 'All rides'), h('table', {},
+  return h('div', { class: 'history-layout' }, rides.some((r) => !r.demo) ? trainingView(rides, settings.ftp, settings.weeklyGoal, (weeklyGoal) => void save({ weeklyGoal }).then(render)) : null, h('h2', {}, 'All rides'), h('table', {},
     h('thead', {}, h('tr', {}, ...['Date', 'Course', 'Distance', 'Time', 'Climbed', 'kJ', 'Avg watts', 'Avg bpm', ''].map((t) => h('th', {}, t)))),
     h('tbody', {}, ...rides.map((r) => h('tr', {},
       h('td', {}, fmt.date(r.startedAt)), h('td', {}, `${r.workout ? `${r.workout.name}, ` : ''}${r.courseName}${r.demo ? ' (no trainer)' : ''}`),

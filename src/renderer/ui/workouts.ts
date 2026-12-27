@@ -4,7 +4,7 @@ import {
   blocksOf, FTP_RANGE, lengthOf, MAX_STEPS, previewBlocks, STEP_SECONDS, TARGET_RANGE, wattsOf, type Block, type Step, type Target, type Workout,
 } from '../../shared/workout';
 import { afterWorkout, planOf, PLANS, rideKey, ridesThisWeek, type Plan, type PlanProgress } from '../../shared/plans';
-import { LIBRARY } from '../../shared/workoutLibrary';
+import { LIBRARY, LIBRARY_GROUPS } from '../../shared/workoutLibrary';
 import { drawWorkout } from './charts';
 import { fmt, h, numberField, numberInput } from './dom';
 
@@ -48,6 +48,7 @@ export class WorkoutsTab {
   private openPlan: string | null = null;
   private progress: PlanProgress | null = null;
   private draft: Workout | null = null;
+  private readonly unfolded = new Set<string>();
   private reach = new Map<string, number>();
 
   constructor(private readonly host: WorkoutsHost) {}
@@ -101,8 +102,13 @@ export class WorkoutsTab {
         class: p === plan ? 'course on' : 'course', onClick: () => { this.openPlan = p.id; host.redraw(); },
       }, h('strong', {}, p.name), h('span', {}, this.planStatus(p)))),
       ...(this.own.length ? group('My workouts', this.own) : []),
-      ...group('FTP tests', LIBRARY.filter((x) => x.test)),
-      ...group('Library', LIBRARY.filter((x) => !x.test)));
+      h('h3', {}, 'Library'),
+      ...LIBRARY_GROUPS.map((g) => {
+        const list = h('details', { open: this.unfolded.has(g.name) || (!plan && g.workouts.includes(w)), onToggle: () => {
+          if (list.open) this.unfolded.add(g.name); else this.unfolded.delete(g.name);
+        } }, h('summary', {}, h('strong', {}, g.name), h('span', {}, String(g.workouts.length))), ...g.workouts.map(item));
+        return list;
+      }));
     if (plan) return h('div', { class: 'ride-layout' }, sidebar, this.planPage(plan));
 
     const blocks = previewBlocks(w, ftp);

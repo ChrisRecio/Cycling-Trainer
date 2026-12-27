@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { emptySamples } from '../src/shared/rides';
-import { rideStats, trainingHistory, trainingLoad, zoneOf, type HistoryRide } from '../src/shared/training';
+import { suggestRide, type SuggestRide } from '../src/shared/suggest';
+import { ftpShown, goalProgress, rideStats, trainingHistory, trainingLoad, zoneOf, type HistoryRide } from '../src/shared/training';
 
 const samples = (watts: number[], every = 1) => {
   const s = emptySamples();
@@ -50,5 +51,65 @@ describe('training history', () => {
     const t = trainingHistory([], 200);
     expect(t.best.every((b) => b.ever === null)).toBe(true);
     expect(t.trend.length).toBeGreaterThan(70);
+  });
+});
+
+describe('FTP shown by a ride', () => {
+  it('is 95% of the best 20 minutes, or the best hour if that is more', () => {
+    expect(ftpShown(rideStats(samples(steady(1100, 300))))).toBeNull();
+    expect(ftpShown(rideStats(samples([...steady(1200, 260), ...steady(900, 100)])))).toBe(247);
+    expect(ftpShown(rideStats(samples(steady(3600, 240))))).toBe(240);
+  });
+});
+
+describe('weekly goal', () => {
+  const now = new Date(2026, 11, 26, 12); // a Saturday
+  const at = (d: number) => new Date(2026, 11, d, 9).toISOString();
+  const weeks = (...days: number[]) => trainingHistory(days.map((d) => made(at(d), steady(1800, 150), { distance: 15000 })), 200, now).weeks;
+
+  it('measures this week in hours, kilometres or rides', () => {
+    const w = weeks(21, 23);
+    expect(goalProgress(w, { unit: 'hours', amount: 2 })).toEqual({ done: 1, met: false, streak: 0 });
+    expect(goalProgress(w, { unit: 'km', amount: 30 })).toEqual({ done: 30, met: true, streak: 1 });
+    expect(goalProgress(w, { unit: 'rides', amount: 0 })).toBeNull();
+  });
+
+  it('keeps a run of weeks alive until this week is over', () => {
+    const goal = { unit: 'rides', amount: 1 } as const;
+    expect(goalProgress(weeks(8, 15), goal)).toMatchObject({ met: false, streak: 2 });
+    expect(goalProgress(weeks(8, 15, 22), goal)).toMatchObject({ met: true, streak: 3 });
+    expect(goalProgress(weeks(1, 15, 22), goal)).toMatchObject({ streak: 2 });
+  });
+});
+
+describe('ride suggested for today', () => {
+  const now = new Date(2026, 11, 26, 12);
+  const on = (daysAgo: number, minutes: number, watts: number, o: Partial<SuggestRide> = {}): SuggestRide =>
+    made(new Date(2026, 11, 26 - daysAgo, 9).toISOString(), steady(minutes * 60, watts), o);
+  /** Three easy rides a week for six weeks. */
+  const base = Array.from({ length: 18 }, (_, i) => on(3 + Math.floor((i * 7) / 3), 60, 130));
+  const tested = on(10, 30, 130, { workout: { id: 'ftp-ramp', name: '', completed: true, ftpBefore: 200, ftpAfter: 200 } });
+  const pick = (rides: SuggestRide[], plan: string | null = null) => suggestRide(rides, 200, plan ? { workoutId: plan, plan: 'P' } : null, now).workoutId;
+
+  it('asks for rest after a ride today or a much harder week', () => {
+    expect(pick([...base, on(0, 45, 150)], 'vo2-5x3')).toBeNull();
+    expect(pick([...base, on(1, 120, 180), on(2, 120, 180), on(3, 120, 180)], 'vo2-5x3')).toBe('recovery-30');
+    expect(pick([on(0, 45, 150, { demo: true })])).toBe('endurance-45');
+  });
+
+  it('follows the plan, but leaves a day between hard rides', () => {
+    expect(pick(base, 'vo2-5x3')).toBe('vo2-5x3');
+    const hard = on(1, 45, 180);
+    expect(pick([...base, hard], 'vo2-5x3')).toBe('recovery-30');
+    expect(pick([...base, hard], 'endurance-60')).toBe('endurance-60');
+    expect(pick([...base, hard])).toBe('recovery-30');
+  });
+
+  it('picks a test when it is due, easy time after two hard rides, and otherwise the hard ride done longest ago', () => {
+    expect(pick(base)).toBe('ftp-ramp');
+    expect(pick([...base, tested, on(2, 45, 180), on(4, 45, 180)])).toBe('endurance-60');
+    expect(pick([...base, tested])).toBe('sweet-spot-3x12');
+    const done = (id: string, daysAgo: number) => on(daysAgo, 60, 130, { workout: { id, name: '', completed: true, ftpBefore: 200 } });
+    expect(pick([...base, tested, done('sweet-spot-3x12', 9), done('vo2-5x3', 12), done('threshold-3x10', 20), done('over-unders', 15)])).toBe('threshold-3x10');
   });
 });
