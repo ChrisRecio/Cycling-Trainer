@@ -1,9 +1,12 @@
 import * as THREE from 'three';
+import type { Settings } from '../../shared/api';
 import { botBike } from '../../shared/bikes';
 import type { Course } from '../../shared/course';
+import { drawnLook, HAIRS, HELMETS, JERSEYS, SKINS } from '../../shared/riderLook';
 import type { RideSession } from '../../shared/session';
 import type { Weather } from '../../shared/weather';
 import { loadPack, loadTexture } from './assets';
+import { hasAeroBars } from './bike';
 import { Cyclist, loadRiders, type CyclistLook, type RiderAssets } from './cyclist';
 import { Forest, loadForest, type ForestAssets, type Tree } from './forest';
 import { Grass } from './grass';
@@ -62,9 +65,10 @@ export async function loadWorld(course: Course): Promise<WorldAssets> {
 interface Tile { group: THREE.Group; cells: number; planted: boolean; grid: HeightGrid; trees: Tree[]; drives: Drive[]; strip: THREE.Mesh | null }
 
 const WOMEN = new Set(['Maya', 'Priya', 'Lucia', 'Ingrid', 'Aiko', 'Zoe', 'Clara', 'Nadia', 'Elise', 'Greta', 'Tara', 'Rosa', 'Anika', 'Marie', 'Leila', 'Camille', 'Freya', 'Sofia']);
-const SKINS = [0xffffff, 0xf2dccb, 0xc99a78, 0x9a6a4c, 0x6d4733, 0xe3bd9d];
 const ACCENTS = [0x16191d, 0xf1f1ee, 0x12343b, 0xd8dde0, 0x30363d];
-const HAIR = [0x2a1c14, 0x4a3220, 0x6f4a2a, 0x15110f, 0x9a7446];
+
+/** Your own rider and bike, from your settings. */
+export const ownLook = (s: Pick<Settings, 'bike' | 'bikeColor' | 'look'>): CyclistLook => ({ ...drawnLook(s.look), bike: s.bike, frame: Number.parseInt(s.bikeColor.slice(1), 16) });
 
 /** Draws a ride. World positions are kept relative to the rider so a 90 km course stays precise. */
 export class World {
@@ -110,7 +114,7 @@ export class World {
   private frame = 0;
   private readonly resize: ResizeObserver;
 
-  constructor(private readonly course: Course, session: RideSession, private readonly host: HTMLElement, assets: WorldAssets, detail: Detail = 'full', mine: Pick<CyclistLook, 'bike' | 'frame'> = {}, weather: Weather = 'day') {
+  constructor(private readonly course: Course, session: RideSession, private readonly host: HTMLElement, assets: WorldAssets, detail: Detail = 'full', mine: CyclistLook, weather: Weather = 'day') {
     setWeather(weather); // before anything that writes a shader
     installHaze();
     this.sun.color.copy(light.sunColor);
@@ -172,12 +176,19 @@ export class World {
       this.scene.add(c.group);
       return c;
     };
-    this.player = rider({ jersey: 0xe0a008, accent: 0x12343b, ...mine, shadows: true });
+    this.player = rider({ ...mine, shadows: true });
     session.bots.bots.forEach((b, i) => {
-      const pick = <T>(list: T[], k: number) => list[Math.floor(hash(i, k) * list.length)];
-      this.bots.push(rider({ jersey: b.color, accent: pick(ACCENTS, 21), ...botBike(i), skin: pick(SKINS, 23), hair: pick(HAIR, 24), female: WOMEN.has(b.name), shadows: true }));
+      const pick = <T>(list: readonly T[], k: number) => list[Math.floor(hash(i, k) * list.length)];
+      const { bike, frame } = botBike(i);
+      const accent = pick(ACCENTS, 21);
+      this.bots.push(rider({
+        jersey: b.color, accent, design: pick(JERSEYS, 25).id, bike, frame,
+        // Long tails go with aero bars; elsewhere most helmets have vents.
+        helmet: hasAeroBars(bike) && hash(i, 26) < 0.6 ? 'timetrial' : pick(HELMETS.slice(0, 2), 27).id, helmetColor: pick([b.color, b.color, accent, 0xf1f1ee, 0x16191d], 28),
+        skin: pick(SKINS, 23).color, hair: pick(HAIRS, 24).color, female: WOMEN.has(b.name), shadows: true,
+      }));
     });
-    if (session.ghost) this.ghost = rider({ jersey: 0xffffff, ghost: true, ...mine });
+    if (session.ghost) this.ghost = rider({ ...mine, ghost: true });
 
     this.post = new Post(this.renderer, this.detail.samples, this.detail.contact, light.exposure);
     this.resize = new ResizeObserver(() => this.fit());
@@ -293,6 +304,14 @@ export class World {
     this.rain?.update(me, dt);
     this.aimSun(me);
     this.drawn = this.post.render(this.scene, this.camera);
+  }
+
+  /** The ride as it looks now, without the numbers over it. */
+  photo(session: RideSession): Promise<Blob> {
+    this.render(session, 0); // the canvas keeps its picture only until the browser has shown it
+    return new Promise((resolve, reject) => {
+      this.renderer.domElement.toBlob((b) => (b ? resolve(b) : reject(new Error('The picture could not be made.'))), 'image/jpeg', 0.95);
+    });
   }
 
   /** Centres the shadows ahead of the camera, in whole texels so their edges hold still. */

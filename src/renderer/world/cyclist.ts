@@ -34,7 +34,16 @@ interface Body {
 
 export type RiderAssets = Record<'m' | 'f', Body>;
 
-export async function loadRiders(): Promise<RiderAssets> {
+let loaded: Promise<RiderAssets> | null = null;
+
+/** The rider bodies, read once and shared by the ride and the preview in Settings. */
+export function loadRiders(): Promise<RiderAssets> {
+  loaded ??= readRiders();
+  loaded.catch(() => { loaded = null; });
+  return loaded;
+}
+
+async function readRiders(): Promise<RiderAssets> {
   const load = async (key: 'm' | 'f'): Promise<Body> => {
     const [{ meta, arrays }, color, mask, bump] = await Promise.all([
       loadPack<RiderMeta>(`rider-${key}`), loadTexture(`rider-${key}-color`, { color: true, anisotropy: 8 }),
@@ -246,13 +255,15 @@ export class Cyclist {
   /** Helmet, glasses and hair, which move with the head. */
   private readonly headwear: THREE.Mesh[] = [];
   readonly canTuck: boolean;
-  private pedal = Math.random() * 6;
+  private pedal: number;
   private roll = 0;
   /** 0 with hands on the hoods or grips, 1 tucked on the aero bars. */
   private tucked = 0;
   private wantsTuck = false;
 
-  constructor(assets: RiderAssets, look: CyclistLook) {
+  /** `pedal` is where the cranks start, in radians. */
+  constructor(assets: RiderAssets, look: CyclistLook, pedal = Math.random() * 6) {
+    this.pedal = pedal;
     const body = assets[look.female ? 'f' : 'm'];
     this.meta = body.meta;
     this.group.add(this.lean);

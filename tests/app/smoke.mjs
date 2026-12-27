@@ -42,6 +42,13 @@ try {
 
   await page.getByRole('button', { name: 'Settings' }).click();
   await page.getByLabel('Your bike in the ride').selectOption('beam');
+  await page.getByLabel(/^JerseyChest/).selectOption('hoops');
+  await page.getByLabel(/^HelmetVented/).selectOption('timetrial');
+  await page.getByLabel('Jersey colour', { exact: true }).fill('#c21f30');
+  await page.locator('.rider-preview canvas').waitFor();
+  if (shots) await page.waitForTimeout(3000);
+  const { look } = await page.evaluate(() => window.api.settings());
+  assert.deepEqual([look.jersey, look.helmet, look.jerseyColor], ['hoops', 'timetrial', '#c21f30']);
   await shot(page, 'settings');
   // News from the updater must not wipe a half-typed number, and shows up once it is entered.
   const weight = page.getByLabel('Your weight, dressed to ride');
@@ -79,6 +86,15 @@ try {
   await page.getByText('Pace group: 2.5 W/kg, 188 W').waitFor();
   await page.getByText('You are ahead of them').waitFor();
   await shot(page, 'ride');
+
+  // A photo of the ride is a real picture, not an empty one.
+  await page.keyboard.press('p');
+  await page.getByText('Photo saved').waitFor({ timeout: 60000 });
+  const photos = fs.readdirSync(path.join(dir, 'photos'));
+  assert.equal(photos.length, 1);
+  assert.match(photos[0], /^\d{4}-\d\d-\d\d \d{6} Ironman Mont-Tremblant\.jpg$/);
+  assert.ok(fs.statSync(path.join(dir, 'photos', photos[0])).size > 60000, 'the photo shows something');
+  if (shots) fs.copyFileSync(path.join(dir, 'photos', photos[0]), path.join(shots, 'photo.jpg'));
 
   // Hold a power instead of the hills, change it, and go back.
   const held = await page.evaluate(() => {
@@ -259,7 +275,11 @@ try {
   console.error(e, errors);
 } finally {
   // A failed check can leave a ride going, and closing would then wait for an answer.
-  if (failed) app.process().kill();
+  if (failed) {
+    const gone = new Promise((done) => { app.process().once('exit', done); });
+    app.process().kill();
+    await gone; // it may still be writing its files
+  }
   else await app.close();
   fs.rmSync(dir, { recursive: true, force: true });
 }
