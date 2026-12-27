@@ -126,7 +126,7 @@ export class Roadside {
       new THREE.CylinderGeometry(0.05, 0.06, PIECE + 0.2, 6).rotateZ(Math.PI / 2).translate(PIECE / 2, 0.98, 0.04),
       new THREE.CylinderGeometry(0.06, 0.05, PIECE + 0.2, 6).rotateZ(Math.PI / 2).translate(PIECE / 2, 0.52, -0.04),
     ]);
-    const box = new THREE.CylinderGeometry(0.09, 0.09, 0.48, 14, 1, false, 0, Math.PI).rotateZ(Math.PI / 2).rotateX(-Math.PI / 2).translate(0, 1.2, 0);
+    const box = new THREE.CylinderGeometry(0.09, 0.09, 0.48, 14, 1, false, 0, Math.PI).rotateZ(Math.PI / 2).translate(0, 1.2, 0);
     this.mailbox = merge([
       colored(new THREE.BoxGeometry(0.1, 1.5, 0.1).translate(0, 0.35, 0), 0x6b5a46),
       colored(box, 0x2b2e31),
