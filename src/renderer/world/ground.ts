@@ -17,8 +17,14 @@ export interface GroundPoint {
   lake?: Lake;
 }
 
-/** Measured heights on the course's own metre grid, from tools/courses/fetch_terrain.py. */
-export interface HeightModel { x: number; y: number; step: number; width: number; height: number; decimetres: Int16Array }
+/**
+ * Measured land on the course's own metre grid, from tools/courses/fetch_terrain.py. `trees` and `bare`
+ * are how much of each square is wooded, or is open rock and lava, 0 to 255.
+ */
+export interface HeightModel {
+  x: number; y: number; step: number; width: number; height: number;
+  decimetres: Int16Array; trees?: Uint8Array; bare?: Uint8Array;
+}
 
 export interface Lake {
   level: number; rings: [number, number][][]; box: [number, number, number, number];
@@ -255,8 +261,37 @@ export class Ground {
     return crest ** 2.2 * 720 + (fbm(x / 420, y / 420 + 9, 3) - 0.5) * 60;
   }
 
-  /** 0 = open meadow, 1 = dense forest. Clearings keep to the road; the hills behind are wooded. */
+  /** Share of a spot that a satellite layer marks, 0 to 1, broken up so its square cells do not show. */
+  private marked(layer: Uint8Array, x: number, y: number): number {
+    const m = this.model!;
+    const gx = Math.min(m.width - 1.001, Math.max(0, (x - m.x) / m.step));
+    const gy = Math.min(m.height - 1.001, Math.max(0, (y - m.y) / m.step));
+    const i = Math.floor(gx);
+    const j = Math.floor(gy);
+    const u = gx - i;
+    const v = gy - j;
+    const a = j * m.width + i;
+    const share = ((layer[a] * (1 - u) + layer[a + 1] * u) * (1 - v) + (layer[a + m.width] * (1 - u) + layer[a + m.width + 1] * u) * v) / 255;
+    if (share < 0.02 || share > 0.98) return Math.round(share);
+    const rough = noise(x / 90 + 5, y / 90) * 0.6 + noise(x / 24, y / 24 + 3) * 0.4 - 0.5;
+    return smoothstep(0.28, 0.6, share + rough * 0.5);
+  }
+
+  /** How likely a tree stands alone in the open here, 0 to 1: none on lava or above the treeline. */
+  lone(x: number, y: number): number {
+    const m = this.model;
+    if (!m?.trees) return 1;
+    const i = Math.min(m.width - 1, Math.max(0, Math.round((x - m.x) / m.step)));
+    const j = Math.min(m.height - 1, Math.max(0, Math.round((y - m.y) / m.step)));
+    return m.trees[j * m.width + i] ? 1 : 0.12;
+  }
+
+  /** 0 = covered ground, 1 = open rock or lava. */
+  bare(x: number, y: number): number { return this.model?.bare ? this.marked(this.model.bare, x, y) : 0; }
+
+  /** 0 = open land, 1 = dense forest: the real woods where they are known, or else clearings by the road and wooded hills. */
   forest(x: number, y: number, roadDistance: number): number {
+    if (this.model?.trees) return this.marked(this.model.trees, x, y);
     const wild = smoothstep(70, 330, roadDistance + 120 * (noise(x / 150, y / 150 + 21) - 0.5));
     return wild + (1 - wild) * smoothstep(0.31, 0.5, noise(x / 330 + 5, y / 330) * 0.7 + noise(x / 90, y / 90 + 3) * 0.3);
   }

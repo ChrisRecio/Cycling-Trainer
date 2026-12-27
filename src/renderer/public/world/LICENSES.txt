@@ -2,8 +2,9 @@ Sources of the files in this folder. They were adapted by tools/graphics and too
 
 rider-*: MakeHuman, http://www.makehumancommunity.org, CC0 1.0, taken from the npm package ara3d-data 1.4.0 (CC0 1.0).
 rock*: the npm package aframe-enviropacks 0.10.0, MIT licence as declared by the package.
-land-ironman-mont-tremblant, land-tremblant-village, land-chemin-duplessis: HRDEM, Natural Resources Canada, Open Government Licence - Canada.
-The other land-* files: USGS 3D Elevation Program, public domain.
+land-ironman-mont-tremblant, land-tremblant-village, land-chemin-duplessis, land-gatineau-park, land-cypress-mountain, land-stanley-park: heights from HRDEM and MRDEM, Natural Resources Canada, Open Government Licence - Canada.
+The other land-* files: heights from the USGS 3D Elevation Program, public domain.
+Woods and bare ground in all land-* files: (c) ESA WorldCover project 2021 / Contains modified Copernicus Sentinel data (2021) processed by ESA WorldCover consortium, CC BY 4.0, https://creativecommons.org/licenses/by/4.0/. Averaged onto a 40 m grid.
 trees, leaves, bark-*, grass*, litter*: the npm package @dgreenheck/ez-tree 1.1.0, under this licence:
 
 MIT License

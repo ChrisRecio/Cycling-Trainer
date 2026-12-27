@@ -911,7 +911,8 @@ async function main(): Promise<void> {
   await loadCourses();
   await workouts.load();
   rides = await window.api.rides();
-  selectCourse(courses.find((c) => c.file.id === settings.courseId) ?? courses[0]);
+  const listed = (id: string) => courses.find((c) => c.file.id === id);
+  selectCourse(listed(settings.courseId) ?? listed('ironman-lake-placid') ?? courses[0]);
   window.addEventListener('resize', () => { if (tab === 'ride' || tab === 'workouts') refresh(); });
   render();
   const cutOff = await window.api.recovered();

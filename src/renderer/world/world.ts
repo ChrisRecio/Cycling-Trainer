@@ -11,7 +11,7 @@ import { Cyclist, loadRiders, type CyclistLook, type RiderAssets } from './cycli
 import { Forest, loadForest, type ForestAssets, type Tree } from './forest';
 import { Grass } from './grass';
 import { Ground, type HeightModel } from './ground';
-import { FAR_TILE, type HeightGrid, landGeometry, landMaterial, readGrid, THEMES, TILE } from './land';
+import { FAR_TILE, type GridSpot, type HeightGrid, landGeometry, landMaterial, readGrid, THEMES, TILE } from './land';
 import { hash } from './noise';
 import { Post } from './post';
 import { Rain } from './rain';
@@ -58,8 +58,8 @@ export async function loadWorld(course: Course): Promise<WorldAssets> {
   shared.catch(() => { shared = null; });
   const { id } = course.file;
   // Bundled courses can come with measured land around the road. Without it, hills are made up from the road's own heights.
-  const land = await loadPack<Omit<HeightModel, 'decimetres'>>(`land-${id}`).catch(() => null);
-  return { ...await shared, land: land && { ...land.meta, decimetres: land.arrays.decimetres as Int16Array } };
+  const land = await loadPack<Omit<HeightModel, 'decimetres' | 'trees' | 'bare'>>(`land-${id}`).catch(() => null);
+  return { ...await shared, land: land && { ...land.meta, ...land.arrays } as HeightModel | null };
 }
 
 interface Tile { group: THREE.Group; cells: number; planted: boolean; grid: HeightGrid; trees: Tree[]; drives: Drive[]; strip: THREE.Mesh | null }
@@ -454,7 +454,7 @@ export class World {
   /** Driveways lie on the land exactly as drawn, so they are laid again whenever a tile gains detail. */
   private layDrives(tile: Tile, ox: number, oy: number): void {
     if (tile.strip) { tile.group.remove(tile.strip); tile.strip.geometry.dispose(); }
-    const at: [number, number, number, number] = [0, 0, 0, 0];
+    const at: GridSpot = [0, 0, 0, 0, 0];
     tile.strip = tile.cells < 64 ? null : this.roadside.drives(tile.drives, ox, oy, (x, y) => {
       const inside = x >= ox && y >= oy && x <= ox + TILE && y <= oy + TILE;
       if (inside) readGrid(tile.grid, x - ox, y - oy, at);

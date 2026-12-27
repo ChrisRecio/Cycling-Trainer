@@ -12,7 +12,7 @@ from routes import AREAS
 
 RELEASE = "2026-12-16.0"
 ROOT = f"overturemaps-us-west-2/release/{RELEASE}/theme=transportation/type=segment"
-COLUMNS = ["id", "geometry", "bbox", "names", "class", "subtype", "routes"]
+COLUMNS = ["id", "geometry", "bbox", "names", "class", "subtype", "routes", "road_flags"]
 WORK = pathlib.Path(__file__).parent / "work"
 
 s3 = fs.S3FileSystem(

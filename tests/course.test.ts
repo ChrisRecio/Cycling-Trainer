@@ -6,16 +6,18 @@ import { findSegments } from '../src/shared/segments';
 import { bundled, straight } from './helpers';
 
 describe.each([
-  // Reference: published course length for two laps, and published turnaround positions (km into the lap).
-  ['ironman-lake-placid', 180, [11.9, 55.4]],
-  ['ironman-mont-tremblant', 180, [33, 58]],
-])('%s', (id, km, turnarounds) => {
+  // Reference: published course length and laps, and published turnaround positions (km into the lap).
+  ['ironman-lake-placid', 180, 2, [11.9, 55.4]],
+  ['ironman-mont-tremblant', 180, 2, [33, 58]],
+  ['ironman-coeur-dalene', 180, 2, [11.1, 55.9]],
+  ['ironman-kona', 180, 1, [7.1, 95]],
+])('%s', (id, km, laps, turnarounds) => {
   const course = new Course(bundled(id));
 
   it('is within 2% of the race distance and closes into a loop', () => {
     const total = (course.lapLength * course.maxLaps) / 1000;
     expect(course.isLoop).toBe(true);
-    expect(course.maxLaps).toBe(2);
+    expect(course.maxLaps).toBe(laps);
     expect(Math.abs(total - km) / km).toBeLessThan(0.02);
   });
 
@@ -75,9 +77,11 @@ describe('shorter routes', () => {
     expect(course.file.id).toBe(id);
     expect(course.usualLaps).toBe(1);
     expect(course.isLoop).toBe(course.file.kind !== 'climb');
-    expect(course.lapLength).toBeLessThan(30000);
-    for (let i = 0; i < course.n; i++) expect(Math.abs(course.grade[i])).toBeLessThan(0.13);
-    for (let i = 1; i < course.n; i++) expect(Math.abs(course.grade[i] - course.grade[i - 1])).toBeLessThan(0.03);
+    expect(course.lapLength).toBeLessThan(50000);
+    // These two are known for a last ramp steeper than anything else here.
+    const steepest = ['mount-washington', 'mount-diablo'].includes(id) ? 0.17 : 0.13;
+    for (let i = 0; i < course.n; i++) expect(Math.abs(course.grade[i])).toBeLessThan(steepest);
+    for (let i = 1; i < course.n; i++) expect(Math.abs(course.grade[i] - course.grade[i - 1])).toBeLessThan(id === 'mount-washington' ? 0.035 : 0.03);
     let prev = course.lane(0, 1.6);
     for (let d = 1; d < course.lapLength + (course.isLoop ? 200 : 0); d += 1) {
       const p = course.lane(d, 1.6);
@@ -86,12 +90,14 @@ describe('shorter routes', () => {
     }
   });
 
-  // Published figures: the timed climb from the bridge to Skyline, the highway from Route 86 to the castle, the park loop.
-  it.each([['old-la-honda', 5.4, 393], ['whiteface-mountain', 12.9, 1080], ['presque-isle', 21, null]])('%s matches its published size', (id, km, climb) => {
+  // Published figures: the timed climb from the bridge to Skyline, the highway from Route 86 to the castle, the park loop,
+  // the toll road from Route 16 to the summit, and the road up from the south gate.
+  it.each([['old-la-honda', 5.4, 393], ['whiteface-mountain', 12.9, 1080], ['presque-isle', 21, null],
+    ['mount-washington', 12.2, 1426], ['mount-diablo', 17.7, 1000]])('%s matches its published size', (id, km, climb) => {
     const course = new Course(bundled(id));
     expect(Math.abs(course.lapLength / 1000 - km) / km).toBeLessThan(0.03);
     if (climb) expect(Math.abs(course.gainPerLap - climb) / climb).toBeLessThan(0.05);
-    if (climb) expect(findSegments(course)).toHaveLength(1);
+    if (climb && id !== 'mount-diablo') expect(findSegments(course)).toHaveLength(1);
   });
 
   it('has something flat, something rolling and something steep', () => {

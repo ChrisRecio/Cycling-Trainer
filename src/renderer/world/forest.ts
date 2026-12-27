@@ -323,8 +323,8 @@ export class Forest {
         const forest = this.ground.forest(x, y, g.roadDistance);
         const edge = forest * (1 - forest) * 4;
         if (brush && (forest < 0.35 || r > 0.64 + 0.13 * smoothstep(BRUSH, 20, g.roadDistance))) continue;
-        const isBush = brush || r > 1 - 0.02 - edge * 0.16;
-        if (!isBush && r > 0.008 + forest * 0.62) continue;
+        const isBush = brush || r > 1 - 0.02 * (1 - this.ground.bare(x, y) * 0.8) - edge * 0.16;
+        if (!isBush && r > 0.008 * this.ground.lone(x, y) + forest * 0.62) continue;
         if (g.roadDistance < (isBush ? 7.5 : 10.5 + 3 * hash(gx, gy + 3)) || g.lake) continue;
         const pines = smoothstep(0.25, 0.75, noise(x / 260, y / 260 + 8) * 0.75 + noise(x / 60 + 4, y / 60) * 0.25);
         const isConifer = hash(gx + 11, gy + 5) < pines * 2 * this.conifers * (forest > 0.3 ? 1 : 0.4);
