@@ -200,7 +200,7 @@ export class Store {
     const file = this.courses().find((c) => c.id === header!.courseId);
     const course = file && new Course(file);
     if (run) header = { ...header, workout: WorkoutRun.restore(run).record() };
-    const ride = summarize(header, samples, efforts, (d) => course?.elevation(d) ?? 0, course && header.laps ? finishOf(course, header.laps) : Infinity);
+    const ride = summarize(header, samples, efforts, (d) => course?.elevation(d) ?? 0, course && header.laps ? finishOf(course, header.laps, header.finishDistance) : Infinity);
     return { ride, run };
   }
 

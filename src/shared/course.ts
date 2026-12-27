@@ -158,6 +158,19 @@ export class Course {
     return { x: this.lerp(this.x, d), y: this.lerp(this.y, d), z: this.lerp(this.z, d) };
   }
 
+  /** Metres climbed between two places, `from` before `to`. */
+  climbing(from: number, to: number): number {
+    let sum = 0;
+    let z = this.elevation(from);
+    for (let d = from; d < to;) {
+      d = Math.min(to, d + this.step);
+      const next = this.elevation(d === to ? to - 0.01 : d); // a lap's end wraps to its start
+      sum += Math.max(0, next - z);
+      z = next;
+    }
+    return sum;
+  }
+
   /** Direction of travel of the road segment at `d`, radians counter-clockwise from east. */
   segmentHeading(d: number): number {
     const i = Math.min(this.n - 2, Math.floor(this.lapDistance(d) / this.step));

@@ -8,7 +8,8 @@ import { raceEffort, RACE_LEVELS, type RaceLevel, type RaceRecord, type RaceSetu
 import { rivalOf, startList } from '../shared/rivals';
 import { seasonEntries } from '../shared/season';
 import { HAIRS, HELMETS, JERSEYS, SKINS, type RiderLook } from '../shared/riderLook';
-import { caloriesFor, Ghost, leaderboards, placeOf, interpolate, routeTimes, rideTotals, ridden, type BoardEntry, type Ride } from '../shared/rides';
+import { caloriesFor, Ghost, leaderboards, placeOf, interpolate, routeTimes, rideTotals, ridden, sectionTimes, type BoardEntry, type Ride } from '../shared/rides';
+import { sectionBetween, sectionChoices, SHORTEST, type Section } from '../shared/section';
 import { finishOf, RideSession } from '../shared/session';
 import { findSegments, type Segment } from '../shared/segments';
 import { suggestRide } from '../shared/suggest';
@@ -16,7 +17,7 @@ import { ftpShown, rideStats } from '../shared/training';
 import { LIBRARY } from '../shared/workoutLibrary';
 import { VOLUMES } from '../shared/sounds';
 import { Devices, type Link } from './devices';
-import { dot, drawMap, drawProfile, drawSteps, drawTrace } from './ui/charts';
+import { dot, drawMap, drawStretch, drawProfile, drawSteps, drawTrace } from './ui/charts';
 import { WEATHERS, type WeatherChoice } from '../shared/weather';
 import { FTP_RANGE, onTarget, WorkoutRun, type StepResult, type Workout } from '../shared/workout';
 import { fmt, h, numberField, percentField, setUnits } from './ui/dom';
@@ -71,7 +72,8 @@ const races = new RacesTab({
   openRide: (id) => void openPastRide(id, 'races'),
   redraw: () => render(), confirm: (text, label, act) => confirmDelete(text, label, act, 'Keep this one'),
 });
-const choice = { courseId: '', laps: 1, start: 0, ghostId: '', race: '' as RaceLevel | '', pacing: 0 };
+/** `finish` is null for the end of the last lap. */
+const choice = { courseId: '', laps: 1, start: 0, finish: null as number | null, ghostId: '', race: '' as RaceLevel | '', pacing: 0 };
 const root = document.getElementById('app')!;
 
 /** The course to show when none was chosen, or the chosen one is gone. */
@@ -82,9 +84,19 @@ function selectCourse(c: Course): void {
   choice.courseId = c.file.id;
   choice.laps = c.usualLaps;
   choice.start = 0;
+  choice.finish = null;
   choice.ghostId = '';
   choice.pacing = 0;
 }
+
+/** What the rider chose to ride of a course. */
+const chosen = (c: Course): Section => ({ start: choice.start, finish: finishOf(c, choice.laps, choice.finish ?? undefined) });
+const isPart = (c: Course, s: Section) => s.start > 0 || s.finish < c.lapLength * choice.laps - 0.5;
+function choose(c: Course, { start, finish }: Section): void {
+  choice.start = start;
+  choice.finish = finish < c.lapLength * choice.laps - 0.5 ? finish : null;
+}
+const partText = (s: Section) => `${fmt.dist(s.start)} to ${fmt.distU(s.finish)}`;
 
 async function save(patch: Partial<Settings>): Promise<void> {
   // Taken over at once, so a second change made before the first is on disk does not undo it.
@@ -190,6 +202,11 @@ function showBoard(segment: Segment, board: BoardEntry[], current = ''): void {
     board, current, 'No times yet. Ride the whole segment from its start to get on the board.', true);
 }
 
+/** All your times for the same part of a course. */
+function showPart(c: Course, part: Section, board: BoardEntry[], current = ''): void {
+  showTimes(c.file.name, `Part of the course, ${partText(part)}`, board, current, '', false);
+}
+
 const lapsText = (n: number) => (n === 1 ? '1 lap' : `${n} laps`);
 /** All your times for a whole route. */
 function showRoute(c: Course, laps: number, board: BoardEntry[], current = ''): void {
@@ -219,14 +236,16 @@ function showTimes(title: string, detail: string, board: BoardEntry[], current: 
 /* ---------- ride tab ---------- */
 
 const estimates = new Map<string, number>();
-function estimateLap(c: Course): number {
+const estimateLap = (c: Course): number => estimate(c, { start: 0, finish: c.lapLength });
+/** Seconds the ride takes at an easy effort. */
+function estimate(c: Course, { start, finish }: Section): number {
   const power = settings.ftp * 0.7;
-  const key = `${c.file.id}/${power}/${settings.riderKg}/${settings.bikeKg}/${settings.cda}/${settings.crr}`;
+  const key = `${c.file.id}/${start}/${finish}/${power}/${settings.riderKg}/${settings.bikeKg}/${settings.cda}/${settings.crr}`;
   let t = estimates.get(key);
   if (t === undefined) {
     let v = 5;
     t = 0;
-    for (let d = 0; d < c.lapLength; t += 1) {
+    for (let d = start; d < finish; t += 1) {
       v = stepSpeed(settings, { speed: v, power, grade: c.gradeAt(d), elevation: c.elevation(d), maxSpeed: c.safeSpeedAt(d), draft: 1 }, 1);
       d += Math.max(0.5, v);
     }
@@ -241,34 +260,92 @@ function rideTab(): HTMLElement {
   const c = course();
   const segments = findSegments(c);
   const boards = leaderboards(rides, c.file.id);
-  const finish = c.lapLength * choice.laps;
+  const end = c.lapLength * choice.laps;
+  const part = chosen(c);
   const map = h('canvas', { class: 'course-map' });
-  const profile = h('canvas', { class: 'course-profile', title: 'Click to choose where to start' });
-  const paint = () => {
+  const profile = h('canvas', { class: 'course-profile', title: 'Click to choose where to start, or drag across the part you want to ride' });
+  /** Shows the stretch on the map and the profile, which draws one lap. */
+  const paint = ({ start, finish }: Section) => {
     const project = drawMap(map, c, '#e9efe4', 3);
     const at = drawProfile(profile, c, 0, c.lapLength, { segments });
-    const p = c.centre(choice.start);
-    dot(map.getContext('2d')!, project(p.x, p.y), 6, '#ffc22e');
-    const lapStart = c.lapDistance(choice.start);
-    dot(profile.getContext('2d')!, at(lapStart), 6, '#ffc22e');
+    const g = profile.getContext('2d')!;
+    const lap = Math.floor(start / c.lapLength) * c.lapLength;
+    if (isPart(c, { start, finish })) {
+      drawStretch(map, c, project, start, finish, '#ffc22e', 4);
+      if (finish <= lap + c.lapLength) {
+        const [from, to, right] = [at(start - lap).x, at(finish - lap).x, at(c.lapLength).x];
+        g.fillStyle = 'rgba(16,32,29,.72)';
+        g.fillRect(0, 0, from, profile.height);
+        g.fillRect(to, 0, right - to, profile.height);
+      }
+    }
+    const mark = (d: number, color: string) => {
+      const p = c.centre(d);
+      dot(map.getContext('2d')!, project(p.x, p.y), 6, color);
+      dot(g, at(c.lapDistance(d)), 6, color);
+    };
+    if (finish < end - 0.5) mark(finish, '#ffffff');
+    mark(start, '#ffc22e');
   };
-  whenShown(paint);
+  whenShown(() => paint(part));
 
-  const startText = h('output', {}, choice.start ? fmt.distU(choice.start) : 'Start line');
-  const start = h('input', {
-    type: 'range', min: 0, max: Math.max(0, Math.floor(finish - 500)), step: 100, value: choice.start, 'aria-label': 'Start point',
-    onInput: () => { setStart(Number(start.value)); },
-    onChange: () => render(),
-  });
-  const setStart = (d: number) => {
-    choice.start = d;
-    startText.textContent = d ? fmt.distU(d) : 'Start line';
-    paint();
+  const startText = h('output', {});
+  const finishText = h('output', {});
+  const top = Math.ceil(end / 100) * 100; // so the slider reaches the very end
+  const slider = (label: string, min: number, max: number, value: number, move: (d: number) => Section) => {
+    const el: HTMLInputElement = h('input', {
+      type: 'range', min, max, step: 100, value, 'aria-label': label,
+      onInput: () => { show(move(Math.min(end, Number(el.value)))); }, onChange: () => render(),
+    });
+    return el;
   };
-  profile.addEventListener('click', (e) => {
-    setStart(Math.min(finish - 500, Math.max(0, (e.offsetX / profile.clientWidth) * c.lapLength)));
-    render();
+  const start = slider('Start point', 0, top - SHORTEST, part.start, (d) => sectionBetween(d, Math.max(chosen(c).finish, d + SHORTEST), end));
+  const finish = slider('Finish point', SHORTEST, top, part.finish, (d) => sectionBetween(Math.min(chosen(c).start, d - SHORTEST), d, end));
+  const label = (s: Section) => {
+    startText.textContent = s.start ? fmt.distU(s.start) : 'Start line';
+    finishText.textContent = s.finish < end - 0.5 ? fmt.distU(s.finish) : 'Finish line';
+  };
+  const show = (s: Section) => {
+    choose(c, s);
+    start.value = String(s.start);
+    finish.value = String(s.finish);
+    label(s);
+    paint(s);
+  };
+  label(part);
+  // A click sets where to start. Dragging picks the stretch between two places.
+  profile.addEventListener('pointerdown', (down) => {
+    if (down.button) return;
+    profile.setPointerCapture(down.pointerId);
+    const place = (e: PointerEvent) => Math.round(Math.min(1, Math.max(0, e.offsetX / profile.clientWidth)) * c.lapLength / 100) * 100;
+    let dragged = false;
+    const move = (e: PointerEvent) => {
+      if (!dragged && Math.abs(e.offsetX - down.offsetX) < 6) return;
+      dragged = true;
+      show(sectionBetween(place(down), place(e), Math.min(end, c.lapLength)));
+    };
+    const stop = (e: Event) => {
+      profile.removeEventListener('pointermove', move);
+      for (const over of ['pointerup', 'pointercancel']) profile.removeEventListener(over, stop);
+      if (e.type === 'pointerup' && !dragged) {
+        const d = place(down);
+        show(sectionBetween(d, choice.finish !== null && choice.finish >= d + SHORTEST ? choice.finish : end, end));
+      }
+      setTimeout(render); // the page counts as in use until the button is let go
+    };
+    profile.addEventListener('pointermove', move);
+    for (const over of ['pointerup', 'pointercancel']) profile.addEventListener(over, stop);
   });
+  const parts = sectionChoices(c, segments, settings.units === 'imperial');
+  const same = (s: Section) => Math.abs(s.start - part.start) < 1 && Math.abs(s.finish - part.finish) < 1;
+  const partly = isPart(c, part);
+  const picked = partly ? parts.find(same)?.id ?? 'own' : '';
+  const pick = (id: string) => {
+    const p = parts.find((x) => x.id === id);
+    if (p) choice.laps = 1;
+    choose(c, p ?? { start: 0, finish: c.lapLength * choice.laps });
+    render();
+  };
 
   const past = rides.filter((r) => r.courseId === c.file.id && !r.demo && !r.turned
     && r.startDistance <= choice.start + 20 && r.startDistance + r.distance > choice.start + 500);
@@ -292,8 +369,8 @@ function rideTab(): HTMLElement {
       todayCard(),
       h('div', { class: 'course-head' },
         h('div', {}, h('h2', {}, c.file.name),
-          h('p', {}, `${fmt.distU(finish)}, ${fmt.height(c.gainPerLap * choice.laps)} of climbing. About ${fmt.about(estimateLap(c) * choice.laps)} at ${Math.round(settings.ftp * 0.7)} W.`),
-          bestRoute(c, choice.laps)),
+          h('p', {}, `${partly ? `Part of the course, ${partText(part)}: ` : ''}${fmt.distU(part.finish - part.start)}, ${fmt.height(partly ? c.climbing(part.start, part.finish) : c.gainPerLap * choice.laps)} of climbing. About ${fmt.about(partly ? estimate(c, part) : estimateLap(c) * choice.laps)} at ${Math.round(settings.ftp * 0.7)} W.`),
+          partly ? bestPart(c, part) : bestRoute(c, choice.laps)),
         !c.file.kind ? h('button', {
           class: 'danger', onClick: () => confirmDelete(`Remove "${c.file.name}"? Rides on it stay, but can no longer be raced or exported.`, 'Remove route', async () => {
             await window.api.deleteCourse(c.file.id);
@@ -312,14 +389,20 @@ function rideTab(): HTMLElement {
       profile,
       h('div', { class: 'options' },
         c.maxLaps > 1 ? h('label', {}, 'Laps',
-          h('select', { onChange: (e: Event) => { choice.laps = Number((e.target as HTMLSelectElement).value); choice.start = Math.min(choice.start, c.lapLength * choice.laps - 500); render(); } },
+          h('select', { onChange: (e: Event) => { choice.laps = Number((e.target as HTMLSelectElement).value); choose(c, sectionBetween(choice.start, choice.finish ?? Infinity, c.lapLength * choice.laps)); render(); } },
             ...Array.from({ length: c.maxLaps }, (_, i) => h('option', { value: i + 1, selected: i + 1 === choice.laps }, String(i + 1))))) : null,
+        h('label', {}, 'Ride',
+          h('select', { onChange: (e: Event) => pick((e.target as HTMLSelectElement).value) },
+            h('option', { value: '' }, 'The whole course'),
+            picked === 'own' ? h('option', { value: 'own', selected: true }, 'The part you chose') : null,
+            ...parts.map((p) => h('option', { value: p.id, selected: p.id === picked }, p.climb ? `${p.climb}, ${fmt.distU(p.at!)}` : `The last ${p.last} ${fmt.distUnit()}`)))),
         h('label', {}, h('span', {}, 'Start at ', startText), start),
+        h('label', {}, h('span', {}, 'Finish at ', finishText), finish),
         h('label', {}, 'Race a past ride',
           h('select', { disabled: !past.length, onChange: (e: Event) => { choice.ghostId = (e.target as HTMLSelectElement).value; } },
             h('option', { value: '' }, past.length ? 'No' : 'None from this start point yet'),
             ...past.map((r) => h('option', { value: r.id, selected: r.id === choice.ghostId },
-              `${fmt.date(r.startedAt)}, ${r.finish ? `finished in ${fmt.time(r.finish.seconds)}` : `${fmt.distU(r.distance)} in ${fmt.time(r.seconds)}`}`)))),
+              `${fmt.date(r.startedAt)}, ${partOf(r, c) ? `${partText(partOf(r, c)!)}, ` : ''}${r.finish ? `finished in ${fmt.time(r.finish.seconds)}` : `${fmt.distU(r.distance)} in ${fmt.time(r.seconds)}`}`)))),
         h('label', {}, 'Race simulated riders',
           h('select', { onChange: (e: Event) => { choice.race = (e.target as HTMLSelectElement).value as RaceLevel | ''; render(); } },
             h('option', { value: '' }, 'No'),
@@ -348,20 +431,20 @@ function rideTab(): HTMLElement {
 
 /** An effort most riders can hold for about as long as the route takes. A long race course leaves something for the run. */
 function usualEffort(c: Course): number {
-  const seconds = (estimateLap(c) * (c.lapLength * choice.laps - choice.start)) / c.lapLength;
+  const seconds = estimate(c, chosen(c));
   return Math.round(100 * raceEffort(seconds) * (c.file.kind === 'race' ? 0.9 : 0.95));
 }
 
 let lastPlan: { key: string; plan: PacingPlan } | null = null;
-function pacingPlan(c: Course, effort: number, start: number, laps: number): PacingPlan {
+function pacingPlan(c: Course, effort: number, { start, finish }: Section): PacingPlan {
   const { riderKg, bikeKg, cda, crr, ftp } = settings;
-  const key = [c.file.id, effort, start, laps, riderKg, bikeKg, cda, crr, ftp].join();
-  if (lastPlan?.key !== key) lastPlan = { key, plan: new PacingPlan({ course: c, start, finish: finishOf(c, laps), body: { riderKg, bikeKg, cda, crr }, ftp, effort }) };
+  const key = [c.file.id, effort, start, finish, riderKg, bikeKg, cda, crr, ftp].join();
+  if (lastPlan?.key !== key) lastPlan = { key, plan: new PacingPlan({ course: c, start, finish, body: { riderKg, bikeKg, cda, crr }, ftp, effort }) };
   return lastPlan.plan;
 }
 
 function pacingCard(c: Course): HTMLElement {
-  const plan = pacingPlan(c, choice.pacing, choice.start, choice.laps);
+  const plan = pacingPlan(c, choice.pacing, chosen(c));
   const { climbs, flat, descents } = plan.byRoad();
   const parts = [climbs !== null && `about ${climbs} W on climbs`, flat !== null && `${flat} W on the flat`, descents !== null && `${descents} W downhill`].filter(Boolean);
   return h('div', { class: 'panel plan-pacing' },
@@ -381,6 +464,18 @@ function bestRoute(c: Course, laps: number): HTMLElement | null {
   const board = routeTimes(rides, { id: c.file.id, lapLength: c.lapLength }).get(laps);
   return board ? h('button', { class: 'route-best', onClick: () => showRoute(c, laps, board) },
     'Your best for the whole route: ', h('b', {}, fmt.time(board[0].seconds)), board.length > 1 ? ` of ${board.length} rides` : '') : null;
+}
+
+function bestPart(c: Course, part: Section): HTMLElement | null {
+  const board = sectionTimes(rides, { id: c.file.id, lapLength: c.lapLength, isLoop: c.isLoop }, part);
+  return board.length ? h('button', { class: 'route-best', onClick: () => showPart(c, part, board) },
+    'Your best for this part: ', h('b', {}, fmt.time(board[0].seconds)), board.length > 1 ? ` of ${board.length} rides` : '') : null;
+}
+
+/** The part of the course a ride was set to cover, or nothing when it was all of it. */
+function partOf(r: Pick<Ride, 'startDistance' | 'finishDistance' | 'laps'>, c: Course | undefined): Section | null {
+  const finish = r.finishDistance ?? (c && c.lapLength * Math.min(r.laps ?? 1, c.maxLaps));
+  return finish && (r.finishDistance || r.startDistance > 0) ? { start: r.startDistance, finish } : null;
 }
 
 /** Shown until the rider has looked at the numbers that speed, calories and workouts depend on. */
@@ -500,13 +595,14 @@ async function openRide(c: Course, assets: WorldAssets, demo: boolean, workout?:
   // A workout is set by time, so it always gets the whole course.
   const start = workout ? 0 : resume?.startDistance ?? choice.start;
   const laps = workout ? c.maxLaps : resume?.laps ?? choice.laps;
+  const finishDistance = workout ? undefined : resume ? resume.finishDistance : choice.finish ?? undefined;
   const away = resume ? (Date.now() - Date.parse(resume.startedAt)) / 1000 - resume.samples.wall.at(-1)! : 0;
   if (choice.ghostId && !workout && !resume) {
     const past = await window.api.ride(choice.ghostId);
     if (past && Ghost.covers(past, choice.start)) ghost = new Ghost(past, choice.start);
   }
   const effort = workout ? 0 : resume ? resume.pacing?.effort ?? 0 : choice.pacing;
-  const plan = effort ? pacingPlan(c, effort, start, laps) : null;
+  const plan = effort ? pacingPlan(c, effort, { start, finish: finishOf(c, laps, finishDistance) }) : null;
   const session = new RideSession({
     course: c, laps, resume: resume ? { ride: resume, away } : null, workout: cutOff?.run ? WorkoutRun.restore(cutOff.run) : workout ? new WorkoutRun(workout, settings.ftp) : null, botCount: settings.bots, ftp: settings.ftp, ghost,
     body: { riderKg: settings.riderKg, bikeKg: settings.bikeKg, cda: settings.cda, crr: settings.crr }, drafting: settings.drafting,
@@ -515,7 +611,7 @@ async function openRide(c: Course, assets: WorldAssets, demo: boolean, workout?:
     race: resume ? resume.race : workout ? null : raceSetup(stage),
     header: {
       id: resume?.id ?? `ride-${Date.now()}`, courseId: c.file.id, courseName: c.file.name,
-      startedAt: resume?.startedAt ?? new Date().toISOString(), startDistance: start, demo, laps, ftp: resume?.ftp ?? settings.ftp,
+      startedAt: resume?.startedAt ?? new Date().toISOString(), startDistance: start, ...(finishDistance && { finishDistance }), demo, laps, ftp: resume?.ftp ?? settings.ftp,
       ...(plan && { pacing: { effort, seconds: Math.round(plan.seconds) } }),
     },
   });
@@ -598,6 +694,7 @@ function summary(ride: Ride, saved: boolean, note: string, close: () => void, re
   const el = h('section', { class: 'panel' },
     h('div', {},
       h('h2', {}, ride.finished ? `${ride.courseName} finished${ride.finish ? ` in ${fmt.time(ride.finish.seconds)}` : ''}` : ride.courseName),
+      partOf(ride, c) && !ride.workout ? h('p', {}, `Part of the course, ${partText(partOf(ride, c)!)}`) : null,
       h('p', { class: 'small' }, new Date(ride.startedAt).toLocaleString(undefined, { dateStyle: 'full', timeStyle: 'short' }))),
     h('div', { class: 'stats' },
       stat(fmt.dist(ride.distance), fmt.distUnit()), stat(fmt.time(ride.seconds), 'ride time'),
@@ -635,9 +732,10 @@ function summary(ride: Ride, saved: boolean, note: string, close: () => void, re
     h('div', { class: 'row' },
       retry ? h('button', { class: 'primary', onClick: retry }, 'Try saving again') : null,
       h('button', { class: retry ? '' : 'primary', onClick: close }, 'Done'),
-      c && saved && !ride.finished && !ride.workout && to > 100 && to < c.lapLength * c.maxLaps - 500 ? h('button', { onClick: () => {
+      c && saved && !ride.finished && !ride.workout && to > 100 && to < finishOf(c, ride.laps ?? c.maxLaps, ride.finishDistance) - SHORTEST ? h('button', { onClick: () => {
         selectCourse(c);
-        choice.start = Math.floor(to / 100) * 100;
+        choice.laps = Math.min(c.maxLaps, ride.laps ?? choice.laps);
+        choose(c, sectionBetween(Math.floor(to / 100) * 100, ride.finishDistance ?? Infinity, c.lapLength * choice.laps));
         close();
         go('ride');
       } }, `Start a ride from ${fmt.distU(to)}`) : null,
@@ -662,20 +760,29 @@ function raceResult({ level, riders, results, entries, season }: RaceRecord, dem
         h('td', {}, i ? fmt.gap(r.seconds - results[0].seconds) : ''), h('td', {}, r.wkg.toFixed(1))))))));
 }
 
-/** Your place among earlier rides of the whole route, when this one went from start to finish. */
+/** Your place among earlier rides of the whole route, or of the same part of it, when this one reached its finish. */
 function routeResult(ride: Ride, c: Course | undefined): HTMLElement | null {
   if (!c) return null;
+  const part = partOf(ride, c);
+  if (part) {
+    if (ride.workout || ride.demo || !ride.finish || ride.turned) return null;
+    const board = sectionTimes(rides, { id: c.file.id, lapLength: c.lapLength, isLoop: c.isLoop }, part);
+    return timeResult('This part of the course', ride.finish.seconds, board, ride, 'Your first time for this part.', () => showPart(c, part, board, ride.id));
+  }
   const mine = [...routeTimes([ride], { id: c.file.id, lapLength: c.lapLength })][0];
   if (!mine) return null;
   const [laps] = mine;
   const board = routeTimes(rides, { id: c.file.id, lapLength: c.lapLength }).get(laps) ?? [];
+  return timeResult(`Whole route${c.maxLaps > 1 ? `, ${lapsText(laps)}` : ''}`, mine[1][0].seconds, board, ride, 'Your first time for this route.', () => showRoute(c, laps, board, ride.id));
+}
+
+function timeResult(what: string, seconds: number, board: BoardEntry[], ride: Ride, first: string, showAll: () => void): HTMLElement {
   const before = board.filter((e) => e.startedAt < ride.startedAt);
-  const { seconds } = mine[1][0];
   const gap = before.length ? seconds - before[0].seconds : 0;
   return h('div', { class: 'workout-result' },
-    h('strong', {}, `Whole route${c.maxLaps > 1 ? `, ${lapsText(laps)}` : ''}: ${fmt.time(seconds)}`),
-    h('p', {}, !before.length ? 'Your first time for this route.' : gap < 0 ? `A new best, by ${fmt.time(-gap)}.` : `${fmt.time(gap)} off your best at the time.`),
-    board.length ? h('button', { onClick: () => showRoute(c, laps, board, ride.id) }, 'All your times') : null);
+    h('strong', {}, `${what}: ${fmt.time(seconds)}`),
+    h('p', {}, !before.length ? first : gap < 0 ? `A new best, by ${fmt.time(-gap)}.` : `${fmt.time(gap)} off your best at the time.`),
+    board.length ? h('button', { onClick: showAll }, 'All your times') : null);
 }
 
 const SUGGEST_DAYS = 42;
@@ -874,11 +981,15 @@ async function pairBle(kind: SavedDevice['kind']): Promise<void> {
 /* ---------- history and settings ---------- */
 
 function historyTab(): HTMLElement {
+  const inPart = (r: RideWithEfforts) => {
+    const part = partOf(r, courses.find((c) => c.file.id === r.courseId));
+    return part ? `, ${partText(part)}` : '';
+  };
   if (!rides.length) return h('p', { class: 'empty' }, 'Your rides will be listed here once you have finished one.');
   return h('div', { class: 'history-layout' }, rides.some((r) => !r.demo) ? trainingView(rides, settings.ftp, settings.weeklyGoal, (weeklyGoal) => void save({ weeklyGoal }).then(render)) : null, h('h2', {}, 'All rides'), h('table', {},
     h('thead', {}, h('tr', {}, ...['Date', 'Course', 'Distance', 'Time', 'Climbed', 'kJ', 'Avg watts', 'Avg bpm', ''].map((t) => h('th', {}, t)))),
     h('tbody', {}, ...rides.map((r) => h('tr', {},
-      h('td', {}, fmt.date(r.startedAt)), h('td', {}, `${r.workout ? `${r.workout.name}, ` : ''}${r.courseName}${r.race?.results ? `, race: ${fmt.place(r.race.results.findIndex((x) => x.you) + 1)} of ${r.race.results.length}` : ''}${r.demo ? ' (no trainer)' : ''}`),
+      h('td', {}, fmt.date(r.startedAt)), h('td', {}, `${r.workout ? `${r.workout.name}, ` : ''}${r.courseName}${r.workout ? '' : inPart(r)}${r.race?.results ? `, race: ${fmt.place(r.race.results.findIndex((x) => x.you) + 1)} of ${r.race.results.length}` : ''}${r.demo ? ' (no trainer)' : ''}`),
       h('td', {}, fmt.distU(r.distance)), h('td', {}, fmt.time(r.seconds)), h('td', {}, fmt.height(r.ascent)),
       h('td', {}, Math.round(r.kilojoules).toLocaleString()), h('td', {}, String(r.avgPower)), h('td', {}, r.avgHr ? String(r.avgHr) : '--'),
       h('td', { class: 'row' },
