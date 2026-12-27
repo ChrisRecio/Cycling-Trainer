@@ -593,7 +593,7 @@ function offerToContinue({ ride, run }: RecoveredRide): void {
       h('button', { onClick: () => d.close() }, possible ? 'Leave it there' : 'OK')));
   d.addEventListener('close', () => {
     d.remove();
-    void window.api.recoveredSeen();
+    void window.api.recoveredSeen(carryingOn);
     if (!carryingOn) void planDone(ride);
   });
   document.body.append(d);

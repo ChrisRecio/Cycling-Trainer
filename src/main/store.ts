@@ -8,6 +8,7 @@ import { heartDrift } from '../shared/drift';
 import { encodeFit } from '../shared/fit';
 import { cleanProgress, type PlanProgress } from '../shared/plans';
 import { PACE_RANGE } from '../shared/pace';
+import { RaceField } from '../shared/race';
 import { cleanConditions } from '../shared/raceDay';
 import { cleanFuel } from '../shared/rehearsal';
 import { cleanLook } from '../shared/riderLook';
@@ -181,7 +182,8 @@ export class Store {
         const ride = cutOff?.ride;
         // A ride that was carried on may already be saved with more in it than its new log.
         const known = ride ? this.ride(ride.id)?.samples.t.length ?? 0 : 0;
-        if (ride && ride.samples.t.length > known && this.saveRide(ride)) found.push(cutOff!);
+        // With nothing new it was cut off again before it got going, and can still be carried on.
+        if (ride && ride.samples.t.length >= known && (ride.samples.t.length === known || this.saveRide(ride))) found.push(cutOff!);
         patiently(() => fs.rmSync(p, { force: true }));
       } catch (e) {
         console.error(`Could not recover ${f}, so it stays for the next start:`, e);
@@ -208,7 +210,14 @@ export class Store {
     const file = this.courses().find((c) => c.id === header!.courseId);
     const course = file && asRidden(openCourse(file), header);
     if (run) header = { ...header, workout: WorkoutRun.restore(run).record() };
-    const ride = summarize(header, samples, efforts, (d) => course?.elevation(d) ?? 0, course && header.laps ? finishOf(course, header.laps, header.finishDistance) : Infinity);
+    const finish = course && header.laps ? finishOf(course, header.laps, header.finishDistance) : Infinity;
+    const ride = summarize(header, samples, efforts, (d) => course?.elevation(d) ?? 0, finish);
+    if (course && ride.race && ride.finish) {
+      // The same riders again, because nobody may come back to this ride.
+      const { riderKg, bikeKg, cda, crr, ftp, drafting } = this.settings();
+      const field = new RaceField({ ...ride.race, course, start: ride.startDistance, finish, body: { riderKg, bikeKg, cda, crr }, ftp: ride.ftp ?? ftp, drafting });
+      ride.race = { ...ride.race, results: field.results(ride.finish) };
+    }
     return { ride, run };
   }
 

@@ -1,6 +1,6 @@
 /** Routes drawn on a map: the tile arithmetic, heights from tiles, and the finished course. */
 import { haversine, type CourseFile } from './course';
-import { evenly, round, smooth } from './gpx';
+import { closes, evenly, round, smooth } from './gpx';
 
 export type LonLat = [number, number];
 
@@ -64,7 +64,7 @@ export function drawnPoints(legs: Leg[]): LonLat[] {
 export const ATTRIBUTION = 'Road and map: © OpenStreetMap contributors. Heights: Terrain Tiles, with data from USGS, NASA, NOAA, EU-DEM and others.';
 
 export function drawnCourse(points: LonLat[], heights: number[], name: string, id: string): CourseFile {
-  const z = smooth(closeGaps(heights, BRIDGE), SMOOTH);
+  const z = smooth(closeGaps(heights, BRIDGE), SMOOTH, closes(points, heights));
   return {
     id, name: name.trim().slice(0, 80) || 'My route', location: 'Drawn by you', laps: 10, theme: 'adirondack', markers: [], roads: [],
     attribution: ATTRIBUTION, points: points.map(([lon, lat], i) => [round(lon, 6), round(lat, 6), round(z[i], 2)]),

@@ -212,17 +212,21 @@ export class Ghost {
   readonly finalDistance: number;
 
   constructor(readonly ride: Pick<Ride, 'samples' | 'startedAt'>, startDistance: number) {
-    // Up to where the rider turned round to cool down.
-    const back = ride.samples.d.findIndex((x, i, d) => i > 0 && x < d[i - 1]);
-    const d = this.d = back < 0 ? ride.samples.d : ride.samples.d.slice(0, back);
+    const d = this.d = Ghost.wayOut(ride);
     const t = this.t = ride.samples.t.slice(0, d.length);
     if (!Ghost.covers(ride, startDistance)) throw new Error('That ride does not pass your start point.');
     this.t0 = interpolate(d, t, startDistance);
     this.finalDistance = d[d.length - 1];
   }
 
+  /** Up to where the rider turned round to cool down. */
+  private static wayOut({ samples: { d } }: Pick<Ride, 'samples'>): number[] {
+    const back = d.findIndex((x, i) => i > 0 && x < d[i - 1]);
+    return back < 0 ? d : d.slice(0, back);
+  }
+
   static covers(ride: Pick<Ride, 'samples'>, startDistance: number): boolean {
-    const { d } = ride.samples;
+    const d = Ghost.wayOut(ride);
     return d.length > 1 && d[0] <= startDistance + 20 && d[d.length - 1] > startDistance + 20;
   }
 

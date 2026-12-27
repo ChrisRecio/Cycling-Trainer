@@ -155,6 +155,14 @@ try {
   ({ app, page } = await open());
   await until('ride 6 sent after closing early', async () => await stateOf(page, 'ride-6') === 'sent');
 
+  // A ride that was cut off and is left at that goes too.
+  await app.close();
+  const { samples, efforts, ...header } = ride('ride-7', 7);
+  fs.writeFileSync(path.join(dir, 'data', 'ride-in-progress.jsonl'), `${JSON.stringify({ header })}\n${JSON.stringify({ rows: samples, efforts })}\n`);
+  ({ app, page } = await open());
+  await page.getByRole('button', { name: 'Leave it there' }).click();
+  await until('ride 7 sent after being cut off', async () => await stateOf(page, 'ride-7') === 'sent');
+
   // Signing out forgets the session.
   await tab(page, 'Settings');
   await page.getByRole('button', { name: 'Sign out' }).click();

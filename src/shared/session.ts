@@ -283,7 +283,7 @@ export class RideSession {
 
   toRide(): Ride {
     const ride = summarize({ ...this.opts.header, ...(this.workout && { workout: this.workout.record() }), ...(this.opts.race && { race: this.opts.race }), ...(this.trail && { route: this.trail.route(this.distance) }) }, this.samples, this.timer.efforts, (d) => this.course.elevation(d), this.line);
-    if (ride.race && ride.finish) ride.race = { ...ride.race, results: this.race!.results({ seconds: ride.finish.seconds, wkg: round(ride.finish.avgPower / this.opts.body.riderKg, 2) }) };
+    if (ride.race && ride.finish) ride.race = { ...ride.race, results: this.race!.results(ride.finish) };
     return ride;
   }
 }

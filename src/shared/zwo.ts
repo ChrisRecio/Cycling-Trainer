@@ -1,4 +1,4 @@
-import { cleanWorkout, MAX_STEPS, type Step, type Target, type Workout } from './workout';
+import { cleanWorkout, MAX_STEPS, splitStep, type Step, type Target, type Workout } from './workout';
 
 /** Reads Zwift workout files (.zwo). Powers in them are shares of FTP, so 0.75 means 75%. */
 
@@ -26,7 +26,7 @@ export function parseZwo(xml: string, fallbackName: string, id: string): Workout
     const kind = m[1].toLowerCase();
     if (IGNORED.has(kind)) continue;
     const attrs = new Map([...m[2].matchAll(/([\w:-]+)\s*=\s*(?:"([^"]*)"|'([^']*)')/g)].map((a) => [a[1].toLowerCase(), Number(a[2] ?? a[3])]));
-    steps.push(step(kind, m[1], attrs));
+    steps.push(...splitStep(step(kind, m[1], attrs)));
   }
   if (!steps.length) throw new Error('This file has no workout steps.');
   if (steps.length > MAX_STEPS) throw new Error(`This workout has more than ${MAX_STEPS} steps.`);

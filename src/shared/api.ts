@@ -146,7 +146,7 @@ export interface Api {
   /** The ride that was cut off last time and has since been saved. Answers once. */
   recovered(): Promise<RecoveredRide | null>;
   /** The rider has answered, so it is not offered again. */
-  recoveredSeen(): Promise<void>;
+  recoveredSeen(carryOn: boolean): Promise<void>;
   /** The window is closing and the rider chose to end the ride. */
   onEndRide(fn: () => void): void;
   updateStatus(): Promise<UpdateStatus>;

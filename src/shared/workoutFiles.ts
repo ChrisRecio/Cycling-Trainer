@@ -1,5 +1,5 @@
 import { readFit } from './fitRead';
-import { cleanWorkout, MAX_STEPS, STEP_SECONDS, type Step, type Target, type Workout } from './workout';
+import { cleanWorkout, MAX_STEPS, splitStep, STEP_SECONDS, type Step, type Target, type Workout } from './workout';
 import { parseZwo } from './zwo';
 
 /** Kinds of workout file that can be imported. */
@@ -117,7 +117,7 @@ export function parseFitWorkout(bytes: Uint8Array, fallbackName: string, id: str
 const same = (a: Target | null, b: Target | null) => a?.unit === b?.unit && a?.value === b?.value;
 
 function build(pieces: Piece[], about: Pick<Workout, 'id' | 'name' | 'description'>): Workout {
-  const steps = toSteps(joined(pieces));
+  const steps = toSteps(joined(pieces)).flatMap(splitStep);
   if (!steps.length) throw new Error('This file has no workout steps.');
   if (steps.length > MAX_STEPS) throw new Error(`This workout has more than ${MAX_STEPS} steps.`);
   return cleanWorkout({ ...about, steps });
