@@ -1,0 +1,27 @@
+:root { color-scheme: dark; font: 17px/1.35 system-ui, sans-serif; color: #edf3ea; background: #10201d; }
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0; padding: max(1rem, env(safe-area-inset-top)) 1rem max(1rem, env(safe-area-inset-bottom)); max-width: 34rem; margin-inline: auto; }
+h1 { font-size: 1.4rem; margin: 0; }
+p { margin: 0; }
+#news { background: #3a2a22; border-radius: 8px; padding: .7rem 1rem; margin-bottom: 1rem; }
+form, #idle { display: grid; gap: 1rem; margin-top: 15vh; }
+input { font: inherit; font-size: 2rem; letter-spacing: .3em; text-align: center; color: inherit; background: #23413a; border: 1px solid #35574e; border-radius: 10px; padding: .6rem; width: 100%; }
+button { font: inherit; font-size: 1.15rem; font-weight: 600; color: inherit; background: #23413a; border: 1px solid #35574e; border-radius: 12px; min-height: 4.4rem; padding: .5rem; touch-action: manipulation; user-select: none; -webkit-user-select: none; }
+button:active { background: #35574e; }
+button:focus-visible, input:focus-visible { outline: 3px solid #ffc22e; outline-offset: 2px; }
+.main { background: #ffc22e; border-color: #ffc22e; color: #1d1a08; }
+.main:active { background: #e0a714; }
+.wide { grid-column: 1 / -1; }
+#ride { display: grid; gap: 1rem; }
+.numbers { display: grid; grid-template-columns: repeat(3, 1fr); gap: .6rem 1rem; }
+.numbers div { display: grid; align-content: start; }
+.numbers b { font-size: 1.3rem; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.numbers span, #goal span { color: #a9bfb3; font-size: .9rem; }
+.numbers .big { grid-column: 1 / -1; display: flex; align-items: baseline; gap: .6rem; }
+.numbers .big b { font-size: 4rem; line-height: 1; color: #ffc22e; }
+#goal { background: #19302b; border-radius: 12px; padding: .8rem 1rem; display: grid; grid-template-columns: 1fr auto; align-items: baseline; }
+#goal b { font-size: 1.5rem; color: #ffc22e; }
+#goal span { grid-column: 1 / -1; }
+#buttons { display: grid; grid-template-columns: 1fr 1fr; gap: .7rem; }
+#sure { position: fixed; inset: auto 0 0; background: #19302b; border-top: 1px solid #35574e; padding: 1.2rem 1rem max(1.2rem, env(safe-area-inset-bottom)); display: grid; gap: .7rem; }
