@@ -254,19 +254,37 @@ try {
   const [own] = await page.evaluate(() => window.api.workouts());
   assert.deepEqual([own.name, own.steps.map((s) => s.kind).join()], ['Tuesday', 'warmup,intervals,steady,cooldown']);
 
-  // Import a Zwift workout beside a broken file, then start a plan.
+  // Import two workouts beside a broken file, then start a plan.
   const files = { good: '<workout_file><name>From Zwift</name><workout><SteadyState Duration="600" Power="0.8"/></workout></workout_file>', bad: '<gpx/>' };
+  fs.writeFileSync(path.join(dir, 'percent.mrc'), '[COURSE HEADER]\nMINUTES PERCENT\n[END COURSE HEADER]\n[COURSE DATA]\n0 70\n12 70\n[END COURSE DATA]');
   for (const [name, text] of Object.entries(files)) fs.writeFileSync(path.join(dir, `${name}.zwo`), text);
   await app.evaluate(({ dialog }, filePaths) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths }); },
-    Object.keys(files).map((n) => path.join(dir, `${n}.zwo`)));
-  await page.getByRole('button', { name: 'Import Zwift workouts' }).click();
-  await page.getByText('1 imported. These could not be read: bad: This is not a Zwift workout file.').waitFor();
+    [...Object.keys(files).map((n) => path.join(dir, `${n}.zwo`)), path.join(dir, 'percent.mrc')]);
+  await page.getByRole('button', { name: 'Import workouts' }).click();
+  await page.getByText('2 imported. These could not be read: bad: This is not a Zwift workout file.').waitFor();
   await page.getByRole('button', { name: 'OK' }).click();
   await page.getByText('10 min at 80% (200 W)').waitFor();
   await page.getByRole('button', { name: /^Raise your FTP/ }).click();
   await page.getByRole('button', { name: 'Start plan' }).click();
   await page.getByLabel('Week 1, Sweet spot 3 × 10 done').check();
   await page.getByText('Week 1 of 6, 1 of 18 rides done').waitFor();
+  // Bring the first ride forward to today, a day at a time.
+  const firstDay = () => page.evaluate(async () => {
+    const [y, m, d] = (await window.api.plan()).days['1.1'].split('-').map(Number);
+    const now = new Date();
+    return Math.round((new Date(y, m - 1, d) - new Date(now.getFullYear(), now.getMonth(), now.getDate())) / 86400_000);
+  });
+  const earlier = page.getByRole('button', { name: 'Ramp FTP test, a day earlier' });
+  const weekday = (new Date().getDay() + 6) % 7;
+  let week = 0; // the one on screen
+  for (let left = await firstDay(); left > 0; left--) {
+    for (const to = Math.floor((weekday + left) / 7); week !== to; week += Math.sign(to - week)) {
+      await page.getByRole('button', { name: to > week ? 'The week after' : 'The week before' }).click();
+    }
+    await earlier.click();
+    while ((await firstDay()) >= left) await new Promise((r) => { setTimeout(r, 50); });
+  }
+  if (week) await page.getByRole('button', { name: 'The week before' }).click();
   await shot(page, 'plan');
   await page.getByRole('navigation').getByRole('button', { name: 'Ride', exact: true }).click();
   await page.getByText('Next in your plan, Raise your FTP, week 1.').waitFor();
@@ -308,6 +326,8 @@ try {
   await page.getByText(/steps within 5% of the target/).waitFor();
   await page.getByText('Every step').click();
   await shot(page, 'ramp-summary');
+  await page.getByText(/^Your best in six weeks for .*1 min/).scrollIntoViewIfNeeded();
+  await shot(page, 'power-curve');
   assert.deepEqual((await page.evaluate(() => window.api.plan())).done, ['1.1', '1.2']);
   assert.equal((await page.evaluate(() => window.api.settings())).ftp, 260);
   await page.getByRole('button', { name: 'Go back to 250 W' }).click();

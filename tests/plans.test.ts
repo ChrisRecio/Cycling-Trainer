@@ -3,7 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { Store } from '../src/main/store';
-import { afterWorkout, cleanProgress, PLANS, ridesThisWeek, type PlanProgress } from '../src/shared/plans';
+import { addDays, afterWorkout, cleanProgress, layOut, mondayOf, moveRide, PLANS, putOff, ridesLeft, ridesMissed, ridesThisWeek, tick, type PlanProgress } from '../src/shared/plans';
 import { WorkoutRun } from '../src/shared/workout';
 import { LIBRARY } from '../src/shared/workoutLibrary';
 import { parseZwo } from '../src/shared/zwo';
@@ -68,6 +68,55 @@ describe('training plans', () => {
     for (let i = 0; i < 40 && ridesThisWeek(p).length; i++) p = afterWorkout(p, ridesThisWeek(p)[0].workoutId);
     expect(p.done).toHaveLength(18);
     expect(ridesThisWeek(p)).toEqual([]);
+  });
+
+  describe('on days', () => {
+    const start = (from: string, done: string[] = []) => layOut({ planId: 'first-month', done }, [5, 1, 3], from);
+
+    it('lays rides out on the chosen days, a plan week to a calendar week', () => {
+      const p = start('2026-12-28'); // a Monday
+      expect(p.weekdays).toEqual([1, 3, 5]);
+      expect(['1.1', '1.2', '1.3', '2.1', '4.3'].map((k) => p.days![k])).toEqual(['2026-12-29', '2026-12-31', '2027-01-02', '2027-01-05', '2027-01-23']);
+      // From Thursday there is no room for three rides, so the plan begins next Monday.
+      expect(start('2026-12-31').days!['1.1']).toBe('2027-01-05');
+      expect(start('2026-12-31', ['1.1']).days).toMatchObject({ 1.2: '2026-12-31', 1.3: '2027-01-02', 2.1: '2027-01-05' });
+      expect(mondayOf('2027-01-03')).toBe('2026-12-28');
+      expect(addDays('2027-03-27', 2)).toBe('2027-03-29');
+    });
+
+    it('goes by the calendar once rides are moved', () => {
+      const p = moveRide(start('2026-12-28'), '1.3', '2026-12-28');
+      expect(ridesLeft(p)[0].key).toBe('1.3');
+      expect(ridesMissed(p, '2026-12-30').map((r) => r.key)).toEqual(['1.3', '1.1']);
+      const later = layOut(p, p.weekdays!, '2026-12-30');
+      expect(ridesMissed(later, '2026-12-30')).toEqual([]);
+      expect(later.days!['1.1']).toBe('2027-01-05');
+    });
+
+    it('pushes along whatever is on the day a ride is put off to', () => {
+      const p = putOff(moveRide(start('2026-12-28'), '1.2', '2026-12-30'), '1.1', '2026-12-30');
+      expect(['1.1', '1.2', '1.3'].map((k) => p.days![k])).toEqual(['2026-12-30', '2026-12-31', '2027-01-02']);
+    });
+
+    it('ticks off the ride of the day and shows it on the day it was done', () => {
+      const p = moveRide(start('2026-12-28'), '2.1', '2026-12-28'); // endurance-45 is also ride 1.3
+      const done = afterWorkout(p, 'endurance-45', '2026-12-28');
+      expect(done.done).toEqual(['2.1']);
+      const early = afterWorkout(start('2026-12-28'), 'recovery-30', '2026-12-28');
+      expect([early.done, early.days!['1.1']]).toEqual([['1.1'], '2026-12-28']);
+    });
+
+    it('shows a ride ticked ahead of its day as done today', () => {
+      const p = tick(start('2026-12-28'), '1.2', '2026-12-28');
+      expect([p.done, p.days!['1.2']]).toEqual([['1.2'], '2026-12-28']);
+      expect(tick(p, '1.2', '2026-12-28').done).toEqual([]);
+    });
+
+    it('drops days that make no sense', () => {
+      expect(cleanProgress({ planId: 'first-month', done: [], weekdays: [0, 2, 2, 4], days: { 1.1: '2026-12-28', 1.2: 'soon', 9.9: '2026-12-28' } }))
+        .toEqual({ planId: 'first-month', done: [], weekdays: [0, 2, 4], days: { 1.1: '2026-12-28' } });
+      expect(cleanProgress({ planId: 'first-month', done: [], weekdays: [1] })).toEqual({ planId: 'first-month', done: [] });
+    });
   });
 
   it('keeps its place between starts and ignores damage', () => {

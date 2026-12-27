@@ -1,13 +1,7 @@
-import { GOAL_MAX, goalProgress, trainingHistory, ZONES, type HistoryRide, type WeeklyGoal } from '../../shared/training';
-import { fmt, h, numberInput } from './dom';
+import { bestCurve, curveBefore, GOAL_MAX, goalProgress, trainingHistory, ZONES, type HistoryRide, type WeeklyGoal } from '../../shared/training';
+import { fmt, h, numberInput, svg } from './dom';
+import { curveChart } from './powerCurve';
 
-const NS = 'http://www.w3.org/2000/svg';
-function svg(tag: string, props: Record<string, string | number>, ...children: (Node | string)[]): SVGElement {
-  const el = document.createElementNS(NS, tag);
-  for (const [k, v] of Object.entries(props)) el.setAttribute(k, String(v));
-  el.append(...children);
-  return el;
-}
 const day = (d: Date) => d.toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
 const hours = (s: number) => `${Math.floor(Math.round(s / 60) / 60)}:${String(Math.round(s / 60) % 60).padStart(2, '0')} h`;
 /** Kilometres in a goal are shown in the rider's own unit. */
@@ -58,6 +52,7 @@ export function trainingView(rides: HistoryRide[], ftp: number, goal: WeeklyGoal
   h('i', { style: `height:${(w.seconds / most) * 100}%` }),
   h('span', {}, w === week ? 'This week' : (t.weeks.length - 1 - i) % 2 ? '' : day(w.start)))));
 
+  const ever = bestCurve(rides.filter((r) => !r.demo).map((r) => r.stats.curve));
   const zoneTop = Math.max(1, ...t.zoneSeconds);
   return h('div', { class: 'training' },
     h('section', { class: 'panel wide' },
@@ -70,6 +65,7 @@ export function trainingView(rides: HistoryRide[], ftp: number, goal: WeeklyGoal
     h('section', { class: 'panel' }, h('h3', {}, 'Fitness and fatigue'), trend(t.trend),
       h('p', { class: 'small' }, 'Fitness follows your training load over about six weeks, fatigue over about one. An hour as hard as you can hold is a load of 100.')),
     h('section', { class: 'panel' }, h('h3', {}, 'Best power'),
+      ever.length ? curveChart([{ name: 'Ever', kind: 'before', watts: ever }, { name: 'Last 6 weeks', kind: 'ride', watts: curveBefore(rides, new Date().toISOString()) }]) : null,
       h('table', {}, h('thead', {}, h('tr', {}, ...['', 'Last 6 weeks', 'Ever', 'Set on'].map((x) => h('th', {}, x)))),
         h('tbody', {}, ...t.best.map((b) => h('tr', {}, h('td', {}, LENGTH[b.seconds]),
           h('td', {}, b.recent ? `${b.recent.watts} W` : '--'), h('td', {}, b.ever ? `${b.ever.watts} W` : '--'),

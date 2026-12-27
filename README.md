@@ -61,11 +61,11 @@ While you ride one, the up and down arrows make the rest of it harder or easier 
 
 **Build a workout** puts together warm-ups, steady blocks, intervals, cool-downs and free riding. **Copy and edit** starts from a library workout.
 
-**Import Zwift workouts** reads `.zwo` files, one or many at a time. On-screen messages and cadence targets in them are left out, and an FTP test inside one does not change your FTP.
+**Import workouts** reads `.zwo`, `.erg`, `.mrc` and `.fit` workout files, one or many at a time. On-screen messages and cadence targets in them are left out, and an FTP test inside one does not change your FTP. Watts in an `.erg` file become percentages when the file names the FTP they were written for. In a `.fit` workout, a power range becomes its middle and a step that ends with the lap button lasts 5 minutes; steps by distance or heart rate cannot be read.
 
-The library has 41 workouts, from recovery spins to sprints. After a workout, the ride summary sets the power you rode in each step beside what it asked for.
+The library has 41 workouts, from recovery spins to sprints. After a workout, the ride summary sets the power you rode in each step beside what it asked for. After any ride, the power curve shows the best power you held for each length of time against the six weeks before.
 
-**Training plans** put the library in order over four to eight weeks, with three rides a week and no fixed dates. A ride is ticked off when you finish its workout on the trainer, even if you skip the cool-down. Skipping more than a quarter of the workout leaves it open.
+**Training plans** put the library in order over four to eight weeks, with three rides a week. Choose your three days, and the plan page shows each week as a calendar. Drag a ride to another day, or use its arrows. If you miss some, **Carry on from today** lays out the rest again. After a hard day the **Ride** page suggests an easy ride and offers to move the plan's hard ride to tomorrow. A ride is ticked off when you finish its workout on the trainer, even if you skip the cool-down. Skipping more than a quarter of the workout leaves it open.
 
 Two tests set your FTP for you:
 
