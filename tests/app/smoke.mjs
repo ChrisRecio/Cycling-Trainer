@@ -95,7 +95,7 @@ try {
   await page.getByLabel('Weather').selectOption('rain');
   // Draw only when asked. Without a graphics card the frame loop would keep the machine busy for minutes.
   await page.evaluate(() => { window.requestAnimationFrame = () => 0; });
-  await page.getByRole('button', { name: 'Try without a trainer' }).click();
+  await page.getByRole('button', { name: 'Try without a trainer' }).click({ timeout: 120000 }); // building the course holds the page up
   await page.locator('section.ride canvas').first().waitFor({ timeout: 120000 });
 
   // Ride two minutes at once instead of waiting for them.
@@ -277,7 +277,7 @@ try {
   await group('FTP tests');
   await page.getByText('Ramp FTP test').first().click();
   await shot(page, 'ramp');
-  await page.getByRole('button', { name: 'Try without a trainer' }).click();
+  await page.getByRole('button', { name: 'Try without a trainer' }).click({ timeout: 120000 }); // building the course holds the page up
   await page.locator('section.ride .workout-progress').waitFor({ timeout: 120000 });
   assert.equal(await page.locator('.pace-card').count(), 0, 'a workout sets the power, not a pace group');
   const loads = await page.evaluate(() => {
@@ -344,6 +344,6 @@ try {
     await gone; // it may still be writing its files
   }
   else await app.close();
-  fs.rmSync(dir, { recursive: true, force: true });
+  fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
 }
 process.exit(failed ? 1 : 0);
