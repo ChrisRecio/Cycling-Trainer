@@ -112,6 +112,25 @@ th, td { padding: .55rem .8rem .55rem 0; border-bottom: 1px solid var(--line); }
 td.gold { color: var(--gold); }
 .summary .panel { max-width: 960px; margin: 2vh auto; justify-items: stretch; }
 .stats { display: grid; grid-template-columns: repeat(5, auto); justify-content: space-between; gap: 1rem 2rem; }
+
+.day-picker { display: flex; align-items: center; gap: .9rem; flex-wrap: wrap; }
+.calendar { display: grid; gap: .6rem; }
+.calendar-head { display: flex; align-items: center; gap: .7rem; }
+.calendar-head > button { padding: .2rem .7rem; }
+.missed-note { margin-left: auto; display: flex; align-items: center; gap: .7rem; }
+.days { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: .5rem; }
+.day { background: var(--panel); border: 1px solid transparent; border-radius: 8px; padding: .5rem; min-height: 7.2rem; display: grid; align-content: start; gap: .4rem; }
+.day > span { color: var(--soft); font-size: .88rem; }
+.day.now { border-color: var(--gold); }
+.day.over { background: var(--raised); }
+.day-ride { background: var(--raised); border-radius: 6px; padding: .4rem .5rem; display: grid; gap: .35rem; cursor: grab; }
+.day-ride .plain { text-align: left; background: none; border: 0; padding: 0; font-weight: 600; font-size: .92rem; }
+.day-ride .row { gap: .3rem; }
+.day-ride .row button { padding: .05rem .55rem; }
+.day-ride.done { cursor: default; opacity: .7; }
+.day-ride.done > span { color: var(--good); font-size: .85rem; }
+.day-ride.missed { outline: 1px solid #ff9c80; }
+
 .traces { display: grid; gap: .8rem; }
 .traces figure { margin: 0; }
 .traces figcaption { display: flex; justify-content: space-between; margin-bottom: .25rem; }
@@ -302,3 +321,15 @@ section.ride { position: fixed; inset: 0; overflow: hidden; }
 .step-results td.good { color: var(--good); }
 .step-results td.low { color: #ff9c80; }
 .step-results td.high { color: #8fe9ff; }
+.power-curve { display: grid; gap: .5rem; }
+.curve-head { display: flex; justify-content: space-between; gap: 1rem; }
+.curve-head span { color: var(--gold); font-size: .92rem; }
+.curve .plot, .curve .marks { position: relative; margin-left: 3.4rem; }
+.curve svg { height: 170px; }
+.trend .ride { stroke: var(--gold); }
+.trend .before { stroke: #3f9fd1; }
+.legend .ride::before, .legend .before::before { content: ""; display: inline-block; width: .9rem; height: 3px; margin-right: .45rem; vertical-align: middle; background: var(--gold); }
+.legend .before::before { background: #3f9fd1; }
+.curve .level { position: absolute; right: 100%; padding-right: .6rem; transform: translateY(-50%); white-space: nowrap; color: var(--soft); font-size: .8rem; }
+.curve .marks { height: 1.3rem; color: var(--soft); font-size: .8rem; }
+.curve .marks span { position: absolute; white-space: nowrap; }

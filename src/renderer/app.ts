@@ -23,6 +23,7 @@ import { RouteMap } from './ui/routeMap';
 import { remotePanel, startRemote } from './ui/remote';
 import { RiderPreview } from './ui/riderPreview';
 import { RideScreen } from './ui/rideScreen';
+import { rideCurve } from './ui/powerCurve';
 import { goalText, trainingView } from './ui/training';
 import { WorkoutsTab } from './ui/workouts';
 import { loadWorld, type WorldAssets } from './world/world';
@@ -379,11 +380,14 @@ function profileCard(): HTMLElement {
 function todayCard(): HTMLElement | null {
   const next = workouts.nextInPlan();
   if (!next && !rides.some((r) => !r.demo)) return null;
-  const s = suggestRide(rides, settings.ftp, next && { workoutId: next.workout.id, plan: `${next.plan}, week ${next.week}` });
+  const s = suggestRide(rides, settings.ftp, next && { workoutId: next.workout.id, plan: `${next.plan}, week ${next.week}`, day: next.day });
   const workout = LIBRARY.find((w) => w.id === s.workoutId);
   return h('div', { class: 'panel plan-next' },
     h('span', {}, 'Today: ', h('b', {}, workout?.name ?? 'Rest'), `. ${s.reason}`),
-    workout ? h('button', { onClick: () => { workouts.open(workout.id); go('workouts'); } }, 'Open workout') : null);
+    h('div', { class: 'row' },
+      s.putOff ? h('button', { onClick: () => void workouts.putOffNext() }, `Move ${next!.workout.name} to tomorrow`) : null,
+      next?.day ? h('button', { onClick: () => { workouts.showPlan(); go('workouts'); } }, 'Your week') : null,
+      workout ? h('button', { onClick: () => { workouts.open(workout.id); go('workouts'); } }, 'Open workout') : null));
 }
 
 /** Offer to carry on a ride that a crash or power cut ended. It is already saved as it stands. */
@@ -580,6 +584,7 @@ function summary(ride: Ride, saved: boolean, note: string, close: () => void, re
     ftpSuggestion(ride),
     saved && !ride.demo ? goalLine(ride) : null,
     ride.workout?.steps?.length ? stepResults(ride.workout.steps, charts) : null,
+    rideCurve(ride, rides),
     figures,
     ride.efforts.length ? h('table', {},
       h('thead', {}, h('tr', {}, ...['Segment', 'Lap', 'Time', 'Against your best', 'Leaderboard'].map((t) => h('th', {}, t)))),

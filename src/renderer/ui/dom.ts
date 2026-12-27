@@ -14,6 +14,14 @@ export function h<K extends keyof HTMLElementTagNameMap>(tag: K, props: Props = 
   return el;
 }
 
+const NS = 'http://www.w3.org/2000/svg';
+export function svg(tag: string, props: Record<string, string | number>, ...children: (Node | string)[]): SVGElement {
+  const el = document.createElementNS(NS, tag);
+  for (const [k, v] of Object.entries(props)) el.setAttribute(k, String(v));
+  el.append(...children);
+  return el;
+}
+
 const KM_PER_MI = 1.609344;
 let imperial = false;
 export function setUnits(units: 'metric' | 'imperial'): void { imperial = units === 'imperial'; }

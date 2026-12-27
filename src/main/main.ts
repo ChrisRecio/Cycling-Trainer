@@ -11,7 +11,7 @@ import type { SegmentEffort } from '../shared/segments';
 import type { PlanProgress } from '../shared/plans';
 import type { RemoteState } from '../shared/remote';
 import type { RunState, Workout } from '../shared/workout';
-import { parseZwo } from '../shared/zwo';
+import { parseWorkoutFile, WORKOUT_FILES } from '../shared/workoutFiles';
 import { AntStick, type AntDevice } from './ant/stick';
 import { openStick } from './ant/usb';
 import { Garmin } from './garmin';
@@ -242,14 +242,14 @@ function registerIpc(): void {
   handle('deleteWorkout', (id: string) => store.deleteWorkout(id));
   handle('importWorkouts', async () => {
     const r = await dialog.showOpenDialog(win!, {
-      title: 'Import Zwift workouts', properties: ['openFile', 'multiSelections'], filters: [{ name: 'Zwift workout', extensions: ['zwo'] }],
+      title: 'Import workouts', properties: ['openFile', 'multiSelections'], filters: [{ name: 'Workouts', extensions: WORKOUT_FILES }],
     });
     const added: Workout[] = [];
     const errors: string[] = [];
     for (const file of r.canceled ? [] : r.filePaths) {
       const name = path.basename(file, path.extname(file));
       try {
-        added.push(store.saveWorkout(parseZwo(fs.readFileSync(file, 'utf8'), name, `workout-${randomUUID()}`)));
+        added.push(store.saveWorkout(parseWorkoutFile(fs.readFileSync(file), path.extname(file), name, `workout-${randomUUID()}`)));
       } catch (e) { errors.push(`${name}: ${(e as Error).message}`); }
     }
     return { added, errors };

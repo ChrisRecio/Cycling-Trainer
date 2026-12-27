@@ -114,7 +114,7 @@ export interface Api {
   workouts(): Promise<Workout[]>;
   saveWorkout(w: Workout): Promise<Workout>;
   deleteWorkout(id: string): Promise<void>;
-  /** Asks for Zwift workout files. One bad file does not stop the others. */
+  /** Asks for workout files. One bad file does not stop the others. */
   importWorkouts(): Promise<{ added: Workout[]; errors: string[] }>;
   /** The training plan being followed, if any. */
   plan(): Promise<PlanProgress | null>;
