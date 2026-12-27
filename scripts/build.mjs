@@ -1,5 +1,5 @@
 import { build } from 'esbuild';
-import { readFileSync } from 'node:fs';
+import { cpSync, readFileSync } from 'node:fs';
 import { build as viteBuild } from 'vite';
 
 // The update check builds the same app under a higher version.
@@ -11,5 +11,7 @@ const common = {
 await Promise.all([
   build({ ...common, entryPoints: ['src/main/main.ts'], outfile: 'dist/main.cjs' }),
   build({ ...common, entryPoints: ['src/main/preload.ts'], outfile: 'dist/preload.cjs' }),
+  build({ bundle: true, platform: 'browser', format: 'esm', target: ['safari16', 'chrome110'], entryPoints: ['src/remote/remote.ts'], outfile: 'dist/remote/remote.js' }),
   viteBuild(),
 ]);
+for (const f of ['index.html', 'remote.css']) cpSync(`src/remote/${f}`, `dist/remote/${f}`);

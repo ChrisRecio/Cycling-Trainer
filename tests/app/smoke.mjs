@@ -77,6 +77,12 @@ try {
   const { look } = await page.evaluate(() => window.api.settings());
   assert.deepEqual([look.jersey, look.helmet, look.jerseyColor], ['hoops', 'timetrial', '#c21f30']);
   await shot(page, 'settings');
+  await page.getByLabel('Let a paired phone steer the ride').check();
+  await page.getByRole('button', { name: 'Pair a phone' }).click();
+  await page.locator('.square-code').waitFor();
+  const scanned = `${(await page.evaluate(() => window.api.remoteStatus())).urls[0]}/#${await page.locator('.pairing .code').textContent()}`;
+  await page.locator('.square-code').scrollIntoViewIfNeeded();
+  await shot(page, 'pairing');
   // News from the updater must not wipe a half-typed number, and shows up once it is entered.
   const weight = page.getByLabel('Your weight, dressed to ride');
   await weight.fill('82');
@@ -146,6 +152,20 @@ try {
   await drawn(page);
   await page.getByText('Holding your power').waitFor();
   await shot(page, 'hold');
+  // A phone that scanned the code pauses the ride and goes on.
+  const [phone] = await Promise.all([app.waitForEvent('window'), app.evaluate(({ BrowserWindow }, url) => {
+    void new BrowserWindow({ width: 390, height: 844, useContentSize: true }).loadURL(url);
+  }, scanned)]);
+  await phone.getByRole('button', { name: 'Back to the hills' }).waitFor();
+  await shot(phone, 'phone');
+  await phone.getByRole('button', { name: 'Pause' }).click();
+  await phone.getByRole('button', { name: 'Keep riding' }).first().click();
+  await phone.getByRole('button', { name: 'Harder' }).click();
+  await phone.getByText('225 W').waitFor();
+  await phone.getByRole('button', { name: 'End ride' }).click();
+  await phone.getByText('End the ride and save it?').waitFor();
+  await phone.locator('#no').click();
+  await phone.close();
 
   if (shots) {
     for (const [name, d, view, course] of JSON.parse(process.env.VIEWS ?? '[]')) {

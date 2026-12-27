@@ -3,6 +3,7 @@ import { CDA, CRR } from './physics';
 import { DEFAULT_LOOK, type RiderLook } from './riderLook';
 import type { CourseFile } from './course';
 import type { GarminStatus } from './garmin';
+import type { RemoteCommand, RemoteState, RemoteStatus } from './remote';
 import type { TrainerData, TrainerLoad } from './fec';
 import type { EffortStats, Ride, RideHeader, RideSamples, RideSummary } from './rides';
 import type { SegmentEffort } from './segments';
@@ -131,6 +132,15 @@ export interface Api {
   setUpdateKey(key: string): Promise<void>;
   installUpdate(): Promise<void>;
   showFit(rideId: string): Promise<boolean>;
+  remoteStatus(): Promise<RemoteStatus>;
+  remoteSet(on: boolean): Promise<void>;
+  /** Show a number for pairing a phone, or take it away. */
+  remotePair(on: boolean): Promise<void>;
+  remoteForget(phoneId: string): Promise<void>;
+  /** What paired phones see of the ride; null when there is none. */
+  remoteShow(state: RemoteState | null): void;
+  onRemote(fn: (c: RemoteCommand) => void): void;
+  onRemoteStatus(fn: (s: RemoteStatus) => void): void;
   garminStatus(): Promise<GarminStatus>;
   onGarmin(fn: (s: GarminStatus) => void): void;
   /** Opens Garmin's own sign-in page in a window. */

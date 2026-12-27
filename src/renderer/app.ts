@@ -17,6 +17,7 @@ import { WEATHERS, type WeatherChoice } from '../shared/weather';
 import { FTP_RANGE, onTarget, WorkoutRun, type StepResult, type Workout } from '../shared/workout';
 import { fmt, h, numberField, percentField, setUnits } from './ui/dom';
 import { garminPanel, garminRide, startGarmin } from './ui/garmin';
+import { remotePanel, startRemote } from './ui/remote';
 import { RiderPreview } from './ui/riderPreview';
 import { RideScreen } from './ui/rideScreen';
 import { goalText, trainingView } from './ui/training';
@@ -855,7 +856,8 @@ function settingsTab(): HTMLElement {
           h('input', { type: 'checkbox', checked: !settings.hidden.includes(id), onChange: (e: Event) => void save({
             hidden: (e.target as HTMLInputElement).checked ? settings.hidden.filter((x) => x !== id) : [...settings.hidden, id] }) }), name))))),
     h('div', {},
-      group('Your look in the ride', ...lookFields())),
+      group('Your look in the ride', ...lookFields()),
+      remotePanel()),
     h('div', {},
       group('Sound',
         percentField('Everything', settings.loudness, (v) => void save({ loudness: v })),
@@ -899,6 +901,7 @@ async function main(): Promise<void> {
     else refresh();
   };
   window.api.onEndRide(() => riding?.end());
+  window.api.onRemote((c) => riding?.remote(c));
   window.api.onUpdate((s) => {
     update = s;
     if (tab === 'settings') refresh();
@@ -906,6 +909,7 @@ async function main(): Promise<void> {
   });
   update = await window.api.updateStatus();
   await startGarmin();
+  await startRemote();
   window.api.onBleFound((list) => { bleFound = list; if (blePicking) render(); });
   window.reconnectBle = async (kind) => { await devices.connectBle(kind, () => devices.saved(kind)?.id ?? ''); };
   await loadCourses();

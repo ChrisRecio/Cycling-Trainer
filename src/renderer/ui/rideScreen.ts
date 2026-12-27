@@ -3,6 +3,7 @@ import type { Course } from '../../shared/course';
 import { LOCK_STEP, PowerLock } from '../../shared/powerHold';
 import { placeOf, SAMPLE_KEYS, type Ride, type RideSamples } from '../../shared/rides';
 import type { PaceState } from '../../shared/pace';
+import type { RemoteCommand, RemoteState } from '../../shared/remote';
 import type { RiderInput, RideSession } from '../../shared/session';
 import type { Heard } from '../../shared/sounds';
 import { pickWeather } from '../../shared/weather';
@@ -49,6 +50,7 @@ export class RideScreen {
   private readonly feel: HTMLElement;
   private readonly tuckButton = h('button', { class: 'tuck', hidden: true, onClick: () => this.toggleTuck() }, 'Get on the aero bars (A)');
   private readonly background: ReturnType<typeof setInterval>;
+  private readonly forPhones = setInterval(() => window.api.remoteShow(this.remoteState()), 500);
   private hudAt = 0;
   private gradeAt = 0;
   private logged = 0;
@@ -335,8 +337,13 @@ export class RideScreen {
   }
 
   private key = (e: KeyboardEvent): void => {
+    if (e.key !== 'Escape' && e.target instanceof HTMLInputElement) return; // a slider in the pause menu
+    if (this.press(e)) e.preventDefault();
+  };
+
+  /** Do what a key stands for. True when it means something. */
+  private press(e: Pick<KeyboardEvent, 'key' | 'repeat' | 'ctrlKey'>): boolean {
     if (e.key === 'Escape') this.togglePause();
-    else if (e.target instanceof HTMLInputElement) return; // a slider in the pause menu
     else if (!this.o.session.paused && !e.ctrlKey && this.o.session.workout?.adjustable && ['arrowup', 'arrowdown', 'm', 'n', 't'].includes(e.key.toLowerCase())) {
       if (!e.repeat) this.workoutKey(e.key.toLowerCase());
     } else if (e.key.toLowerCase() === 'a') { if (!e.repeat) this.toggleTuck(); }
@@ -351,9 +358,44 @@ export class RideScreen {
     else if (this.lock.watts !== null && e.key === 'ArrowDown') this.lock.change(-LOCK_STEP);
     else if (this.o.demo && e.key === 'ArrowUp') this.demoPower = Math.min(800, this.demoPower + 10);
     else if (this.o.demo && e.key === 'ArrowDown') this.demoPower = Math.max(0, this.demoPower - 10);
-    else return;
-    e.preventDefault();
-  };
+    else return false;
+    return true;
+  }
+
+  /** A paired phone asks for something. It only offers what `remoteState` lists. */
+  remote(c: RemoteCommand): void {
+    if (this.ended || !this.remoteState().can.includes(c)) return;
+    if (c === 'end') this.end();
+    else this.press({ repeat: false, ctrlKey: false, key: {
+      pause: 'Escape', resume: 'Escape', harder: 'ArrowUp', easier: 'ArrowDown', skip: 'n', minute: 'm', hold: 't', lock: 'l', camera: 'c', photo: 'p', tuck: 'a', rejoin: 'g',
+    }[c] });
+  }
+
+  remoteState(): RemoteState {
+    const { session } = this.o;
+    const run = session.workout;
+    const change = !!run?.adjustable && !session.paused;
+    const { watts } = this.lock;
+    const can: [RemoteCommand, boolean][] = [
+      ['resume', session.paused], ['pause', !session.paused],
+      ['easier', change || (!session.paused && !this.inWorkout && (watts !== null || this.o.demo))],
+      ['harder', change || (!session.paused && !this.inWorkout && (watts !== null || this.o.demo))],
+      ['skip', change], ['minute', change], ['hold', change], ['lock', !session.paused && !this.inWorkout],
+      ['camera', true], ['photo', !session.paused], ['tuck', !session.paused && this.world.canTuck], ['rejoin', !session.paused && !!session.pace], ['end', true],
+    ];
+    return {
+      paused: session.paused, can: can.filter(([, now]) => now).map(([c]) => c),
+      watts: String(Math.round(session.running ? session.power3s : session.input.power)),
+      heart: session.input.hr ? String(Math.round(session.input.hr)) : '--', cadence: String(Math.round(session.input.cadence)),
+      speed: `${fmt.speed(session.speed)} ${fmt.speedUnit()}`, grade: fmt.pct(session.grade),
+      left: fmt.distU(session.finish - session.distance), time: fmt.time(session.time),
+      goal: run && !run.done ? {
+        title: run.block.label, value: run.target === null ? 'Free' : `${run.target} W`,
+        detail: `${fmt.time(Math.ceil(run.remaining))} left${run.adjustable ? `, at ${Math.round(run.scale * 100)}%` : ''}${run.next ? `. Next: ${run.next.label}` : '. Last step'}`,
+      } : watts !== null ? { title: 'Holding your power', value: `${watts} W`, detail: 'The hills are left out' } : null,
+      holding: this.inWorkout ? !!run?.hold : watts !== null, tucked: this.world.tuck,
+    };
+  }
 
   private async takePhoto(): Promise<void> {
     try {
@@ -553,6 +595,8 @@ export class RideScreen {
     const ride = this.o.session.toRide();
     cancelAnimationFrame(this.raf);
     clearInterval(this.background);
+    clearInterval(this.forPhones);
+    window.api.remoteShow(null);
     window.removeEventListener('keydown', this.key);
     this.sound.close();
     this.world.dispose();

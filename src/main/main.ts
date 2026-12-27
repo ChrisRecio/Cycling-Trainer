@@ -8,11 +8,13 @@ import { parseGpx } from '../shared/gpx';
 import type { Ride, RideHeader, RideSamples } from '../shared/rides';
 import type { SegmentEffort } from '../shared/segments';
 import type { PlanProgress } from '../shared/plans';
+import type { RemoteState } from '../shared/remote';
 import type { RunState, Workout } from '../shared/workout';
 import { parseZwo } from '../shared/zwo';
 import { AntStick, type AntDevice } from './ant/stick';
 import { openStick } from './ant/usb';
 import { Garmin } from './garmin';
+import { Remote } from './remote';
 import { Store } from './store';
 import { Updates } from './updates';
 
@@ -24,6 +26,7 @@ let win: BrowserWindow | null = null;
 let store: Store;
 let updates: Updates;
 let garmin: Garmin;
+let remote: Remote;
 /** The ride the last crash cut off, until the rider has answered. A screen that crashes before that asks again. */
 let recovered: RecoveredRide | null = null;
 let riding = false;
@@ -269,6 +272,11 @@ function registerIpc(): void {
     if (p) shell.showItemInFolder(p);
     return !!p;
   });
+  handle('remoteStatus', () => remote.status);
+  handle('remoteSet', (on: boolean) => remote.set(on));
+  handle('remotePair', (on: boolean) => remote.pair(on));
+  handle('remoteForget', (id: string) => remote.forget(id));
+  ipcMain.on('remoteShow', (_e, s: RemoteState | null) => remote.show(s));
   handle('garminStatus', () => garmin.status);
   handle('garminSignIn', () => garmin.signIn());
   handle('garminSignOut', () => garmin.signOut());
@@ -299,6 +307,12 @@ void app.whenReady().then(() => {
   recoverRide();
   updates = new Updates(app.getPath('userData'), (s) => { if (win && !win.isDestroyed()) win.webContents.send('update', s); });
   garmin = new Garmin(app.getPath('userData'), store, (s) => { if (win && !win.isDestroyed()) win.webContents.send('garmin', s); });
+  const tell = (channel: string, v: unknown) => { if (win && !win.isDestroyed()) win.webContents.send(channel, v); };
+  remote = new Remote({
+    dataDir: app.getPath('userData'), pageDir: path.join(__dirname, 'remote'), local: !!TEST_DIR,
+    tell: (s) => tell('remote-status', s), command: (c) => tell('remote', c),
+  });
+  void remote.start();
   registerIpc();
   createWindow();
   void updates.check();
@@ -306,5 +320,5 @@ void app.whenReady().then(() => {
 });
 
 app.on('window-all-closed', () => {
-  void Promise.allSettled([antMode('off'), garmin.close()]).then(() => app.quit());
+  void Promise.allSettled([antMode('off'), garmin.close(), remote.close()]).then(() => app.quit());
 });

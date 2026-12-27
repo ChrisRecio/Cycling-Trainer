@@ -35,6 +35,8 @@ The ride screen shows average speed and kilojoules as you go. Afterwards you get
 
 During a ride, `A` moves you on and off the aero bars if your bike has them, `C` changes the camera, `P` saves a photo of the ride without the numbers to `Pictures\Cycling Trainer`, `H` hides the numbers, `F` shows the frame rate, `F11` fills the screen and `Esc` pauses. The pause menu lists these keys again, and changes the sound and how strongly the trainer imitates the hills. `L` makes the trainer hold the power you are riding at instead of following the hills: the up and down arrows change it by 5 W, and `L` again brings the hills back. **Try without a trainer** lets you look around, with the arrow keys setting your power. Choose which numbers the ride screen shows under **Settings**.
 
+**Phone remote:** switch it on under **Settings**, press **Pair a phone** and scan the code. The phone then shows your numbers and has buttons to pause, change the watts or a workout, skip a step, change the camera and end the ride. It is off until you switch it on. It answers only phones you paired, on your own network, and the connection is not encrypted. Windows asks once whether Cycling Trainer may use the network: allow private networks.
+
 A ride is written to disk every few seconds. If the app or the PC stops, the ride is saved at the next start and you can carry on where it was cut off. A workout carries on at the same step. An FTP test is saved, but has to be ridden again. The summary of an unfinished ride can start a new one from where you stopped.
 
 ## Routes

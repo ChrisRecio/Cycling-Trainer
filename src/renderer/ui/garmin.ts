@@ -1,11 +1,11 @@
 import type { GarminStatus } from '../../shared/garmin';
 import type { RideSummary } from '../../shared/rides';
-import { h } from './dom';
+import { h, views } from './dom';
 
 let status: GarminStatus = { available: false, signedIn: false, auto: true, rides: {} };
 /** Why the sign-in window did not open. */
 let problem = '';
-const shown = new Set<{ el: HTMLElement; draw: () => void }>();
+const { live, redraw } = views();
 
 export async function startGarmin(): Promise<void> {
   window.api.onGarmin((s) => {
@@ -14,19 +14,6 @@ export async function startGarmin(): Promise<void> {
     redraw();
   });
   status = await window.api.garminStatus();
-}
-
-function redraw(): void {
-  for (const v of shown) if (v.el.isConnected) v.draw(); else shown.delete(v);
-}
-
-/** A box that keeps itself up to date, so news from Garmin never redraws the page around it. */
-function live(className: string, content: () => (Node | string | null)[]): HTMLElement {
-  const el = h('div', { class: className });
-  const draw = () => el.replaceChildren(...content().filter((c) => c !== null));
-  draw();
-  shown.add({ el, draw });
-  return el;
 }
 
 const signIn = (label: string, main = false) => h('button', { class: main ? 'primary' : undefined, onClick: () => {
