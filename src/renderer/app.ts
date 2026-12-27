@@ -21,14 +21,16 @@ import { CUES } from '../shared/cues';
 import { VOLUMES } from '../shared/sounds';
 import { Devices, type Link } from './devices';
 import { dot, drawMap, drawNetwork, drawStretch, drawProfile, drawSteps, drawTrace } from './ui/charts';
-import { SEASONS, type SeasonChoice } from '../shared/timeOfYear';
-import { WEATHERS, type WeatherChoice } from '../shared/weather';
+import { canReplay } from '../shared/replay';
+import { pickSeason, SEASONS, type SeasonChoice } from '../shared/timeOfYear';
+import { pickWeather, WEATHERS, type WeatherChoice } from '../shared/weather';
 import { FTP_RANGE, onTarget, WorkoutRun, type StepResult, type Workout } from '../shared/workout';
 import { fmt, h, numberField, percentField, setUnits } from './ui/dom';
 import { garminPanel, garminRide, startGarmin } from './ui/garmin';
 import { pacingCard, pacingField, pacingResult } from './ui/pacing';
 import { RacesTab } from './ui/races';
 import { RouteMap } from './ui/routeMap';
+import { openReplay } from './ui/replay';
 import { remotePanel, startRemote } from './ui/remote';
 import { RiderPreview } from './ui/riderPreview';
 import { RideScreen } from './ui/rideScreen';
@@ -679,20 +681,22 @@ async function openRide(c: Course, assets: WorldAssets, demo: boolean, workout?:
   const effort = workout ? 0 : resume ? resume.pacing?.effort ?? 0 : choice.pacing;
   const plan = effort ? pacingPlan(c, effort, { start, finish: finishOf(c, laps, finishDistance) }, resume ? cleanConditions(resume.pacing?.raceDay) : settings.raceDay) : null;
   const fuel = !plan ? null : resume ? resume.pacing?.fuel ?? null : choice.rehearse ? settings.fuel : null;
+  const body = { riderKg: settings.riderKg, bikeKg: settings.bikeKg, cda: settings.cda, crr: settings.crr };
+  const scene = resume?.scene ?? { weather: pickWeather(settings.weather), season: pickSeason(settings.timeOfYear, c.file.points[0][1]), body, drafting: settings.drafting };
   const session = new RideSession({
     course: path, laps, resume: resume ? { ride: resume, away } : null, workout: cutOff?.run ? WorkoutRun.restore(cutOff.run) : workout ? new WorkoutRun(workout, settings.ftp) : null, botCount: settings.bots, ftp: settings.ftp, ghost,
-    body: { riderKg: settings.riderKg, bikeKg: settings.bikeKg, cda: settings.cda, crr: settings.crr }, drafting: settings.drafting,
+    body, drafting: settings.drafting,
     // A workout sets your power, so a group holding its own would only be lost.
     paceWkg: workout ? 0 : settings.paceWkg,
     race: resume ? resume.race : workout || roads ? null : raceSetup(stage),
     header: {
       id: resume?.id ?? `ride-${Date.now()}`, courseId: c.file.id, courseName: c.file.name,
-      startedAt: resume?.startedAt ?? new Date().toISOString(), startDistance: start, ...(finishDistance && { finishDistance }), demo, laps, ftp: resume?.ftp ?? settings.ftp,
+      startedAt: resume?.startedAt ?? new Date().toISOString(), startDistance: start, ...(finishDistance && { finishDistance }), demo, laps, ftp: resume?.ftp ?? settings.ftp, scene,
       ...(plan && { pacing: plan.record(fuel) }),
     },
   });
   riding = new RideScreen({
-    session, plan, fuel, course: path, scenery: c, assets, settings: { ...settings }, devices, demo,
+    session, plan, fuel, course: path, scenery: c, assets, settings: { ...settings, weather: scene.weather, timeOfYear: scene.season }, devices, demo,
     times: new Map([...leaderboards(rides, c.file.id)].map(([id, board]) => [id, board.map((e) => e.seconds)])),
     onSettings: save,
     onDone: (ride) => void finishRide(ride),
@@ -724,6 +728,16 @@ async function finishRide(ride: Ride): Promise<void> {
 /** Tick a finished workout off in the training plan. */
 async function planDone(ride: Ride): Promise<void> {
   if (!ride.demo && ride.workout?.mainDone && ride.workout.id) await Promise.resolve(workouts.finished(ride.workout.id)).catch(() => {});
+}
+
+async function watchReplay(ride: Ride, scenery: Course): Promise<void> {
+  if (loading) return;
+  loading = true;
+  try { (window as unknown as { __replay: unknown }).__replay = await openReplay(ride, scenery, settings); } catch (e) {
+    document.querySelector('section.replay')?.remove();
+    notice(`The replay could not start: ${(e as Error).message}`);
+  }
+  loading = false;
 }
 
 async function openPastRide(id: string, back: Tab = 'history'): Promise<void> {
@@ -815,6 +829,7 @@ function summary(ride: Ride, saved: boolean, note: string, close: () => void, re
         close();
         go('ride');
       } }, `Start a ride from ${fmt.distU(to)}`) : null,
+      found && canReplay(ride) ? h('button', { onClick: () => void watchReplay(ride, found) }, 'Watch replay') : null,
       saved ? h('button', { onClick: () => showFit(ride.id) }, 'Show FIT file') : null,
       saved ? h('button', { class: 'danger', onClick: () => deleteRide(ride, close) }, 'Delete ride') : null));
   new ResizeObserver(() => { for (const [canvas, draw] of charts) draw(canvas); }).observe(el);

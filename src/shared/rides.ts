@@ -1,9 +1,12 @@
 import type { Course } from './course';
 import type { PacingRecord } from './pacing';
+import type { RiderBody } from './physics';
 import type { RaceRecord } from './race';
 import type { Stretch } from './roads';
 import type { Section } from './section';
 import type { SegmentEffort } from './segments';
+import type { Season } from './timeOfYear';
+import type { Weather } from './weather';
 import type { WorkoutRecord } from './workout';
 
 /** One second of riding. Columns are parallel arrays to keep ride files small. */
@@ -51,14 +54,18 @@ export interface RideSummary {
   route?: Stretch[];
   /** FTP on the day of the ride. */
   ftp?: number;
+  /** What a replay needs to look as the ride did. Missing in rides saved before version 0.20. */
+  scene?: RideScene;
 }
+
+export interface RideScene { weather: Weather; season: Season; body: RiderBody; drafting: boolean }
 
 export interface Ride extends RideSummary {
   samples: RideSamples;
   efforts: SegmentEffort[];
 }
 
-export type RideHeader = Pick<Ride, 'id' | 'courseId' | 'courseName' | 'startedAt' | 'startDistance' | 'finishDistance' | 'demo' | 'workout' | 'race' | 'pacing' | 'laps' | 'route' | 'ftp'>;
+export type RideHeader = Pick<Ride, 'id' | 'courseId' | 'courseName' | 'startedAt' | 'startDistance' | 'finishDistance' | 'demo' | 'workout' | 'race' | 'pacing' | 'laps' | 'route' | 'ftp' | 'scene'>;
 
 export function emptySamples(): RideSamples {
   return { t: [], wall: [], d: [], power: [], hr: [], cadence: [], speed: [] };
