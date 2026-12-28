@@ -133,8 +133,8 @@ export class RideScreen implements Feedback {
       h('div', { class: 'hud-right' }, this.road.map, ...this.company.el),
       h('div', { class: 'hud-bottom' }, this.road.ahead, session.trail ? null : this.road.lap),
       this.toasts, this.banner,
-      h('div', { class: 'ride-buttons' }, this.tuckButton, h('button', { class: 'pause-button', onClick: pause }, 'Pause (Esc)')),
-      this.hintBar,
+      h('div', { class: 'above-profile' }, this.hintBar,
+        h('div', { class: 'ride-buttons' }, this.tuckButton, h('button', { class: 'pause-button', onClick: pause }, 'Pause (Esc)'))),
       this.pauseMenu.el);
   }
 

@@ -106,7 +106,7 @@ try {
   const { look } = await page.evaluate(() => window.api.settings());
   assert.deepEqual([look.jersey, look.helmet, look.jerseyColor], ['hoops', 'timetrial', '#c21f30']);
   await shot(page, 'settings');
-  // On Windows a real voice has to say something, unheard. After that a stand-in takes over, so checks are quiet and the same everywhere.
+  // On Windows a real voice has to say something, unheard. GitHub's machines have no sound output, and there Windows refuses to speak. After that a stand-in takes over, so checks are quiet and the same everywhere.
   if (process.platform === 'win32') {
     const spoke = await page.evaluate(() => new Promise((resolve) => {
       const voice = speechSynthesis.getVoices().find((v) => v.localService && /^en/i.test(v.lang));
@@ -117,7 +117,9 @@ try {
       setTimeout(() => resolve('never finished'), 15000);
       speechSynthesis.speak(u);
     }));
-    assert.equal(spoke, 'spoke');
+    const outputs = await page.evaluate(async () => (await navigator.mediaDevices.enumerateDevices()).filter((d) => d.kind === 'audiooutput').length);
+    console.log(`Real voice: ${spoke}, with ${outputs} sound outputs`);
+    assert.equal(spoke, outputs ? 'spoke' : 'synthesis-failed');
   }
   const standIn = () => {
     window.__spoken = [];
