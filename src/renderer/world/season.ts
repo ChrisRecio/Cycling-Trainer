@@ -142,7 +142,9 @@ const original = chunk.lights_physical_fragment;
 export function installSnow(): void {
   chunk.lights_physical_fragment = snowy() ? `
     #if defined(${DEFINE}) && defined(USE_FOG)
-      float settled = snowLies(dot(normal, (viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz) + SNOWLEAN, fract(sin(dot(floor((vHaze.xz + cameraPosition.xz) * 3.0), vec2(12.9898, 78.233))) * 43758.5453) * (0.3 + SNOWLEAN) + 0.2) * ${DEFINE};
+      float settled = snowLies(dot(normal, (viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz) + SNOWLEAN,
+        fract(sin(dot(floor((vHaze.xz + cameraPosition.xz) * 3.0), vec2(12.9898, 78.233))) * 43758.5453) * (0.3 + SNOWLEAN)
+          + 0.2) * ${DEFINE};
       diffuseColor.rgb = mix(diffuseColor.rgb, SNOW, settled);
       roughnessFactor = mix(roughnessFactor, 0.85, settled);
       metalnessFactor *= 1.0 - settled;

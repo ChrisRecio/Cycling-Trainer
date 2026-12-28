@@ -102,12 +102,12 @@ export class Site {
   }
 
   /** A plain building on its real outline. */
-  building(to: Solid, local: (p: Point) => Point, outline: Point[], tall: number, wall: THREE.Color, roof: THREE.Color, panes: number,
+  building(to: Solid, local: (p: Point) => Point, outline: Point[], height: number, wall: THREE.Color, roof: THREE.Color, panes: number,
     rise: number): number {
     const [low, high] = this.under(outline);
-    to.prism(outline.map(local), low - 4, high + tall, wall, { panes, roof, rise, run: 4 });
+    to.prism(outline.map(local), low - 4, high + height, wall, { panes, roof, rise, run: 4 });
     this.ground.clear(middle(outline), Math.sqrt(Math.abs(area(outline))) * 0.8 + 3);
-    return high + tall;
+    return high + height;
   }
 
   /** The way from a spot to the nearest road, as a unit step. */

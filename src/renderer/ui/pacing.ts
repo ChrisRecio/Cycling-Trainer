@@ -7,7 +7,12 @@ import { drawTrace } from './charts';
 import { fmt, h, numberField } from './dom';
 
 /** What the Ride page has chosen about pacing. */
-export interface PacingChoice { /** Percent of FTP; 0 for no plan. */ pacing: number; /** With reminders to eat and drink. */ rehearse: boolean }
+export interface PacingChoice {
+  /** Percent of FTP; 0 for no plan. */
+  pacing: number;
+  /** With reminders to eat and drink. */
+  rehearse: boolean;
+}
 
 /** No plan, only its targets, or a rehearsal. `usual` gives the effort to begin with. */
 export function pacingField(choice: PacingChoice, usual: () => number, redraw: () => void): HTMLElement {

@@ -4,7 +4,16 @@ import { findSegments, type Segment } from './segments';
 /** Roads that meet at junctions, and the trail a ride makes over them. */
 
 /** One of the roads between two junctions. Its samples are `first` to `last` of the whole network's. */
-export interface RoadEdge { id: string; from: number; to: number; first: number; last: number; length: number; spacing: number; roads: CourseMarker[] }
+export interface RoadEdge {
+  id: string;
+  from: number;
+  to: number;
+  first: number;
+  last: number;
+  length: number;
+  spacing: number;
+  roads: CourseMarker[];
+}
 
 /** A stretch of one road as it was ridden, in metres along that road. `from` is more than `to` when it was ridden against its direction. */
 export type Stretch = [road: string, from: number, to: number];

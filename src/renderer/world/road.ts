@@ -33,7 +33,8 @@ function seasonOnRoad(): string {
         diffuseColor.rgb = mix(diffuseColor.rgb, leaf.r > 0.5 ? ${tone(0)} : leaf.b > 0.5 ? ${tone(3)} : ${tone(1)}, fallen * 0.9);`;
   }
   return snowy() ? `float salt = snowDeep();
-        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.3, 0.31, 0.33), salt * (0.16 + 0.3 * smoothstep(0.35, 0.7, slow.g * 0.6 + chip.r * 0.4)));
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.3, 0.31, 0.33),
+          salt * (0.16 + 0.3 * smoothstep(0.35, 0.7, slow.g * 0.6 + chip.r * 0.4)));
         float packed = salt * smoothstep(0.5, 0.62, smoothstep(2.6, 4.1, abs(x)) * 0.8 + (chip.g - 0.5) * 0.45 + (slow.r - 0.5) * 0.5);
         diffuseColor.rgb = mix(diffuseColor.rgb, SNOW * 0.9, packed * 0.92);` : '';
 }
@@ -51,7 +52,8 @@ function surfaceMaterial(t: RoadTextures): THREE.MeshStandardMaterial {
     s.fragmentShader = s.fragmentShader
       .replace('#include <common>', `#include <common>
         uniform sampler2D tWear, tNoise, tRough; varying vec3 vLane; float roadGloss; float wetness;
-        float stripe(float x, float at, float halfWidth) { float w = fwidth(x) + 0.004; return 1.0 - smoothstep(halfWidth - w, halfWidth + w, abs(x - at)); }`)
+        float stripe(float x, float at, float halfWidth) { float w = fwidth(x) + 0.004;
+        return 1.0 - smoothstep(halfWidth - w, halfWidth + w, abs(x - at)); }`)
       // vLane: metres right of centre, metres along, and how much overtaking is forbidden.
       .replace('#include <map_fragment>', `#include <map_fragment>
         vec3 wear = texture2D(tWear, vec2(vLane.x / 7.8 + 0.5, vLane.y / 36.0)).rgb;
@@ -73,7 +75,8 @@ function surfaceMaterial(t: RoadTextures): THREE.MeshStandardMaterial {
         float dust = smoothstep(3.45, 3.95, abs(x) + (chip.g - 0.5) * 0.35);
         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.2, 0.18, 0.145), dust * 0.55);
         ${roadSeason}
-        roadGloss = mix(texture2D(tRough, vMapUv).r + (wear.b - 0.5) * 0.16, 0.58, max(wear.r * 0.6, painted)); // tar and paint are smoother than stone
+        // tar and paint are smoother than stone
+        roadGloss = mix(texture2D(tRough, vMapUv).r + (wear.b - 0.5) * 0.16, 0.58, max(wear.r * 0.6, painted));
         ${light.wet ? `// Wet tarmac is darker and shines, with standing water in the worn wheel tracks.
         float pool = smoothstep(0.55, 0.74, slow.g * 0.6 + chip.r * 0.12 + slow.b * 0.35);
         diffuseColor.rgb *= mix(0.62, 0.42, pool);

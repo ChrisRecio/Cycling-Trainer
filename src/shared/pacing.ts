@@ -18,7 +18,17 @@ export interface PacingRecord {
   fuel?: Fuel;
 }
 
-export interface PacingOptions { course: Course; start: number; finish: number; body: RiderBody; ftp: number; /** Percent of FTP. */ effort: number; /** Weather on race day. */ conditions?: Conditions }
+export interface PacingOptions {
+  course: Course;
+  start: number;
+  finish: number;
+  body: RiderBody;
+  ftp: number;
+  /** Percent of FTP. */
+  effort: number;
+  /** Weather on race day. */
+  conditions?: Conditions;
+}
 
 const CHUNK = 100; // metres
 const STEP = 1; // seconds

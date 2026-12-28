@@ -31,7 +31,8 @@ export class Rain {
       fragmentShader: `varying float vSee; varying vec2 vAt;
         void main() {
           vec2 at = clamp(vAt, vec2(-1.0, 0.0), vec2(1.0)); // edge samples can lie a little outside the drop
-          gl_FragColor = vec4(vec3(0.7, 0.76, 0.82), 0.5 * vSee * (1.0 - at.x * at.x) * smoothstep(0.0, 0.3, at.y) * (1.0 - smoothstep(0.7, 1.0, at.y)));
+          gl_FragColor = vec4(vec3(0.7, 0.76, 0.82),
+            0.5 * vSee * (1.0 - at.x * at.x) * smoothstep(0.0, 0.3, at.y) * (1.0 - smoothstep(0.7, 1.0, at.y)));
         }`,
     }));
     this.mesh.frustumCulled = false;

@@ -105,7 +105,13 @@ const glass = () => canvas(128, 160, (g) => {
   g.fillRect(12, 76, 104, 7);
 });
 
-interface Parts { walls: THREE.BufferGeometry; roof: THREE.BufferGeometry; trim: THREE.BufferGeometry; glass: THREE.BufferGeometry; stone: THREE.BufferGeometry }
+interface Parts {
+  walls: THREE.BufferGeometry;
+  roof: THREE.BufferGeometry;
+  trim: THREE.BufferGeometry;
+  glass: THREE.BufferGeometry;
+  stone: THREE.BufferGeometry;
+}
 
 function house(w: number, d: number, eaves: number, pitch: number, garage: boolean): Parts {
   const walls: THREE.BufferGeometry[] = [];
@@ -306,12 +312,12 @@ export class Village {
 
 function banner(text: string, bg: string, fg: string): THREE.Texture {
   return canvas(2048, 256, (g) => {
-    const shade = g.createLinearGradient(0, 0, 0, 256);
-    shade.addColorStop(0, 'rgba(255,255,255,.12)');
-    shade.addColorStop(1, 'rgba(0,0,0,.18)');
+    const sheen = g.createLinearGradient(0, 0, 0, 256);
+    sheen.addColorStop(0, 'rgba(255,255,255,.12)');
+    sheen.addColorStop(1, 'rgba(0,0,0,.18)');
     g.fillStyle = bg;
     g.fillRect(0, 0, 2048, 256);
-    g.fillStyle = shade;
+    g.fillStyle = sheen;
     g.fillRect(0, 0, 2048, 256);
     g.fillStyle = fg;
     g.globalAlpha = 0.85;

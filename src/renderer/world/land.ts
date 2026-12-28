@@ -38,7 +38,15 @@ export const THEMES: Record<string,
 };
 
 /** The heights of a drawn tile, so grass can stand exactly on it. */
-export interface HeightGrid { cells: number; size: number; height: Float32Array; road: Float32Array; forest: Float32Array; bare: Float32Array; roadHeight: Float32Array }
+export interface HeightGrid {
+  cells: number;
+  size: number;
+  height: Float32Array;
+  road: Float32Array;
+  forest: Float32Array;
+  bare: Float32Array;
+  roadHeight: Float32Array;
+}
 
 export type GridSpot = [height: number, road: number, forest: number, roadHeight: number, bare: number];
 
@@ -158,6 +166,60 @@ function turnedCrowns(conifers: number): string {
         crowns = mix(turned, crowns, ${evergreens(conifers)});`;
 }
 
+/** What grows and lies on the land: turf, forest floor, gravel and rock. */
+const paintLand = (theme: (typeof THEMES)[string], far: boolean, runs: boolean): string => `
+        ${far ? `if (vFar < ${NEAR_EDGE.toFixed(1)}) discard;` : ''}
+        float trees = vCover.r;
+        ${runs ? `// Ski runs are cut through the woods more sharply than the land's own grid could show.
+        float run = texture2D(tRuns, (vHaze.xz + cameraPosition.xz + worldAt.xy - runsAt.xy) * runsAt.zw).r;
+        trees *= 1.0 - smoothstep(0.3, 0.6, run);` : ''}
+        // Turned and stretched a second time, so no pattern lines up across a hillside.
+        vec2 vTurned = mat2(0.8, 0.6, -0.6, 0.8) * vAt;
+        vec3 broad = texture2D(tNoise, vAt / 320.0).rgb * 0.6 + texture2D(tNoise, vTurned / 910.0).rgb * 0.4;
+        vec3 mid = mix(texture2D(tNoise, vAt / 40.0 + 0.37).rgb, texture2D(tNoise, vTurned / 137.0).rgb,
+          0.25 + 0.5 * smoothstep(50.0, 220.0, vFar));
+        vec3 fine = texture2D(tNoise, vAt / 6.4).rgb;
+        float close = 1.0 - smoothstep(60.0, 260.0, vFar);
+        // Two sizes of the same turf hide its repeat.
+        vec3 turf = mix(texture2D(tGrass, vAt / 3.2).rgb, texture2D(tGrass, vTurned / 12.8 + 0.21, (1.0 - close) * 7.0).rgb,
+          0.35 + 0.65 * (1.0 - close));
+        float dry = smoothstep(0.42, 0.72, broad.r * 0.6 + mid.g * 0.4);
+        turf *= mix(cGrass, cDry, dry * 0.75) * (0.62 + 0.76 * mid.r);
+        vec3 wood = texture2D(tLitter, vAt / 4.0, (1.0 - close) * 4.0).rgb * (1.0 + 0.7 * mid.g);
+        // Ferns and seedlings green most of the forest floor.
+        wood = mix(wood, turf * vec3(0.62, 0.8, 0.6), smoothstep(0.3, 0.6, fine.g * 0.45 + mid.b * 0.55) * 0.8);
+        ${look.leaves === 'turned' ? fallenLeaves : ''}
+        float woods = smoothstep(0.25, 0.6, trees + (mid.g - 0.5) * 0.9 + (fine.b - 0.5) * 0.35);
+        vec3 stone = texture2D(tRock, vAt / 6.4, (1.0 - close) * 4.0).rgb * mix(0.8, 1.15, mid.b) * cStone;
+        // Steep ground greens over with distance; open rock and lava stay bare.
+        stone = mix(stone, turf * 0.8, (1.0 - close) * smoothstep(0.35, 0.6, mid.g) * 0.8 * (1.0 - vCover.w));
+        float bare = smoothstep(0.3, 0.6, max(vCover.g, vCover.w) + (mid.g - 0.5) * 0.8);
+        float grit = smoothstep(0.35, 0.75, vCover.b + (mid.g - 0.5) * 0.7 + (fine.g - 0.5) * 0.5) * 0.8;
+        vec3 land = mix(turf, wood, woods);
+        land = mix(land, mix(vec3(0.16, 0.145, 0.12), texture2D(tGravel, vAt / 2.0).rgb, 0.45) * vec3(0.8, 0.76, 0.66), grit);
+        land = mix(land, stone, bare);
+${distantWoods(theme, far)}
+${roughen()}`;
+
+/** Beyond the drawn trees, woodland reads as a rough dark canopy. Snow lies over everything. */
+const distantWoods = (theme: (typeof THEMES)[string], far: boolean): string => `float canopy = smoothstep(${far ? '0.0, 1.0' : '1050.0, 1350.0'}, vFar) * trees;
+        vec3 crowns = cCanopy * (0.5 + 1.0 * texture2D(tNoise, vAt / 80.0).b + 0.9 * (broad.g - 0.3));
+        ${look.leaves === 'turned' ? turnedCrowns(theme.conifers) : look.leaves === 'bare' ? `crowns = mix(vec3(0.15, 0.13, 0.12) * (0.6 + 0.8 * mid.r), crowns, ${evergreens(theme.conifers)});` : ''}
+        land = mix(land, crowns, canopy);
+        ${snowy() ? `float lies = snowLies(vUp, mid.g * 0.6 + fine.r * 0.4) * (1.0 - 0.45 * woods * smoothstep(0.45, 0.7, fine.b)) * (1.0 - 0.84 * canopy);
+        land = mix(land, SNOW * (0.9 + 0.12 * broad.r), lies);` : ''}`;
+
+/** The small bumps of the land and how much it shines. */
+const roughen = (): string => `diffuseColor.rgb *= land;
+        vec2 bump = mix(texture2D(tGrassN, vAt / 3.2).xy, texture2D(tLitterN, vAt / 4.0).xy, woods);
+        bump = mix(bump, texture2D(tRockN, vAt / 6.4).xy, bare) * 2.0 - 1.0;
+        bump *= close${snowy() ? ' * (1.0 - 0.75 * lies)' : ''};
+        vec2 lump = (texture2D(tNoise, vAt / 80.0 + vec2(0.006, 0.0)).bb
+          - vec2(texture2D(tNoise, vAt / 80.0).b, texture2D(tNoise, vAt / 80.0 + vec2(0.0, 0.006)).b)) * vec2(1.0, 1.0);
+        landBump = vec3(bump + lump * canopy * 5.0, 0.0);
+        landRough = mix(mix(texture2D(tRough, vAt / 3.2).r, texture2D(tRough, vAt / 4.0).g, woods), texture2D(tRough, vAt / 6.4).b, bare);
+        landRough = mix(0.92, landRough, close);${snowy() ? '\n        landRough = mix(landRough, 0.8, lies);' : ''}`;
+
 /** Turf, forest floor and rock, mixed by the land itself and broken up so no pattern repeats in view. */
 export function landMaterial(t: LandTextures, theme: (typeof THEMES)[string], far: boolean,
   runs: Runs | null = null): THREE.MeshStandardMaterial {
@@ -187,50 +249,7 @@ export function landMaterial(t: LandTextures, theme: (typeof THEMES)[string], fa
         varying vec4 vCover; varying vec2 vAt; varying float vUp; varying float vFar;
         vec3 landBump; float landRough;
         ${look.leaves === 'turned' ? [0, 1, 3].map((k, i) => `const vec3 FALLEN_${'ABC'[i]} = ${glsl(look.hues[k % look.hues.length].clone().multiplyScalar(0.095).lerp(new THREE.Color(0.14, 0.07, 0.03), 0.45))};`).join(' ') : ''}`)
-      .replace('#include <map_fragment>', `
-        ${far ? `if (vFar < ${NEAR_EDGE.toFixed(1)}) discard;` : ''}
-        float trees = vCover.r;
-        ${runs ? `// Ski runs are cut through the woods more sharply than the land's own grid could show.
-        float run = texture2D(tRuns, (vHaze.xz + cameraPosition.xz + worldAt.xy - runsAt.xy) * runsAt.zw).r;
-        trees *= 1.0 - smoothstep(0.3, 0.6, run);` : ''}
-        // Turned and stretched a second time, so no pattern lines up across a hillside.
-        vec2 vTurned = mat2(0.8, 0.6, -0.6, 0.8) * vAt;
-        vec3 broad = texture2D(tNoise, vAt / 320.0).rgb * 0.6 + texture2D(tNoise, vTurned / 910.0).rgb * 0.4;
-        vec3 mid = mix(texture2D(tNoise, vAt / 40.0 + 0.37).rgb, texture2D(tNoise, vTurned / 137.0).rgb, 0.25 + 0.5 * smoothstep(50.0, 220.0, vFar));
-        vec3 fine = texture2D(tNoise, vAt / 6.4).rgb;
-        float close = 1.0 - smoothstep(60.0, 260.0, vFar);
-        // Two sizes of the same turf hide its repeat.
-        vec3 turf = mix(texture2D(tGrass, vAt / 3.2).rgb, texture2D(tGrass, vTurned / 12.8 + 0.21, (1.0 - close) * 7.0).rgb, 0.35 + 0.65 * (1.0 - close));
-        float dry = smoothstep(0.42, 0.72, broad.r * 0.6 + mid.g * 0.4);
-        turf *= mix(cGrass, cDry, dry * 0.75) * (0.62 + 0.76 * mid.r);
-        vec3 wood = texture2D(tLitter, vAt / 4.0, (1.0 - close) * 4.0).rgb * (1.0 + 0.7 * mid.g);
-        // Ferns and seedlings green most of the forest floor.
-        wood = mix(wood, turf * vec3(0.62, 0.8, 0.6), smoothstep(0.3, 0.6, fine.g * 0.45 + mid.b * 0.55) * 0.8);
-        ${look.leaves === 'turned' ? fallenLeaves : ''}
-        float woods = smoothstep(0.25, 0.6, trees + (mid.g - 0.5) * 0.9 + (fine.b - 0.5) * 0.35);
-        vec3 stone = texture2D(tRock, vAt / 6.4, (1.0 - close) * 4.0).rgb * mix(0.8, 1.15, mid.b) * cStone;
-        // Steep ground greens over with distance; open rock and lava stay bare.
-        stone = mix(stone, turf * 0.8, (1.0 - close) * smoothstep(0.35, 0.6, mid.g) * 0.8 * (1.0 - vCover.w));
-        float bare = smoothstep(0.3, 0.6, max(vCover.g, vCover.w) + (mid.g - 0.5) * 0.8);
-        float grit = smoothstep(0.35, 0.75, vCover.b + (mid.g - 0.5) * 0.7 + (fine.g - 0.5) * 0.5) * 0.8;
-        vec3 land = mix(turf, wood, woods);
-        land = mix(land, mix(vec3(0.16, 0.145, 0.12), texture2D(tGravel, vAt / 2.0).rgb, 0.45) * vec3(0.8, 0.76, 0.66), grit);
-        land = mix(land, stone, bare);
-        // Beyond the drawn trees, woodland reads as a rough dark canopy.
-        float canopy = smoothstep(${far ? '0.0, 1.0' : '1050.0, 1350.0'}, vFar) * trees;
-        vec3 crowns = cCanopy * (0.5 + 1.0 * texture2D(tNoise, vAt / 80.0).b + 0.9 * (broad.g - 0.3));
-        ${look.leaves === 'turned' ? turnedCrowns(theme.conifers) : look.leaves === 'bare' ? `crowns = mix(vec3(0.15, 0.13, 0.12) * (0.6 + 0.8 * mid.r), crowns, ${evergreens(theme.conifers)});` : ''}
-        land = mix(land, crowns, canopy);
-        ${snowy() ? `float lies = snowLies(vUp, mid.g * 0.6 + fine.r * 0.4) * (1.0 - 0.45 * woods * smoothstep(0.45, 0.7, fine.b)) * (1.0 - 0.84 * canopy);
-        land = mix(land, SNOW * (0.9 + 0.12 * broad.r), lies);` : ''}
-        diffuseColor.rgb *= land;
-        vec2 bump = mix(texture2D(tGrassN, vAt / 3.2).xy, texture2D(tLitterN, vAt / 4.0).xy, woods);
-        bump = mix(bump, texture2D(tRockN, vAt / 6.4).xy, bare) * 2.0 - 1.0;
-        bump *= close${snowy() ? ' * (1.0 - 0.75 * lies)' : ''};
-        vec2 lump = (texture2D(tNoise, vAt / 80.0 + vec2(0.006, 0.0)).bb - vec2(texture2D(tNoise, vAt / 80.0).b, texture2D(tNoise, vAt / 80.0 + vec2(0.0, 0.006)).b)) * vec2(1.0, 1.0);
-        landBump = vec3(bump + lump * canopy * 5.0, 0.0);
-        landRough = mix(mix(texture2D(tRough, vAt / 3.2).r, texture2D(tRough, vAt / 4.0).g, woods), texture2D(tRough, vAt / 6.4).b, bare);
-        landRough = mix(0.92, landRough, close);${snowy() ? '\n        landRough = mix(landRough, 0.8, lies);' : ''}`)
+      .replace('#include <map_fragment>', paintLand(theme, far, !!runs))
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = landRough;')
       .replace('#include <normal_fragment_maps>', `
         normal = normalize(normal + (viewMatrix * vec4(landBump.x, 0.0, -landBump.y, 0.0)).xyz);`)

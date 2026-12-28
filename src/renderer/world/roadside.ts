@@ -334,7 +334,8 @@ function driveMaterial(gravel: THREE.Texture, noise: THREE.Texture): THREE.MeshS
         vec3 patches = texture2D(tNoise, at / 7.0).rgb;
         float track = exp(-pow((abs(vUv.x) - 0.5) / 0.22, 2.0));
         diffuseColor.rgb = mix(vec3(0.24, 0.215, 0.175), texture2D(tGravel, at / 2.0).rgb, 0.55) * (0.72 + 0.3 * patches.r + 0.22 * track);
-        diffuseColor.a = smoothstep(0.0, 0.35, 1.0 - abs(vUv.x) + (patches.g - 0.5) * 0.5) * (0.45 + 0.55 * max(track, smoothstep(0.4, 0.6, patches.b)));
+        diffuseColor.a = smoothstep(0.0, 0.35, 1.0 - abs(vUv.x) + (patches.g - 0.5) * 0.5)
+          * (0.45 + 0.55 * max(track, smoothstep(0.4, 0.6, patches.b)));
         ${snowy() ? 'float ruts = snowDeep() * (1.0 - 0.6 * track * smoothstep(0.35, 0.6, patches.r)); diffuseColor.rgb = mix(diffuseColor.rgb, SNOW * 0.92, ruts);' : ''}`);
   };
   m.customProgramCacheKey = () => 'drive';

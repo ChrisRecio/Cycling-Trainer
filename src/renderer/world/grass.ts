@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { glow } from './forest';
+import { glow } from './treeModels';
 import type { Eyeline } from './eyeline';
 import { type GridSpot, type HeightGrid, readGrid } from './land';
 import { hash, noise } from './noise';
@@ -95,7 +95,8 @@ export class Grass {
         .replace('#include <begin_vertex>', `
           vec3 root = (modelMatrix * vec4(spot.xyz, 1.0)).xyz;
           float away = length(root.xz - cameraPosition.xz);
-          float tall = spot.w * (1.0 - smoothstep(-6.0, 0.0, away - mix(${(REACH - 22).toFixed(1)}, ${(REACH - 1).toFixed(1)}, r1))) * step(0.35, away);
+          float tall = spot.w * (1.0 - smoothstep(-6.0, 0.0, away - mix(${(REACH - 22).toFixed(1)}, ${(REACH - 1).toFixed(1)}, r1)))
+            * step(0.35, away);
           vec3 p = position * vec3(1.0 + away * 0.09, 1.0, 1.0 + away * 0.09);
           p = vec3(p.x * cs + p.z * sn, p.y * tall, p.z * cs - p.x * sn);
           float gust = sin(time * 1.7 + root.x * 0.35 + root.z * 0.2 - spot.x * 0.1) * 0.5 + sin(time * 3.9 + spot.z * 1.3) * 0.25 + 0.35;
@@ -112,7 +113,8 @@ export class Grass {
           blade = mix(blade, vec3(0.42, 0.34, 0.16), smoothstep(0.7, 1.0, vTip) * step(0.55, vKind.y) * 0.55);
           // Some tufts are in flower.
           float bloom = step(${(1 - look.flowers).toFixed(3)}, vKind.y) * smoothstep(0.78, 0.9, vTip);
-          blade = mix(blade, vKind.x < 0.45 ? vec3(0.85, 0.85, 0.8) : vKind.x < 0.75 ? vec3(0.8, 0.55, 0.04) : vec3(0.35, 0.2, 0.62), bloom);
+          blade = mix(blade, vKind.x < 0.45 ? vec3(0.85, 0.85, 0.8) : vKind.x < 0.75 ? vec3(0.8, 0.55, 0.04) : vec3(0.35, 0.2,
+            0.62), bloom);
           diffuseColor.rgb = blade;`)
         .replace('#include <normal_fragment_begin>',
           'vec3 normal = normalize(vNormal); vec3 nonPerturbedNormal = normal; float faceDirection = 1.0;')

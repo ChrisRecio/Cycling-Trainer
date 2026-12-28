@@ -192,7 +192,7 @@ try {
         'no other riders': riders,
         'no grass': gone(scenery.grass.mesh),
         'no near trees': gone(scenery.forest.near),
-        'no far trees': flag(scenery.forest.picture, 'visible', false),
+        'no far trees': flag(scenery.forest.far.material, 'visible', false),
         'no near land': flag(scenery.landNear, 'visible', false),
         'no far land': flag(scenery.landFar, 'visible', false),
         'no road': all(...[...scenery.roads.values()].map((g) => gone(g))),

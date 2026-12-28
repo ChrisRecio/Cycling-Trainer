@@ -112,7 +112,7 @@ export function setWeather(w: Weather): void {
     zenith: c(0.44, 0.47, 0.51), rim: c(0.62, 0.65, 0.68), cloudLit: c(0.95, 0.98, 1.02), cloudShade: c(0.42, 0.45, 0.49), sunPower: 0.45 };
 }
 
-export const glsl = (c: THREE.Color | THREE.Vector3) => `vec3(${c.toArray().map((v) => v.toFixed(5)).join(', ')})`;
+export const glsl = (v: THREE.Color | THREE.Vector3) => `vec3(${v.toArray().map((x) => x.toFixed(5)).join(', ')})`;
 
 /** Distant land fades to blue, and to gold towards the sun, instead of a flat colour. */
 export function installHaze(): void {
@@ -152,7 +152,8 @@ export class Sky {
     const material = new THREE.ShaderMaterial({
       side: THREE.BackSide, depthWrite: false, depthTest: true, fog: false, uniforms: this.uniforms,
       vertexShader: `varying vec3 v;
-        void main() { v = position; gl_Position = projectionMatrix * mat4(mat3(viewMatrix)) * vec4(position, 1.0); gl_Position.z = gl_Position.w * 0.999999; }`,
+        void main() { v = position; gl_Position = projectionMatrix * mat4(mat3(viewMatrix)) * vec4(position, 1.0);
+        gl_Position.z = gl_Position.w * 0.999999; }`,
       fragmentShader: `uniform sampler2D clouds; uniform float drift; uniform float disc; varying vec3 v;
         void main() {
           vec3 d = normalize(v);

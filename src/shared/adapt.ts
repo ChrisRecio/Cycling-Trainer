@@ -13,7 +13,11 @@ export interface Adjustment {
   next: PlanProgress;
   changes: Change[];
 }
-export interface Change { workoutId: string; day: string; to: { kind: 'moved'; day: string } | { kind: 'swapped'; workoutId: string } | { kind: 'left out' } }
+export interface Change {
+  workoutId: string;
+  day: string;
+  to: { kind: 'moved'; day: string } | { kind: 'swapped'; workoutId: string } | { kind: 'left out' };
+}
 
 /** The next easier workout of the same sort. */
 const EASIER: Record<string, string> = {

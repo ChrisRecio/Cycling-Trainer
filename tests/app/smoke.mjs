@@ -198,14 +198,14 @@ try {
   // The shadows of trees and houses are kept while nothing changes, and drawn anew once you have moved on.
   const shades = await page.evaluate(() => {
     const ride = window.__ride;
-    const { world, o } = ride;
-    world.preload(o.session);
+    const { world: drawn3d, o } = ride;
+    drawn3d.preload(o.session);
     ride.drawOnce();
-    const count = [world.sun.shade.drawn];
+    const count = [drawn3d.sun.shade.drawn];
     for (const seconds of [0.05, 2]) {
       ride.step(seconds, { power: 220, cadence: 88, hr: 145 });
       ride.drawOnce();
-      count.push(world.sun.shade.drawn);
+      count.push(drawn3d.sun.shade.drawn);
     }
     return { count, error: world.renderer.getContext().getError() };
   });
@@ -614,8 +614,8 @@ try {
     replay.film('roadside');
     replay.seek(100);
     replay.advance(1);
-    const { playback, world } = replay;
-    return { distance: playback.distance, riders: playback.bots.bots.length, triangles: world.drawn.triangles, camera: world.viewpoint.camera.position.length() };
+    const { playback, world: filmed } = replay;
+    return { distance: playback.distance, riders: playback.bots.bots.length, triangles: filmed.drawn.triangles, camera: filmed.viewpoint.camera.position.length() };
   });
   assert.equal(replayed.riders, 14, 'the riders of the race are back');
   assert.ok(replayed.distance > 300 && replayed.triangles > 100000, `replayed ${JSON.stringify(replayed)}`);

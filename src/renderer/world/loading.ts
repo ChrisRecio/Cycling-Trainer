@@ -4,9 +4,9 @@ import type { Course } from '../../shared/course';
 import { loadPack, loadTexture, unpack } from './assets';
 import { bikeGeometry } from './bike';
 import { loadRiders, type RiderAssets } from './cyclist';
-import { loadForest, type ForestAssets } from './forest';
 import type { HeightModel } from './ground';
 import type { LandmarkData } from './landmarks';
+import { loadForest, type ForestAssets } from './treeModels';
 
 const SURFACES = ['grass', 'grass-normal', 'litter', 'litter-normal', 'rock', 'rock-normal', 'asphalt', 'asphalt-normal', 'gravel',
   'gravel-normal', 'roadwear', 'noise', 'ripples', 'rough', 'rough-road', 'clouds', 'clouds-low', 'clouds-grey'] as const;

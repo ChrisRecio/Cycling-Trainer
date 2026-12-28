@@ -184,7 +184,20 @@ function ponytail(meta: RiderMeta): THREE.BufferGeometry {
   return onHead(g, meta);
 }
 
-export interface CyclistLook { jersey: number; accent?: number; design?: JerseyId; helmet?: HelmetId; helmetColor?: number; frame?: number; bike?: BikeId; skin?: number; hair?: number; female?: boolean; ghost?: boolean; shadows?: boolean }
+export interface CyclistLook {
+  jersey: number;
+  accent?: number;
+  design?: JerseyId;
+  helmet?: HelmetId;
+  helmetColor?: number;
+  frame?: number;
+  bike?: BikeId;
+  skin?: number;
+  hair?: number;
+  female?: boolean;
+  ghost?: boolean;
+  shadows?: boolean;
+}
 
 const lensMaterial = new THREE.MeshStandardMaterial({ color: 0x33211a, metalness: 0.85, roughness: 0.12, side: THREE.DoubleSide });
 
@@ -234,17 +247,21 @@ function kitMaterial(body: Body, look: CyclistLook): THREE.MeshStandardMaterial 
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
         vec2 knit = vec2(vWorn.x + vWorn.y * 0.6, vWorn.z * 1.4 + vWorn.y * 0.8) * 1400.0;
         float fine = 1.0 - smoothstep(0.6, 2.2, max(fwidth(knit.x), fwidth(knit.y)));
-        normal = normalize(normal + (viewMatrix * vec4(sin(knit.x + sin(knit.y)), 0.0, sin(knit.y), 0.0)).xyz * 0.16 * fine * (1.0 - bareSkin));`)
+        normal = normalize(normal + (viewMatrix * vec4(sin(knit.x + sin(knit.y)), 0.0, sin(knit.y), 0.0)).xyz * 0.16 * fine
+          * (1.0 - bareSkin));`)
       // Light passes a little way into skin, which softens the edge of its shadows.
       .replace('#include <opaque_fragment>', `
         #if NUM_DIR_LIGHTS > 0
           float faces = dot(normal, directLight.direction);
-          float lit = 0.3 + 0.7 * clamp(dot(directLight.color, vec3(1.0)) / max(0.001, dot(directionalLights[0].color, vec3(1.0))), 0.0, 1.0);
+          float lit = 0.3 + 0.7
+            * clamp(dot(directLight.color, vec3(1.0)) / max(0.001, dot(directionalLights[0].color, vec3(1.0))), 0.0, 1.0);
           // Red goes deepest, so it comes out furthest past the edge of the light.
           vec3 bled = clamp((faces + vec3(0.3, 0.17, 0.11)) / (1.0 + vec3(0.3, 0.17, 0.11)), 0.0, 1.0);
-          outgoingLight += bareSkin * diffuseColor.rgb * RECIPROCAL_PI * directionalLights[0].color * lit * max(vec3(0.0), bled * bled - max(0.0, faces)) * vec3(0.8, 0.7, 0.62);
+          outgoingLight += bareSkin * diffuseColor.rgb * RECIPROCAL_PI * directionalLights[0].color * lit
+            * max(vec3(0.0), bled * bled - max(0.0, faces)) * vec3(0.8, 0.7, 0.62);
           // Thin edges, such as ears and fingers, glow with the sun behind them.
-          float rim = pow(1.0 - max(0.0, dot(normal, geometryViewDir)), 3.0) * pow(max(0.0, -dot(geometryViewDir, directLight.direction)), 2.0);
+          float rim = pow(1.0 - max(0.0, dot(normal, geometryViewDir)), 3.0)
+            * pow(max(0.0, -dot(geometryViewDir, directLight.direction)), 2.0);
           outgoingLight += bareSkin * diffuseColor.rgb * directionalLights[0].color * lit * rim * vec3(0.22, 0.08, 0.045);
         #endif
         #include <opaque_fragment>`);

@@ -62,7 +62,13 @@ export interface Entry {
   behind: number;
 }
 
-export interface Meeting { rideId: string; courseName: string; startedAt: string; /** Seconds they finished after you; negative when they were ahead. */ gap: number }
+export interface Meeting {
+  rideId: string;
+  courseName: string;
+  startedAt: string;
+  /** Seconds they finished after you; negative when they were ahead. */
+  gap: number;
+}
 export type RidesRaced = Pick<Ride, 'id' | 'courseName' | 'startedAt' | 'demo' | 'race'>;
 
 /** Every race against each rider, the newest first. It is read from your rides, so deleting a ride forgets its race. */

@@ -44,7 +44,7 @@
     "unicorn/prefer-add-event-listener": "off",
     "no-underscore-dangle": "off",
     "promise/always-return": "off",
-    "no-shadow": "warn",
+    "no-shadow": "error",
     "unicorn/no-useless-spread": "off",
     "no-unmodified-loop-condition": "off",
     "import/no-named-as-default": "off"

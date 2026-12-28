@@ -115,8 +115,8 @@ export class RideScreen implements Feedback {
       mine: ownLook(settings), detail: settings.graphics,
       weather: pickWeather(settings.weather), season: pickSeason(settings.timeOfYear, scenery.file.points[0][1]),
     });
-    const { heard } = this.world;
-    this.sound = new RideSound(new AudioContext(), settings.volumes, heard.weather, settings.loudness, heard.birds);
+    const { weather, birds } = this.world.heard;
+    this.sound = new RideSound(new AudioContext(), settings.volumes, weather, settings.loudness, birds);
     this.voice = new Voice(settings.voice, settings.loudness, (talking) => { this.sound.talking = talking; });
     this.announcer = new Announcer(session, settings.units === 'imperial');
     this.tuckButton.hidden = !this.world.canTuck;

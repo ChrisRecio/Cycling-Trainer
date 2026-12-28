@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import type { Course } from '../../shared/course';
 import type { Eyeline } from './eyeline';
-import { Forest, type Tree } from './forest';
+import { Forest } from './forest';
 import { Grass } from './grass';
 import { Ground } from './ground';
 import { FAR_TILE, type GridSpot, type HeightGrid, landGeometry, landMaterial, readGrid, THEMES, TILE } from './land';
@@ -11,6 +11,7 @@ import { HALF, Road, vergeHeight } from './road';
 import { type Drive, pavedBy, Roadside } from './roadside';
 import type { Placed, Shown } from './shown';
 import { ORDER } from './sky';
+import type { Tree } from './treeModels';
 import { archMaker, type ArchMaker, buildArches, dropArch, segmentArches, type Sign, Village } from './village';
 import { Water } from './water';
 
@@ -21,7 +22,15 @@ const ROAD_AHEAD = 1500;
 const CLEAR = 25; // metres from a junction to the nearest arch
 const TREE = 2.2; // metres from its trunk that a tree's branches mostly reach
 
-interface Tile { group: THREE.Group; cells: number; planted: boolean; grid: HeightGrid; trees: Tree[]; drives: Drive[]; strip: THREE.Mesh | null }
+interface Tile {
+  group: THREE.Group;
+  cells: number;
+  planted: boolean;
+  grid: HeightGrid;
+  trees: Tree[];
+  drives: Drive[];
+  strip: THREE.Mesh | null;
+}
 interface Wanted { id: string; tx: number; ty: number; dist: number }
 
 /** Squares of land around a point whose middle is closer than `reach`, nearest first. */
@@ -236,7 +245,7 @@ export class Scenery {
     for (const d of tile.drives) for (const k of pavedBy(d)) this.paved.add(k);
     tile.trees = this.forest.plant(ox, oy, TILE).filter((t) => homes.every((h) => Math.hypot(h.x - t.x, h.y - t.y) > 15)
       && tile.drives.every((d) => d.every((p) => Math.hypot(p.x - t.x, p.y - t.y) > 4)));
-    const pictures = this.forest.pictures(tile.trees, ox, oy, TILE);
+    const pictures = this.forest.far.mesh(tile.trees, ox, oy, TILE);
     if (pictures) tile.group.add(pictures);
     for (const o of this.village.build(homes, ox, oy)) tile.group.add(o);
     for (const o of this.roadside.yards(tile.drives, this.paved, ox, oy)) tile.group.add(o);

@@ -11,25 +11,25 @@ import { findSegments } from '../src/shared/segments';
 import { RideSession, type SessionOptions } from '../src/shared/session';
 import { bundled } from './helpers';
 
-const roads = new Roads(bundled('lake-placid-roads'));
-const edge = (id: string) => roads.edges.findIndex((e) => e.id === id);
-const header: RideHeader = { id: 'ride-1', courseId: roads.file.id, courseName: roads.file.name, startedAt: '2026-12-27T15:00:00.000Z', startDistance: 0, demo: false };
+const placid = new Roads(bundled('lake-placid-roads'));
+const edge = (id: string) => placid.edges.findIndex((e) => e.id === id);
+const header: RideHeader = { id: 'ride-1', courseId: placid.file.id, courseName: placid.file.name, startedAt: '2026-12-27T15:00:00.000Z', startDistance: 0, demo: false };
 const session = (course: Trail, o: Partial<SessionOptions> = {}) => new RideSession({
   course, header, body: { riderKg: 75, bikeKg: 9, cda: CDA, crr: CRR }, laps: 1, botCount: 0, ftp: 200, ghost: null, seed: 7, ...o,
 });
 const ride = (s: RideSession, until: () => boolean, power = 220) => {
   for (let i = 0; i < 60000 && !until(); i++) s.tick(0.1, { power, cadence: 85, hr: 140 });
 };
-const from = (id: string, dir: 1 | -1 = 1) => Trail.from(roads, { edge: edge(id), dir });
+const from = (id: string, dir: 1 | -1 = 1) => Trail.from(placid, { edge: edge(id), dir });
 /** Metres between a place on a trail and the nearest road of the network. */
 const offRoad = (x: number, y: number) => {
   let best = Infinity;
-  for (let i = 0; i < roads.n - 1; i++) {
-    if (roads.gapAt(i)) continue;
-    const dx = roads.x[i + 1] - roads.x[i];
-    const dy = roads.y[i + 1] - roads.y[i];
-    const f = Math.min(1, Math.max(0, ((x - roads.x[i]) * dx + (y - roads.y[i]) * dy) / (dx * dx + dy * dy)));
-    best = Math.min(best, Math.hypot(x - roads.x[i] - f * dx, y - roads.y[i] - f * dy));
+  for (let i = 0; i < placid.n - 1; i++) {
+    if (placid.gapAt(i)) continue;
+    const dx = placid.x[i + 1] - placid.x[i];
+    const dy = placid.y[i + 1] - placid.y[i];
+    const f = Math.min(1, Math.max(0, ((x - placid.x[i]) * dx + (y - placid.y[i]) * dy) / (dx * dx + dy * dy)));
+    best = Math.min(best, Math.hypot(x - placid.x[i] - f * dx, y - placid.y[i] - f * dy));
   }
   return best;
 };
@@ -89,7 +89,7 @@ describe('a ride over connected roads', () => {
     const [left, right] = tremblant.ways(at, 1);
     expect([left.name, left.towards]).toEqual(['Chemin du Village', 'Mont-Tremblant']);
     expect([right.name, right.towards]).toEqual(['Chemin du Village', 'Saint-Jovite']);
-    expect(roads.way(edge('main-street'), 1).towards).not.toBe('Lake Placid');
+    expect(placid.way(edge('main-street'), 1).towards).not.toBe('Lake Placid');
   });
 
   it('takes the way you choose, until it is too late to brake', () => {
@@ -107,7 +107,7 @@ describe('a ride over connected roads', () => {
     const left = s.junction!.distance;
     ride(s, () => s.distance > distance + left + 60);
     expect(s.course.roadName(s.distance)).toBe(ways[other].name);
-    expect(s.trail!.route(s.distance).at(-1)![0]).toBe(roads.edges[ways[other].edge].id);
+    expect(s.trail!.route(s.distance).at(-1)![0]).toBe(placid.edges[ways[other].edge].id);
   });
 
   it('turns back where you are, and the road is the same going home', () => {
@@ -125,21 +125,21 @@ describe('a ride over connected roads', () => {
   });
 
   it('comes back from the end of a road that goes nowhere', () => {
-    const dead = roads.edges.findIndex((e) => roads.arms(e.to).length === 1);
-    const t = Trail.from(roads, { edge: dead, dir: 1 });
+    const dead = placid.edges.findIndex((e) => placid.arms(e.to).length === 1);
+    const t = Trail.from(placid, { edge: dead, dir: 1 });
     t.grow(0);
     const [there, back] = t.route();
-    expect([there[0], there[1] < there[2]]).toEqual([roads.edges[dead].id, true]);
-    expect([back[0], back[1] > back[2]]).toEqual([roads.edges[dead].id, true]);
+    expect([there[0], there[1] < there[2]]).toEqual([placid.edges[dead].id, true]);
+    expect([back[0], back[1] > back[2]]).toEqual([placid.edges[dead].id, true]);
   });
 
   it('counts a climb the same however you got to it', () => {
     const k = edge('whiteface');
-    const [climb] = roads.segmentsOn(k, 1).filter((s) => s.kind === 'climb');
-    const direct = findSegments(Trail.from(roads, { edge: k, dir: 1 })).find((s) => s.id === climb.id)!;
-    const { from: foot } = roads.edges[k];
-    const before = roads.arms(foot).find((a) => a.edge !== k)!;
-    const t = Trail.from(roads, { edge: before.edge, dir: -before.dir as 1 | -1 });
+    const [climb] = placid.segmentsOn(k, 1).filter((s) => s.kind === 'climb');
+    const direct = findSegments(Trail.from(placid, { edge: k, dir: 1 })).find((s) => s.id === climb.id)!;
+    const { from: foot } = placid.edges[k];
+    const before = placid.arms(foot).find((a) => a.edge !== k)!;
+    const t = Trail.from(placid, { edge: before.edge, dir: -before.dir as 1 | -1 });
     t.grow(0);
     const { leg, ways } = t.ahead(0)!;
     t.take(leg, ways.find((w) => w.edge === k)!, 0);
@@ -177,18 +177,18 @@ describe('a ride over connected roads', () => {
     expect(again.ascent).toBeCloseTo(saved.ascent, 0);
     expect(store.fitPath(again.id)).toMatch(/\.fit$/);
 
-    const t = asRidden(roads, again) as Trail;
+    const t = asRidden(placid, again) as Trail;
     for (const d of [100, 1500, 3900]) {
       const [a, b] = [t.centre(d), s.course.centre(d)];
       expect(Math.hypot(a.x - b.x, a.y - b.y)).toBeLessThan(1);
     }
-    const on = session(new Trail(roads, again.route!), { header: { ...header, route: again.route }, resume: { ride: again, away: 10 } });
+    const on = session(new Trail(placid, again.route!), { header: { ...header, route: again.route }, resume: { ride: again, away: 10 } });
     expect(on.distance).toBeCloseTo(saved.distance, 0);
     expect(on.junction).not.toBeNull();
     fs.rmSync(dir, { recursive: true });
   });
 
   it('refuses a route over a road it does not know', () => {
-    expect(() => new Trail(roads, [['nowhere', 0, 100]])).toThrow('no road called nowhere');
+    expect(() => new Trail(placid, [['nowhere', 0, 100]])).toThrow('no road called nowhere');
   });
 });

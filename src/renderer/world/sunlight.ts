@@ -47,7 +47,8 @@ const softShadow = (reach: number) => {
         float start = shadowCoord.z - ${(0.05 * deep).toFixed(8)};
         #ifdef DAPPLED
         float dim = 0.0;
-        for (int i = 0; i < 4; i++) dim += step(textureLod(shadowMap, shadowCoord.xy + discTap(i, 4, phi) * ${(0.14 * metre).toFixed(8)}, 0.0).r, start - ${(0.14 * slope * deep).toFixed(8)});
+        for (int i = 0; i < 4; i++) dim += step(textureLod(shadowMap, shadowCoord.xy + discTap(i, 4, phi) * ${(0.14 * metre).toFixed(8)},
+          0.0).r, start - ${(0.14 * slope * deep).toFixed(8)});
         shadow = 1.0 - dim / 4.0;
         #else
         float above = 0.0, blockers = 0.0;
@@ -62,7 +63,8 @@ const softShadow = (reach: number) => {
           float hidden = 0.0;
           for (int i = 0; i < 18; i++) {
             vec2 tap = discTap(i, 18, phi) * blur;
-            hidden += step(textureLod(shadowMap, shadowCoord.xy + tap * ${metre.toFixed(8)}, 0.0).r, start - length(tap) * ${(slope * deep).toFixed(8)});
+            hidden += step(textureLod(shadowMap, shadowCoord.xy + tap * ${metre.toFixed(8)}, 0.0).r,
+              start - length(tap) * ${(slope * deep).toFixed(8)});
           }
           shadow = 1.0 - hidden / 18.0;
         }
@@ -71,7 +73,8 @@ const softShadow = (reach: number) => {
 
 const DISC = `
   float dotNoise(vec2 p) { return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715)))); }
-  vec2 discTap(int i, int count, float turn) { float r = sqrt((float(i) + 0.5) / float(count)), a = float(i) * 2.399963 + turn; return r * vec2(cos(a), sin(a)); }
+  vec2 discTap(int i, int count, float turn) { float r = sqrt((float(i) + 0.5) / float(count)), a = float(i) * 2.399963 + turn;
+  return r * vec2(cos(a), sin(a)); }
 `;
 
 const chunk = THREE.ShaderChunk as Record<string, string>;
@@ -92,7 +95,8 @@ export function installSunlight(reach: number, soft: boolean): void {
     // Kept off the road close by, so nobody rides for minutes in the dull.
     float cloudShade() {
       vec2 p = vHaze.xz + cameraPosition.xz + worldAt.xy;
-      return 1.0 - 0.66 * smoothstep(60.0, 260.0, length(vHaze)) * smoothstep(${(0.72 - clouds * 0.3).toFixed(3)}, ${(0.84 - clouds * 0.3).toFixed(3)}, layeredNoise(p / 620.0 + worldAt.z * vec2(0.0105, 0.004)));
+      return 1.0 - 0.66 * smoothstep(60.0, 260.0, length(vHaze))
+      * smoothstep(${(0.72 - clouds * 0.3).toFixed(3)}, ${(0.84 - clouds * 0.3).toFixed(3)}, layeredNoise(p / 620.0 + worldAt.z * vec2(0.0105, 0.004)));
     }\n#endif` : '';
   chunk.lights_fragment_begin = clouds
     ? original.lights.replace('getDirectionalLightInfo( directionalLight, directLight );',
