@@ -104,7 +104,7 @@ export type AntEvent =
   | { type: 'status'; state: 'off' | 'scanning' | 'connected' | 'error'; message?: string };
 
 export type UpdateStatus =
-  | { state: 'off' | 'checking' | 'latest' | 'needsKey' }
+  | { state: 'off' | 'checking' | 'latest' }
   | { state: 'downloading' | 'ready'; version: string }
   | { state: 'error'; message: string };
 
@@ -156,8 +156,6 @@ export interface Api {
   updateStatus(): Promise<UpdateStatus>;
   onUpdate(fn: (s: UpdateStatus) => void): void;
   checkForUpdate(): Promise<void>;
-  /** Stores a GitHub key that can read the private repository, then checks again. Empty removes it. */
-  setUpdateKey(key: string): Promise<void>;
   installUpdate(): Promise<void>;
   showFit(rideId: string): Promise<boolean>;
   remoteStatus(): Promise<RemoteStatus>;

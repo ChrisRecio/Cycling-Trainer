@@ -5,6 +5,7 @@
   "description": "Ride real courses indoors on a smart trainer",
   "author": "ChrisRecio",
   "private": true,
+  "license": "MIT",
   "type": "module",
   "main": "dist/main.cjs",
   "engines": {
@@ -60,7 +61,8 @@
     "files": [
       "dist/**",
       "courses/**",
-      "package.json"
+      "package.json",
+      "LICENSE"
     ],
     "asarUnpack": [
       "**/*.node"

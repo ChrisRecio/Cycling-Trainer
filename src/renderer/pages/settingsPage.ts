@@ -20,8 +20,6 @@ const toggled = <T>(list: T[], id: T, on: boolean): T[] => [...list.filter((x) =
 /** The Settings tab. Fields save themselves, and read the settings again so that quick changes do not undo each other. */
 export class SettingsPage implements Page {
   private readonly preview = new RiderPreview();
-  /** Kept through redraws while the updater reports its progress. */
-  private typedKey = '';
 
   constructor(private readonly app: App) {}
 
@@ -102,19 +100,9 @@ export class SettingsPage implements Page {
 
   private updateGroup(): HTMLElement {
     const { update } = this.app;
-    const askForKey = update.state === 'needsKey' || update.state === 'error';
-    const key = h('input', { type: 'password', autocomplete: 'off', placeholder: 'github_pat_…', value: this.typedKey,
-      onInput: () => { this.typedKey = key.value; } });
-    const saveKey = () => {
-      window.api.setUpdateKey(key.value).then(() => { this.typedKey = ''; }).catch((e: Error) =>
-        notice(e.message.replace(/^.*?Error: /, '')));
-    };
     return group(`Version ${window.api.version}`,
       h('p', { class: update.state === 'error' ? 'status lost' : 'status' }, updateText(update)),
-      ...(askForKey ? [h('label', {}, 'GitHub key', key,
-        note('Use a fine-grained key that can only read the Cycling-Trainer repository. It is stored encrypted on this PC.'))] : []),
       h('div', { class: 'row' },
-        askForKey ? h('button', { class: 'primary', onClick: saveKey }, 'Save key') : null,
         update.state === 'ready' ? h('button', { class: 'primary', onClick: () => void window.api.installUpdate() }, 'Restart and update')
           : h('button', {
             disabled: ['off', 'checking', 'downloading'].includes(update.state), onClick: () => void window.api.checkForUpdate(),
@@ -127,7 +115,6 @@ function updateText(update: UpdateStatus): string {
     case 'off': return 'Updates work in the installed app.';
     case 'checking': return 'Looking for a newer version…';
     case 'latest': return 'This is the newest version.';
-    case 'needsKey': return 'The downloads are private, so the app needs a GitHub key to see them.';
     case 'downloading': return `Downloading version ${update.version}…`;
     case 'ready': return `Version ${update.version} is ready.`;
     case 'error': return update.message;

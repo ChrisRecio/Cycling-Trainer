@@ -1,5 +1,8 @@
 # Cycling Trainer
 
+> [!WARNING]
+> **This app was vibe coded.** An AI (Claude) wrote the code from plain-language requests, and no person has reviewed it line by line. It has many automated tests, but little time on a real trainer. It also controls the resistance under your legs, so start with an easy ride and use it at your own risk.
+
 A single-player Windows game for riding real courses on a smart trainer. The road follows each course's real path and elevation, the trainer gets harder and easier with the hills, and everything stays on your PC.
 
 ![Racing on the Ironman Lake Placid course, with power, heart rate, gradient, the course map and the hills ahead on the screen](docs/images/ride.jpg)
@@ -20,13 +23,6 @@ A single-player Windows game for riding real courses on a smart trainer. The roa
 Download `Cycling-Trainer-Setup-….exe` from [Releases](../../releases) and run it. The installer is not code-signed, so Windows SmartScreen may warn you: choose **More info**, then **Run anyway**.
 
 The app shows its version next to its name. It looks for a newer one when it starts, and never during a ride. When one is ready, choose **Restart to update**.
-
-This repository is private, so the app needs a key to see its releases:
-
-1. On GitHub, open [Fine-grained tokens](https://github.com/settings/personal-access-tokens/new).
-2. Under **Repository access**, choose **Only select repositories** and pick this one.
-3. Under **Permissions**, give **Contents** read-only access. Generate the token and copy it.
-4. In the app, open **Settings**, paste it under **GitHub key** and choose **Save key**. It is stored encrypted on your PC.
 
 ## First ride
 
@@ -281,15 +277,13 @@ npm run release        # Windows installer on Linux; with `-- --publish` also th
 
 `tests/trainer.test.ts` runs the app's own sensor code against a simulated Flux 2 in `tests/sim`: connecting, the road's resistance, holding a power, calibration and dropouts, over ANT+ and both kinds of Bluetooth. It works byte by byte, from published protocol documents. Nobody publishes how fast the real brake reacts, how it calibrates or how strict it is, so those are guesses, listed at the top of `tests/sim/flux2.ts` and marked ASSUMED. Passing these tests does not replace a ride on the real trainer.
 
-Work starts as a GitHub issue and is merged through a pull request once the checks pass. They run on our own machines, because GitHub's free minutes for a private repository run out quickly:
+Work starts as a GitHub issue and is merged through a pull request once the checks pass:
 
 1. Raise `version` in `package.json` and `package-lock.json` to the next free number.
-2. Run `npm run check` on Linux (needs `xvfb`), then on a Windows PC in a fresh clone. There it also builds the installer and tests the packaged app, in a temporary folder and without installing it. Note both results on the pull request.
-3. Merge, then publish. Installed apps find the new version from there. Either:
-   - On the Windows PC, use the installer the check just built, if the tested commit has the same files as `main`: `gh release create v<version> release/Cycling-Trainer-Setup-<version>.exe release/latest.yml --target <commit on main> --title "Cycling Trainer v<version>" --generate-notes --latest`.
-   - On Linux, check out `main` and run `npm run release -- --publish`. This needs a GitHub sign-in that may create releases, which Claude's cloud machines do not have.
+2. Open a pull request. The workflow **Build and test** runs the types, linter, unit tests and app checks on Linux. On Windows it builds the installer, installs it, repeats the app checks there and tries an update from one installed version to the next.
+3. Merge. The workflow runs again on `main` and publishes a release if that version has none yet. Installed apps find it from there.
 
-The same steps exist as a GitHub workflow, **Build and test**, which only runs when it is started by hand. It also tries an update from one installed version to the next.
+The same checks run on your own machine with `npm run check`: on Linux it needs `xvfb`, and on Windows it also builds the installer and tests the packaged app without installing it. `npm run release` builds the Windows installer on Linux.
 
 ### How the courses were made
 
@@ -313,6 +307,13 @@ The routes are listed in `tools/courses/routes.py`, and each script takes route 
 - **Light and air:** `sunlight.ts` softens shadows with distance and shades the land under passing clouds, `post.ts` adds contact shadows, sunbeams and the colour grade, `mirror.ts` draws the reflections in lakes, and `particles.ts` the pollen, falling leaves and wheel spray. The colour grade of each weather is in `sky.ts`. The lighter graphics option in Settings leaves out all of these but the grade.
 - **Speed:** only trees and grass in view are drawn (`eyeline.ts`), and distant riders and bikes get lighter shapes (`simplify.ts`). The shadows of things that stand still are drawn once and kept for a few metres, so each frame only adds those of the riders (`shade.ts`): put anything new that moves and throws a shadow on the `MOVING` layer. Leaves are drawn twice, first unseen and then lit only where nothing hides them (`forest.ts`).
 
-Licence notices are in `src/renderer/public/world/LICENSES.txt`.
+## Licence
 
-Course road, lake and landmark data © OpenStreetMap contributors, Overture Maps Foundation, under the [ODbL](https://opendatacommons.org/licenses/odbl/). Elevation: USGS 3DEP, and HRDEM and MRDEM from Natural Resources Canada under the Open Government Licence – Canada. Woods and bare ground: © ESA WorldCover project 2021, contains modified Copernicus Sentinel data (2021) processed by the ESA WorldCover consortium, under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). This project is not affiliated with Ironman, Garmin or Tacx.
+The code is under the [MIT licence](LICENSE), so you may use, change and share it. That does not cover the map data and models made by others, which keep their own terms:
+
+- **Courses, roads, lakes and landmarks** (`courses` and `landmarks.json`): © OpenStreetMap contributors, Overture Maps Foundation, under the [ODbL](https://opendatacommons.org/licenses/odbl/).
+- **Heights:** USGS 3DEP, and HRDEM and MRDEM from Natural Resources Canada under the Open Government Licence – Canada.
+- **Woods and bare ground:** © ESA WorldCover project 2021, contains modified Copernicus Sentinel data (2021) processed by the ESA WorldCover consortium, under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+- **Riders, trees and surfaces:** see `src/renderer/public/world/LICENSES.txt`.
+
+This project is not affiliated with Ironman, Garmin or Tacx.

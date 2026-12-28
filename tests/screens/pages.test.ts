@@ -105,15 +105,14 @@ describe('settings', () => {
     expect(field('Your weight').value).toBe(String(riderKg));
   });
 
-  it('ask for the update key only when it is missing, and say when it is wrong', async () => {
-    const desk = await launch({}, { setUpdateKey: () => Promise.reject(new Error("Error invoking remote method 'x': Error: This key does not work.")) });
+  it('say when a newer version could not be looked for, and try again', async () => {
+    const desk = await launch();
     await press('Settings');
-    expect(() => button('Save key')).toThrow('No button');
     const [[onUpdate]] = desk.onUpdate.mock.calls;
-    onUpdate({ state: 'needsKey' });
-    await fill('GitHub key', 'abc');
-    await press('Save key');
-    expect(text('dialog')).toMatch(/^This key does not work\./);
+    onUpdate({ state: 'error', message: 'Could not look for updates.' });
+    expect(text()).toContain('Could not look for updates.');
+    await press('Check for updates');
+    expect(desk.checkForUpdate).toHaveBeenCalledOnce();
   });
 });
 
