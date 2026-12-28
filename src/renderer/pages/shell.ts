@@ -47,7 +47,7 @@ export class Shell implements App {
   }
 
   /** The pages need the shell and the shell needs them, so they come second. */
-  fill(rider: Pick<App, 'start' | 'openRide'>, pages: Omit<Record<Tab, Page>, 'races' | 'workouts'>): void {
+  open(rider: Pick<App, 'start' | 'openRide'>, pages: Omit<Record<Tab, Page>, 'races' | 'workouts'>): void {
     this.rider = rider;
     this.pages = { ...pages, races: this.racesTab(), workouts: this.workouts };
   }

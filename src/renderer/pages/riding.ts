@@ -6,7 +6,7 @@ import type { Workout } from '../../shared/workout';
 import { notice, openDialog } from '../ui/dialogs';
 import { fmt, h } from '../ui/dom';
 import { openReplay } from '../ui/replay';
-import { RideScreen } from '../ui/rideScreen';
+import { RideScreen } from '../ride/rideScreen';
 import { loadWorld, type WorldAssets } from '../world/world';
 import type { App, Tab } from './app';
 import { type RideRequest, setUpRide } from './rideSetup';
