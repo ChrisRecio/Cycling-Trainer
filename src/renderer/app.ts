@@ -72,5 +72,5 @@ async function main(): Promise<void> {
 
 main().catch((e: Error) => {
   root.replaceChildren(h('main', { class: 'loading', role: 'alert' },
-    h('p', {}, `Cycling Trainer could not start: ${e.message} Your rides are safe on this PC. Close the app and start it again.`)));
+    h('p', {}, `Cycling Trainer could not start: ${e.message.replace(/\.?$/, '.')} Your rides are safe on this PC. Close the app and start it again.`)));
 });

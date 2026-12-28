@@ -21,7 +21,7 @@ import { RideList } from './rideList';
 const MIN_RIDE_SECONDS = 30;
 
 /** A ride for the list, with what its seconds add up to. */
-function rowOf(ride: Ride | null): RideWithEfforts | null {
+export function rowOf(ride: Ride | null): RideWithEfforts | null {
   if (!ride) return null;
   if (typeof ride.id !== 'string' || Number.isNaN(Date.parse(ride.startedAt))) throw new Error('It has no name or date.');
   const { samples, efforts, ...summary } = ride;
