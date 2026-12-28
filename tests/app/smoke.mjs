@@ -207,7 +207,7 @@ try {
       ride.drawOnce();
       count.push(drawn3d.sun.shade.drawn);
     }
-    return { count, error: world.renderer.getContext().getError() };
+    return { count, error: drawn3d.renderer.getContext().getError() };
   });
   assert.equal(shades.count[1], shades.count[0], 'the kept shadows were drawn again');
   assert.equal(shades.count[2], shades.count[0] + 1, 'the kept shadows were not drawn anew');
