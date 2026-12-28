@@ -4,7 +4,8 @@ import type * as THREE from 'three';
 import { Course } from '../src/shared/course';
 import { readPack } from '../src/renderer/world/assets';
 import { Ground, type HeightModel } from '../src/renderer/world/ground';
-import { type LandmarkData, Landmarks, unpack } from '../src/renderer/world/landmarks';
+import { type LandmarkData, Landmarks } from '../src/renderer/world/landmarks';
+import { unpack } from '../src/renderer/world/landmarks/site';
 import { RunMap } from '../src/renderer/world/runs';
 import { area, inset, type Point, Solid } from '../src/renderer/world/solid';
 
