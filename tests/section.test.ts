@@ -56,12 +56,12 @@ describe('choosing a part of a course', () => {
 
 describe('riding a part of a course', () => {
   it('finishes at the chosen place and then goes on along the road', () => {
-    const s = go(make(road, 3000, 5000), (s) => s.crossed !== null);
+    const s = go(make(road, 3000, 5000), (x) => x.crossed !== null);
     expect(s.left).toBeCloseTo(4000, -1);
     const ride = s.toRide();
     expect(ride).toMatchObject({ finished: true, startDistance: 3000, finishDistance: 5000 });
     expect(ride.finish!.seconds).toBeCloseTo(s.crossed!.time, 1);
-    go(s, (s) => s.distance > 5500);
+    go(s, (x) => x.distance > 5500);
     expect(s.dir).toBe(1);
     expect(s.toRide().finish).toEqual(ride.finish);
     // Cut off while cooling down, it carries on to the end of the road.
@@ -69,26 +69,26 @@ describe('riding a part of a course', () => {
     expect(again.finish).toBeCloseTo(road.lapLength, 3);
     expect(again.crossed!.time).toBeCloseTo(s.crossed!.time, 1);
     // On a loop it goes on round.
-    const loop = go(make(mirror, 1000, 2500), (s) => s.crossed !== null);
+    const loop = go(make(mirror, 1000, 2500), (x) => x.crossed !== null);
     expect(loop.finish).toBeCloseTo(2500 + mirror.lapLength, 3);
   });
 
   it('carries on to the same finish after a cut', () => {
-    const s = go(make(road, 3000, 5000), (s) => s.distance > 4000);
+    const s = go(make(road, 3000, 5000), (x) => x.distance > 4000);
     expect(s.toRide().finished).toBe(false);
     expect(make(road, 3000, 5000, { resume: s.toRide() }).left).toBeCloseTo(5000 - s.toRide().samples.d.at(-1)!, 1);
   });
 
   it('times only the climbs and sprints that lie inside it', () => {
     const [climb] = sectionChoices(lake, findSegments(lake), false).filter((x) => x.climb);
-    const s = go(make(lake, climb.start, climb.finish), (s) => s.crossed !== null);
+    const s = go(make(lake, climb.start, climb.finish), (x) => x.crossed !== null);
     expect(s.toRide().efforts.map((e) => e.segmentId)).toContain(climb.id);
-    const short = go(make(lake, climb.start, climb.finish - 100), (s) => s.crossed !== null);
+    const short = go(make(lake, climb.start, climb.finish - 100), (x) => x.crossed !== null);
     expect(short.toRide().efforts.map((e) => e.segmentId)).not.toContain(climb.id);
   });
 
   it('races to its own finish, and plans the pace to it', () => {
-    const s = go(make(road, 3000, 5000, { race: true }), (s) => s.crossed !== null);
+    const s = go(make(road, 3000, 5000, { race: true }), (x) => x.crossed !== null);
     const { results } = s.toRide().race!;
     expect(results).toHaveLength(7);
     for (const r of results!) expect(Math.abs(r.seconds - s.crossed!.time) / s.crossed!.time).toBeLessThan(0.4);
@@ -97,9 +97,9 @@ describe('riding a part of a course', () => {
   });
 
   it('races a past ride of the whole course over the part', () => {
-    const past = go(make(road, 0, undefined), (s) => s.crossed !== null, 250).toRide();
+    const past = go(make(road, 0, undefined), (x) => x.crossed !== null, 250).toRide();
     const ghost = new Ghost(past, 3000);
-    const s = go(make(road, 3000, 5000, { ghost }), (s) => s.distance > 4900, 150);
+    const s = go(make(road, 3000, 5000, { ghost }), (x) => x.distance > 4900, 150);
     expect(ghost.lead(s.time, s.distance)!).toBeLessThan(-10);
   });
 });
@@ -108,7 +108,7 @@ describe('best times', () => {
   const rides = [
     ['whole', 0, undefined, 250], ['part', 3000, 5000, 200], ['faster', 3000, 5000, 260], ['longer', 3000, 6000, 300], ['to the end', 7000, undefined, 200],
   ].map(([id, start, finish, power]) => {
-    const s = go(make(road, start as number, finish as number | undefined, { id: id as string }), (s) => s.crossed !== null, power as number);
+    const s = go(make(road, start as number, finish as number | undefined, { id: id as string }), (x) => x.crossed !== null, power as number);
     return s.toRide();
   });
   const course = { id: 'test', lapLength: road.lapLength, isLoop: false };

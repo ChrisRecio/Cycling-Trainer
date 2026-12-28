@@ -13,7 +13,10 @@ export class Eyeline {
   /** Goes up whenever the slice changes. */
   version = 0;
 
-  /** Call every frame with where the camera is, in metres east and north, where it looks, and half its width of view. All angles in radians. */
+  /**
+   * Call every frame with where the camera is, in metres east and north, where it looks, and half its width of view.
+   * All angles in radians.
+   */
   aim(x: number, y: number, heading: number, half: number): void {
     const turned = Math.abs(Math.atan2(Math.sin(heading - this.heading), Math.cos(heading - this.heading)));
     if (Math.hypot(x - this.x, y - this.y) < MOVE && turned < TURN && Math.abs(half - this.half) < 0.02) return;
@@ -28,7 +31,8 @@ export class Eyeline {
     const r = radius + MOVE + SLACK;
     const away = Math.hypot(dx, dy);
     if (away <= r) return true;
-    const off = Math.abs(Math.atan2(dy * Math.cos(this.heading) - dx * Math.sin(this.heading), dx * Math.cos(this.heading) + dy * Math.sin(this.heading)));
+    const off = Math.abs(Math.atan2(dy * Math.cos(this.heading) - dx * Math.sin(this.heading),
+      dx * Math.cos(this.heading) + dy * Math.sin(this.heading)));
     return off - Math.asin(r / away) < this.half + TURN;
   }
 

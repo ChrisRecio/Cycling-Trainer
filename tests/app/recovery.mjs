@@ -22,8 +22,8 @@ const rideFor = (page, seconds) => page.evaluate(async (n) => {
   ride.hold();
   ride.step(n, { power: 220, cadence: 88, hr: 145 });
   // A write that was already on its way holds these seconds back until the ride's next moment.
-  while (ride.logging || ride.o.session.samples.t.length - ride.logged >= 5) {
-    if (!ride.logging) ride.step(0.1, { power: 220, cadence: 88, hr: 145 });
+  while (ride.backup.writing || ride.o.session.samples.t.length - ride.backup.written >= 5) {
+    if (!ride.backup.writing) ride.step(0.1, { power: 220, cadence: 88, hr: 145 });
     await new Promise((r) => setTimeout(r, 20));
   }
   return ride.o.session.distance;

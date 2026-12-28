@@ -23,7 +23,8 @@ export const isEasyWorkout = (id: string) => groupOf(id) === 'Easy and endurance
 export const isTired = (fitness: number, fatigue: number) => fatigue >= 25 && fatigue > fitness * 1.6;
 export const daysAgo = (iso: string, now: Date) => {
   const d = new Date(iso);
-  return Math.round((new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime() - new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime()) / DAY);
+  return Math.round((new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime()
+    - new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime()) / DAY);
 };
 
 /** "today", "Thursday", or a date when it is further off. */
@@ -40,7 +41,8 @@ export function suggestRide(all: SuggestRide[], ftp: number, planned: NextPlanne
   const hard = (r: SuggestRide) => load(r) >= 90 || (r.seconds >= 1200 && r.stats.weightedPower >= 0.85 * (r.ftp ?? ftp));
   const within = (days: number) => rides.filter((r) => daysAgo(r.startedAt, now) <= days);
 
-  if (within(0).reduce((sum, r) => sum + load(r), 0) >= 20) return { workoutId: null, reason: 'You have ridden today. Rest now, so the work can sink in.' };
+  if (within(0).reduce((sum, r) => sum + load(r), 0) >= 20) return { workoutId: null,
+    reason: 'You have ridden today. Rest now, so the work can sink in.' };
 
   const { fitness, fatigue } = trainingHistory(rides, ftp, now).trend.at(-1)!;
   if (isTired(fitness, fatigue)) {
@@ -61,15 +63,18 @@ export function suggestRide(all: SuggestRide[], ftp: number, planned: NextPlanne
     return {
       // Two hard days in a row ask for more rest than one.
       workoutId: dayBefore ? 'recovery-30' : 'endurance-45',
-      reason: `${dayBefore ? 'The last two days were hard' : 'Yesterday was hard'}, so ride easy today.${planned ? ` ${name}, the next ride of your plan, is better after an easy day.` : ''}`,
+      reason: `${dayBefore ? 'The last two days were hard' : 'Yesterday was hard'}, so ride easy today.${planned
+        ? ` ${name}, the next ride of your plan, is better after an easy day.` : ''}`,
       ...(planned?.day && { putOff: true }),
     };
   }
-  if (within(28).length < 3) return { workoutId: 'endurance-45', reason: 'You have ridden little in the last four weeks, so build up gently.' };
+  if (within(28).length < 3) return { workoutId: 'endurance-45',
+    reason: 'You have ridden little in the last four weeks, so build up gently.' };
   if (!rides.some((r) => r.workout?.ftpAfter !== undefined && daysAgo(r.startedAt, now) <= TEST_EVERY_DAYS)) {
     return { workoutId: 'ftp-ramp', reason: 'You are rested and have not tested your FTP for six weeks or more.' };
   }
-  if (within(6).filter(hard).length >= 2) return { workoutId: 'endurance-60', reason: 'You already have two hard rides this week, so add easy time.' };
+  if (within(6).filter(hard).length >= 2) return { workoutId: 'endurance-60',
+    reason: 'You already have two hard rides this week, so add easy time.' };
   // The kind of hard ride done longest ago, or never.
   const last = (id: string) => Math.max(-Infinity, ...rides.filter((r) => r.workout?.id === id).map((r) => Date.parse(r.startedAt)));
   const pick = HARD_CHOICES.reduce((a, b) => (last(b) < last(a) ? b : a));

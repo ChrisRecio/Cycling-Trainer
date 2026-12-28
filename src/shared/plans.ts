@@ -42,7 +42,8 @@ export const PLANS: Plan[] = [
     ],
   },
   {
-    id: 'raise-ftp', name: 'Raise your FTP', description: 'Six weeks of three rides, from sweet spot to VO2 max. It starts and ends with a ramp test, so every target fits you.',
+    id: 'raise-ftp', name: 'Raise your FTP',
+      description: 'Six weeks of three rides, from sweet spot to VO2 max. It starts and ends with a ramp test, so every target fits you.',
     weeks: [
       week('Test and base', 'ftp-ramp', 'sweet-spot-3x10', 'endurance-60'),
       week('Sweet spot', 'sweet-spot-3x12', 'over-unders', 'endurance-60'),
@@ -53,7 +54,8 @@ export const PLANS: Plan[] = [
     ],
   },
   {
-    id: 'long-course', name: 'Long-course bike build', description: 'Eight weeks of three rides for full-distance triathlon courses such as Lake Placid and Mont-Tremblant. Race-effort blocks grow, with an easy week after every three.',
+    id: 'long-course', name: 'Long-course bike build',
+      description: 'Eight weeks of three rides for full-distance triathlon courses such as Lake Placid and Mont-Tremblant. Race-effort blocks grow, with an easy week after every three.',
     weeks: [
       week('Test and base', 'ftp-ramp', 'tempo-3x8', 'endurance-60'),
       week('First long blocks', 'sweet-spot-3x10', 'endurance-45', 'long-course-4x15'),
@@ -80,11 +82,13 @@ const MOST_WEEKS = 60;
 function cleanWeeks(v: unknown): Plan['weeks'] | null {
   if (!Array.isArray(v) || !v.length || v.length > MOST_WEEKS) return null;
   const weeks = v.map((w) => ({ focus: String(w?.focus ?? '').slice(0, 60), rides: Array.isArray(w?.rides) ? w.rides as string[] : [] }));
-  return weeks.every((w) => w.rides.length && w.rides.length <= RIDES_A_WEEK && w.rides.every((id) => LIBRARY.some((x) => x.id === id))) ? weeks : null;
+  return weeks.every((w) => w.rides.length && w.rides.length <= RIDES_A_WEEK && w.rides.every((id) => LIBRARY.some((x) => x.id === id)))
+    ? weeks : null;
 }
 function cleanRace(r: Partial<Race> | undefined): Race | null {
   if (!r || !isDay(r.date) || !isDay(r.start)) return null;
-  return { name: String(r.name ?? '').trim().slice(0, 60), date: r.date, start: r.start, kind: r.kind === 'half' || r.kind === 'road' ? r.kind : 'long' };
+  return { name: String(r.name ?? '').trim().slice(0, 60), date: r.date, start: r.start,
+    kind: r.kind === 'half' || r.kind === 'road' ? r.kind : 'long' };
 }
 
 /** What a file or a screen handed over, reduced to rides that exist in the plan. */
@@ -114,7 +118,8 @@ function cleanWeekdays(v: unknown): number[] | null {
 
 const isDay = (v: unknown): v is string => typeof v === 'string' && /^\d{4}-\d\d-\d\d$/.test(v) && !Number.isNaN(Date.parse(v));
 /** The rider's own calendar day, which sorts as text. */
-export const dayOf = (d: Date): string => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+export const dayOf = (d: Date): string =>
+  `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 export function dateOf(day: string): Date {
   const [y, m, d] = day.split('-').map(Number);
   return new Date(y, m - 1, d);
@@ -159,7 +164,8 @@ export function nextRide(p: PlanProgress, today: string): PlannedRide | undefine
 }
 
 /** Rides planned for a day that has gone by. */
-export const ridesMissed = (p: PlanProgress, today: string): PlannedRide[] => ridesLeft(p).filter((r) => (p.days?.[r.key] ?? today) < today);
+export const ridesMissed = (p: PlanProgress, today: string): PlannedRide[] =>
+  ridesLeft(p).filter((r) => (p.days?.[r.key] ?? today) < today);
 
 /**
  * Put every ride still to do on the chosen days of the week, from `from` on. A week of the plan stays

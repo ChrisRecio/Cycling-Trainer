@@ -1,8 +1,10 @@
 name: Build and test
 
-# Only when started by hand, because the free minutes run out quickly. Every change is checked with
-# `npm run check` on Linux and on a Windows PC instead (see the README).
+# For every pull request, and again on main, where a version without a release is published.
 on:
+  pull_request:
+  push:
+    branches: [main]
   workflow_dispatch:
 
 permissions:
@@ -10,12 +12,12 @@ permissions:
 
 concurrency:
   group: build-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }} # never in the middle of a release
 
 jobs:
   test:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -24,11 +26,20 @@ jobs:
       - run: npm run typecheck
       - run: npm run lint
       - run: npm run test:coverage
-      - run: npm run build
-      # The screen restarts when its last window closes, unless told not to. A check that opens the app again would then find none.
-      - run: xvfb-run -a -s "-screen 0 1600x900x24 -noreset" npm run test:app
-      - run: xvfb-run -a -s "-screen 0 1600x900x24 -noreset" npm run test:recovery
-      - run: xvfb-run -a -s "-screen 0 1600x900x24 -noreset" npm run test:garmin
+
+  app:
+    name: app (${{ matrix.check }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix: { check: [start, ride, recovery, garmin] }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - run: npm run check -- ${{ matrix.check }}
 
   windows:
     runs-on: windows-latest
@@ -49,14 +60,14 @@ jobs:
           if-no-files-found: error
 
   installed:
-    # The same installer, put through four checks at once.
+    # The same installer, put through five checks at once.
     name: installed (${{ matrix.check }})
     needs: windows
     runs-on: windows-latest
     timeout-minutes: 25
     strategy:
       fail-fast: false
-      matrix: { check: [ride, recovery, garmin, update] }
+      matrix: { check: [start, ride, recovery, garmin, update] }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -72,6 +83,9 @@ jobs:
           $app = Get-ChildItem "$env:LOCALAPPDATA/Programs" -Recurse -Filter 'Cycling Trainer.exe' | Select-Object -First 1
           if (-not $app) { throw 'The app was not installed.' }
           "APP=$($app.FullName)" >> $env:GITHUB_ENV
+      - if: matrix.check == 'start'
+        shell: pwsh
+        run: node tests/app/start.mjs $env:APP
       - if: matrix.check == 'ride'
         shell: pwsh
         run: node tests/app/smoke.mjs $env:APP
@@ -93,9 +107,9 @@ jobs:
         run: node tests/app/update.mjs $env:APP release-next 99.0.0
 
   release:
-    # Started on main with a raised version in package.json, this publishes a download.
+    # With a raised version in package.json, this publishes a download. Installed apps then offer it.
     if: github.ref == 'refs/heads/main'
-    needs: [test, installed]
+    needs: [test, app, installed]
     runs-on: ubuntu-latest
     permissions:
       contents: write

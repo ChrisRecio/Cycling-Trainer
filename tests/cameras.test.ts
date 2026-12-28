@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { Cameras } from '../src/renderer/world/cameras';
-import type { Placed, World } from '../src/renderer/world/world';
+import type { Placed } from '../src/renderer/world/shown';
+import type { World } from '../src/renderer/world/world';
 import { Playback } from '../src/shared/replay';
 import { emptySamples, type Ride } from '../src/shared/rides';
 import { straight } from './helpers';

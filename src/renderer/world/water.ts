@@ -16,13 +16,15 @@ export function freezes(lake: Pick<Lake, 'level' | 'rings'>): boolean {
 function iceMaterial(): THREE.MeshStandardMaterial {
   const m = new THREE.MeshStandardMaterial({ roughness: 0.8 });
   m.onBeforeCompile = (s) => {
-    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec2 vAt;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvAt = position.xz;');
+    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec2 vAt;').replace('#include <begin_vertex>',
+      '#include <begin_vertex>\nvAt = position.xz;');
     s.fragmentShader = s.fragmentShader
       .replace('#include <fog_pars_fragment>', `#include <fog_pars_fragment>\nvarying vec2 vAt; float swept;\n${light.clouds ? '' : NOISE}`)
       .replace('#include <map_fragment>', `
         float wind = layeredNoise(vAt / vec2(70.0, 26.0));
         swept = smoothstep(0.62, 0.72, wind + 0.12 * (softNoise(vAt / 1.7) - 0.5));
-        diffuseColor.rgb = mix(SNOW * (0.9 + 0.1 * layeredNoise(vAt / vec2(9.0, 2.6))), vec3(0.2, 0.27, 0.31) + 0.12 * softNoise(vAt / 3.0), swept);`)
+        diffuseColor.rgb = mix(SNOW * (0.9 + 0.1 * layeredNoise(vAt / vec2(9.0, 2.6))),
+          vec3(0.2, 0.27, 0.31) + 0.12 * softNoise(vAt / 3.0), swept);`)
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = mix(0.85, 0.16, swept);');
   };
   m.customProgramCacheKey = () => 'ice';
@@ -65,14 +67,17 @@ export class Water {
     const m = new THREE.MeshPhysicalMaterial({ color: 0x0b1a1c, roughness: 0.07, metalness: 0, ior: 1.33 });
     m.onBeforeCompile = (s) => {
       Object.assign(s.uniforms, { time: this.time, ripples: { value: ripples }, shown: this.shown, view: this.view });
-      s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec2 vAt; varying float vFar; varying vec4 vShown; uniform mat4 view;')
-        .replace('#include <project_vertex>', '#include <project_vertex>\nvAt = position.xz; vFar = length(mvPosition.xyz); vShown = view * modelMatrix * vec4(position, 1.0);');
+      s.vertexShader = s.vertexShader.replace('#include <common>',
+        '#include <common>\nvarying vec2 vAt; varying float vFar; varying vec4 vShown; uniform mat4 view;')
+        .replace('#include <project_vertex>',
+          '#include <project_vertex>\nvAt = position.xz; vFar = length(mvPosition.xyz); vShown = view * modelMatrix * vec4(position, 1.0);');
       s.fragmentShader = s.fragmentShader
         .replace('#include <fog_pars_fragment>', `#include <fog_pars_fragment>
           uniform sampler2D ripples, shown; uniform float time; varying vec2 vAt; varying float vFar; varying vec4 vShown;
           ${light.clouds ? '' : NOISE /* passing clouds bring it already */}`)
         .replace('#include <normal_fragment_maps>', `
-          vec2 w = (texture2D(ripples, vAt / 23.0 + time * vec2(0.012, 0.007)).xy + texture2D(ripples, vAt.yx / 9.0 - time * vec2(0.017, 0.011)).xy
+          vec2 w = (texture2D(ripples, vAt / 23.0 + time * vec2(0.012, 0.007)).xy
+            + texture2D(ripples, vAt.yx / 9.0 - time * vec2(0.017, 0.011)).xy
             + texture2D(ripples, vAt / 131.0 + time * 0.003).xy) - 1.5;
           // Gusts ruffle some of the lake and leave the rest like glass.
           float gust = smoothstep(0.42, 0.62, layeredNoise(vAt / vec2(75.0, 32.0) + time * vec2(0.02, 0.008)));

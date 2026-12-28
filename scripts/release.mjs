@@ -30,7 +30,7 @@ const work = path.join(os.tmpdir(), 'cycling-trainer-release');
 fs.rmSync(work, { recursive: true, force: true });
 fs.mkdirSync(work, { recursive: true });
 run(process.execPath, ['scripts/build.mjs']);
-for (const f of ['package.json', 'package-lock.json', 'assets', 'courses', 'dist']) fs.cpSync(f, path.join(work, f), { recursive: true });
+for (const f of ['package.json', 'package-lock.json', 'LICENSE', 'assets', 'courses', 'dist']) fs.cpSync(f, path.join(work, f), { recursive: true });
 run('npm', ['ci', '--omit=dev', '--os=win32', '--cpu=x64', '--ignore-scripts', '--no-audit', '--no-fund'], { cwd: work });
 
 // Wine crashes on some of the variables a cloud machine sets, so it gets only the ones it needs.

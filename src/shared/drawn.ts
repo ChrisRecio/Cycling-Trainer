@@ -34,7 +34,8 @@ export function heightPixels(p: LonLat): { tile: string; px: number; py: number;
   const [i, j] = [Math.floor(x - 0.5), Math.floor(y - 0.5)];
   const [u, v] = [x - 0.5 - i, y - 0.5 - j];
   return [[i, j, (1 - u) * (1 - v)], [i + 1, j, u * (1 - v)], [i, j + 1, (1 - u) * v], [i + 1, j + 1, u * v]].map(([a, b, share]) => ({
-    tile: `${Math.floor(a / TILE_SIZE)}/${Math.floor(b / TILE_SIZE)}`, px: ((a % TILE_SIZE) + TILE_SIZE) % TILE_SIZE, py: ((b % TILE_SIZE) + TILE_SIZE) % TILE_SIZE, share,
+    tile: `${Math.floor(a / TILE_SIZE)}/${Math.floor(b / TILE_SIZE)}`, px: ((a % TILE_SIZE) + TILE_SIZE) % TILE_SIZE,
+      py: ((b % TILE_SIZE) + TILE_SIZE) % TILE_SIZE, share,
   }));
 }
 

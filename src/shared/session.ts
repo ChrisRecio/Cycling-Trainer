@@ -32,7 +32,8 @@ export interface SessionOptions {
 }
 
 /** Where a ride of so many laps finishes, or the end of the part of it that was chosen. */
-export const finishOf = (course: Course, laps: number, chosen = Infinity): number => (course.endless ? Infinity : Math.min(chosen, course.lapLength * Math.min(laps, course.maxLaps)));
+export const finishOf = (course: Course, laps: number, chosen = Infinity): number =>
+  (course.endless ? Infinity : Math.min(chosen, course.lapLength * Math.min(laps, course.maxLaps)));
 
 const AUTO_PAUSE_AFTER = 4; // seconds standing still
 const END_AFTER = 60; // seconds of rest once the finish is behind you
@@ -160,7 +161,10 @@ export class RideSession {
   /** Your place in the race, final once you finished. */
   get place(): number | null { return this.race ? this.race.place(this.distance, this.crossed?.time ?? null) : null; }
 
-  /** The junction coming up: how far, the ways on from left to right, and which one you will take. `final` once it is too late to change. */
+  /**
+   * The junction coming up: how far, the ways on from left to right, and which one you will take. `final` once it is
+   * too late to change.
+   */
   get junction(): { distance: number; ways: Way[]; picked: number; final: boolean } | null {
     const next = this.trail?.ahead(this.distance);
     if (!next) return null;
@@ -231,7 +235,8 @@ export class RideSession {
     const elevation = course.elevation(before);
     this.power3s += (input.power - this.power3s) * Math.min(1, dt / 1.5);
     this.effortWkg += (input.power / this.opts.body.riderKg - this.effortWkg) * Math.min(1, dt / 180);
-    this.drafting = !!this.opts.drafting && this.bots.bots.some((b) => !b.on && b.dir === this.dir && (b.d - before) * b.dir > 0.8 && (b.d - before) * b.dir < 5 && b.speed > 4);
+    this.drafting = !!this.opts.drafting && this.bots.bots.some((b) => !b.on && b.dir === this.dir && (b.d - before) * b.dir > 0.8
+      && (b.d - before) * b.dir < 5 && b.speed > 4);
     this.speed = stepSpeed(this.opts.body, {
       speed: this.speed, power: input.power, grade: this.dir * course.gradeAt(before), elevation,
       maxSpeed: course.safeSpeedAt(before, this.dir), draft: this.shelter,
@@ -282,7 +287,9 @@ export class RideSession {
   }
 
   toRide(): Ride {
-    const ride = summarize({ ...this.opts.header, ...(this.workout && { workout: this.workout.record() }), ...(this.opts.race && { race: this.opts.race }), ...(this.trail && { route: this.trail.route(this.distance) }) }, this.samples, this.timer.efforts, (d) => this.course.elevation(d), this.line);
+    const ride = summarize({ ...this.opts.header, ...(this.workout && { workout: this.workout.record() }),
+      ...(this.opts.race && { race: this.opts.race }), ...(this.trail && { route: this.trail.route(this.distance) }) }, this.samples,
+      this.timer.efforts, (d) => this.course.elevation(d), this.line);
     if (ride.race && ride.finish) ride.race = { ...ride.race, results: this.race!.results(ride.finish) };
     return ride;
   }

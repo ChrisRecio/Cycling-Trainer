@@ -238,7 +238,8 @@ export class WorkoutRun {
   get next(): Block | null { return this.blocks[this.index + 1] ?? null; }
   get remaining(): number { return Math.max(0, this.block.end - this.time); }
   /** Seconds to the end of the workout, or null when it is over or lasts until the rider gives in. */
-  get left(): number | null { return this.done || this.blocks.slice(this.index).some((b) => b.ramp) ? null : Math.max(0, this.blocks.at(-1)!.end - this.time); }
+  get left(): number | null { return this.done || this.blocks.slice(this.index).some((b) => b.ramp) ? null
+    : Math.max(0, this.blocks.at(-1)!.end - this.time); }
   get inRamp(): boolean { return !this.done && this.block.ramp; }
   /** The clock is waiting for the rider to pedal. */
   get holding(): boolean { return !this.done && !this.block.scored && this.idle > COAST_SECONDS; }
@@ -332,13 +333,15 @@ export class WorkoutRun {
   extend(seconds: number): void { if (this.adjustable) this.stretch(seconds); }
 
   private stretch(by: number): void {
-    this.blocks = this.blocks.map((b, i) => (i < this.index ? b : { ...b, start: i === this.index ? b.start : b.start + by, end: b.end + by }));
+    this.blocks = this.blocks.map((b, i) => (i < this.index ? b
+      : { ...b, start: i === this.index ? b.start : b.start + by, end: b.end + by }));
   }
 
   /** Tests are left out: their result cannot be trusted after a break. */
   save(): RunState | null {
     const { workout, ftp, blocks, time, index, scale, hold, skipped, done, previous, steps, step } = this;
-    return workout.test ? null : { workout, ftp, blocks, time, index, scale, hold, skipped, done, previous, steps: [...steps], step: { ...step } };
+    return workout.test ? null : { workout, ftp, blocks, time, index, scale, hold, skipped, done, previous, steps: [...steps],
+      step: { ...step } };
   }
 
   static restore(s: RunState): WorkoutRun {
@@ -351,14 +354,16 @@ export class WorkoutRun {
     const { workout: { id, name, test }, done, ftp, result } = this;
     const mainDone = (done || (!this.next && this.workout.steps.at(-1)?.kind === 'cooldown'))
       && this.skipped <= SKIP_LIMIT * lengthOf(blocksOf(this.workout, ftp));
-    return { id, mainDone, name, ...(test && { test }), completed: done && !this.skipped, ftpBefore: ftp, ...(result !== null && { ftpAfter: result }), steps: [...this.steps, ...this.stepSoFar()] };
+    return { id, mainDone, name, ...(test && { test }), completed: done && !this.skipped, ftpBefore: ftp,
+      ...(result !== null && { ftpAfter: result }), steps: [...this.steps, ...this.stepSoFar()] };
   }
 
   /** The present step, once it has lasted long enough to say something. */
   private stepSoFar(): StepResult[] {
     const { average, askedAverage: asked } = this;
     if (this.done || average === null || this.step.time < 5) return [];
-    return [{ label: this.block.label, seconds: Math.round(this.step.time), asked: asked === null ? null : Math.round(asked), average: Math.round(average) }];
+    return [{ label: this.block.label, seconds: Math.round(this.step.time), asked: asked === null ? null : Math.round(asked),
+      average: Math.round(average) }];
   }
 
   private advance(): RunEvent[] {

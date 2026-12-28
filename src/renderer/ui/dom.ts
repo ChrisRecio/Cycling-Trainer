@@ -92,3 +92,20 @@ export function views() {
     },
   };
 }
+
+/** A labelled list to choose one of. */
+export function selectField<T extends string>(
+  label: string, options: readonly { id: T; name: string }[], now: T, set: (id: T) => void, props: Props = {},
+): HTMLElement {
+  return h('label', {}, label, h('select', { ...props, onChange: (e: Event) => set((e.target as HTMLSelectElement).value as T) },
+    ...options.map((o) => h('option', { value: o.id, selected: o.id === now }, o.name))));
+}
+
+/** A box to tick, with its text beside it. */
+export function checkField(label: string, now: boolean, set: (on: boolean) => void): HTMLElement {
+  return h('label', { class: 'check' },
+    h('input', { type: 'checkbox', checked: now, onChange: (e: Event) => set((e.target as HTMLInputElement).checked) }), label);
+}
+
+/** The head of a table, one title for each column. */
+export const tableHead = (...titles: string[]): HTMLElement => h('thead', {}, h('tr', {}, ...titles.map((t) => h('th', {}, t))));

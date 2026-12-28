@@ -103,14 +103,16 @@ export let light: Light = DAY;
 export function setWeather(w: Weather): void {
   const l = LIGHTS[w];
   const { grade } = l;
-  light = { ...l, grade: { ...grade, highlights: grade.highlights.clone().multiply(look.warm), saturation: grade.saturation * look.saturation } };
+  light = { ...l, grade: { ...grade, highlights: grade.highlights.clone().multiply(look.warm),
+    saturation: grade.saturation * look.saturation } };
   if (!snowy() || look.snowLine > 0) return;
   // Snow throws the light about, and a wet sky brings more of it.
   light.exposure *= 0.8;
-  if (l.wet) light = { ...light, wet: 0, snowing: true, haze: c(0.6, 0.64, 0.69), hazeLength: 620, hazeSun: c(0.62, 0.66, 0.7), zenith: c(0.44, 0.47, 0.51), rim: c(0.62, 0.65, 0.68), cloudLit: c(0.95, 0.98, 1.02), cloudShade: c(0.42, 0.45, 0.49), sunPower: 0.45 };
+  if (l.wet) light = { ...light, wet: 0, snowing: true, haze: c(0.6, 0.64, 0.69), hazeLength: 620, hazeSun: c(0.62, 0.66, 0.7),
+    zenith: c(0.44, 0.47, 0.51), rim: c(0.62, 0.65, 0.68), cloudLit: c(0.95, 0.98, 1.02), cloudShade: c(0.42, 0.45, 0.49), sunPower: 0.45 };
 }
 
-export const glsl = (c: THREE.Color | THREE.Vector3) => `vec3(${c.toArray().map((v) => v.toFixed(5)).join(', ')})`;
+export const glsl = (v: THREE.Color | THREE.Vector3) => `vec3(${v.toArray().map((x) => x.toFixed(5)).join(', ')})`;
 
 /** Distant land fades to blue, and to gold towards the sun, instead of a flat colour. */
 export function installHaze(): void {
@@ -150,7 +152,8 @@ export class Sky {
     const material = new THREE.ShaderMaterial({
       side: THREE.BackSide, depthWrite: false, depthTest: true, fog: false, uniforms: this.uniforms,
       vertexShader: `varying vec3 v;
-        void main() { v = position; gl_Position = projectionMatrix * mat4(mat3(viewMatrix)) * vec4(position, 1.0); gl_Position.z = gl_Position.w * 0.999999; }`,
+        void main() { v = position; gl_Position = projectionMatrix * mat4(mat3(viewMatrix)) * vec4(position, 1.0);
+        gl_Position.z = gl_Position.w * 0.999999; }`,
       fragmentShader: `uniform sampler2D clouds; uniform float drift; uniform float disc; varying vec3 v;
         void main() {
           vec3 d = normalize(v);

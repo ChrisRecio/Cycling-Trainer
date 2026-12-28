@@ -191,7 +191,7 @@ dialog p { margin-bottom: 1.1rem; line-height: 1.45; }
 .cell b { font-size: 1.9rem; line-height: 1.1; font-weight: 700; }
 .cell span { color: var(--soft); font-size: .88rem; }
 .ride .cell, .segment-card, .nearby, .banner, .toast, .hints { text-shadow: none; }
-html:has(section.ride) { font-size: clamp(14px, min(1.9vh, 1.13vw), 44px); }
+html:has(section.ride) { font-size: clamp(11px, min(1.9vh, 1.13vw), 44px); }
 section.ride { position: fixed; inset: 0; overflow: hidden; }
 .world { position: absolute; inset: 0; }
 .world canvas { display: block; }
@@ -262,8 +262,10 @@ section.ride { position: fixed; inset: 0; overflow: hidden; }
 .toasts { position: absolute; left: 50%; bottom: 10rem; transform: translateX(-50%); display: grid; gap: .5rem; justify-items: center; }
 .toast { background: var(--raised); padding: .7rem 1.3rem; border-radius: 0.5rem; font-size: 1.15rem; }
 .toast.gold { background: var(--gold); color: #1d1a08; font-weight: 700; }
-.hints { position: absolute; left: 1.375rem; bottom: 9.125rem; color: #fff; background: rgb(16 32 29 / .6); padding: .25rem .6rem; border-radius: 5px; font-size: .85rem; white-space: pre; display: flex; gap: 1rem; }
-.ride-buttons { position: absolute; right: 1.375rem; bottom: 9.125rem; display: flex; gap: .6rem; }
+/* One row, so that long hints wrap beside the buttons instead of covering them. */
+.above-profile { position: absolute; left: 1.375rem; right: 1.375rem; bottom: 9.125rem; display: flex; align-items: end; gap: 1rem; pointer-events: none; }
+.hints { color: #fff; background: rgb(16 32 29 / .6); padding: .25rem .6rem; border-radius: 5px; font-size: .85rem; white-space: pre-wrap; display: flex; gap: 1rem; }
+.ride-buttons { margin-left: auto; flex: none; display: flex; gap: .6rem; pointer-events: auto; }
 .pause { position: absolute; inset: 0; display: grid; place-items: center; background: rgb(6 14 12 / .55); }
 .pause .panel { width: 24rem; justify-items: stretch; }
 .keys { list-style: none; display: grid; grid-template-columns: 1fr 1fr; gap: .3rem 1rem; color: var(--soft); font-size: .92rem; }

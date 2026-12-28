@@ -7,7 +7,7 @@ export const CALLS = [
   'workouts', 'saveWorkout', 'deleteWorkout', 'importWorkouts', 'plan', 'savePlan',
   'rides', 'ride', 'deleteRide', 'beginRide', 'logRide', 'endRide', 'recovered', 'recoveredSeen',
   'showFit', 'savePhoto', 'showPhotos', 'saveClip', 'showClips',
-  'updateStatus', 'checkForUpdate', 'setUpdateKey', 'installUpdate',
+  'updateStatus', 'checkForUpdate', 'installUpdate',
   'garminStatus', 'garminSignIn', 'garminSignOut', 'garminAuto', 'garminSend', 'garminSendWaiting',
   'remoteStatus', 'remoteSet', 'remotePair', 'remoteForget',
   'antScan', 'antConnect', 'antStop', 'calibrateAnt', 'bleReconnect',

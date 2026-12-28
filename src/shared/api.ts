@@ -36,7 +36,8 @@ export const RIDE_NUMBERS = [
   { id: 'avgPower', name: 'Average watts' }, { id: 'wkg', name: 'W/kg' }, { id: 'zone', name: 'Power zone' },
   { id: 'powerGraph', name: 'Power graph' }, { id: 'heartGraph', name: 'Heart rate graph' },
   { id: 'speed', name: 'Speed' }, { id: 'avgSpeed', name: 'Average speed' }, { id: 'grade', name: 'Gradient' },
-  { id: 'dist', name: 'Distance ridden' }, { id: 'left', name: 'Distance to go' }, { id: 'time', name: 'Time' }, { id: 'ascent', name: 'Height climbed' },
+  { id: 'dist', name: 'Distance ridden' }, { id: 'left', name: 'Distance to go' }, { id: 'time', name: 'Time' },
+    { id: 'ascent', name: 'Height climbed' },
 ] as const;
 export type RideNumber = (typeof RIDE_NUMBERS)[number]['id'];
 
@@ -88,7 +89,10 @@ export interface Settings {
 }
 
 export const DEFAULT_SETTINGS: Settings = {
-  riderKg: 75, bikeKg: 9, cda: CDA, crr: CRR, drafting: false, ftp: 200, units: 'metric', trainerFeel: 1, bots: 14, paceWkg: 0, sound: true, loudness: 1, volumes: { road: 0.6, bike: 0.6, riders: 0.6, nature: 0.6 }, voice: DEFAULT_VOICE, graphics: 'full', weather: 'day', timeOfYear: 'date', bike: 'triathlon', bikeColor: '#1d5f7a', look: DEFAULT_LOOK, devices: [], hidden: [], profileSet: false, courseId: '', weeklyGoal: { unit: 'hours', amount: 0 }, season: null, raceDay: CALM, fuel: DEFAULT_FUEL,
+  riderKg: 75, bikeKg: 9, cda: CDA, crr: CRR, drafting: false, ftp: 200, units: 'metric', trainerFeel: 1, bots: 14, paceWkg: 0,
+    sound: true, loudness: 1, volumes: { road: 0.6, bike: 0.6, riders: 0.6, nature: 0.6 }, voice: DEFAULT_VOICE, graphics: 'full',
+    weather: 'day', timeOfYear: 'date', bike: 'triathlon', bikeColor: '#1d5f7a', look: DEFAULT_LOOK, devices: [], hidden: [],
+    profileSet: false, courseId: '', weeklyGoal: { unit: 'hours', amount: 0 }, season: null, raceDay: CALM, fuel: DEFAULT_FUEL,
 };
 
 export type AntEvent =
@@ -100,7 +104,7 @@ export type AntEvent =
   | { type: 'status'; state: 'off' | 'scanning' | 'connected' | 'error'; message?: string };
 
 export type UpdateStatus =
-  | { state: 'off' | 'checking' | 'latest' | 'needsKey' }
+  | { state: 'off' | 'checking' | 'latest' }
   | { state: 'downloading' | 'ready'; version: string }
   | { state: 'error'; message: string };
 
@@ -152,8 +156,6 @@ export interface Api {
   updateStatus(): Promise<UpdateStatus>;
   onUpdate(fn: (s: UpdateStatus) => void): void;
   checkForUpdate(): Promise<void>;
-  /** Stores a GitHub key that can read the private repository, then checks again. Empty removes it. */
-  setUpdateKey(key: string): Promise<void>;
   installUpdate(): Promise<void>;
   showFit(rideId: string): Promise<boolean>;
   remoteStatus(): Promise<RemoteStatus>;

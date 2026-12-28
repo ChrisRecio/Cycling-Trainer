@@ -28,12 +28,14 @@ export class Pollen {
           float size = max(0.0016 + 0.0022 * seed.w * seed.w, away * 0.0007);
           v.xy += position.xy * size;
           float toSun = max(0.0, dot(normalize(p - cameraPosition), ${glsl(light.sun)}));
-          vSee = smoothstep(0.5, 1.6, away) * (1.0 - smoothstep(6.0, 11.0, away)) * (0.05 + 0.5 * pow(toSun, 3.0)) * (0.6 + 0.4 * sin(time * 2.0 + seed.x * 50.0));
+          vSee = smoothstep(0.5, 1.6, away) * (1.0 - smoothstep(6.0, 11.0, away)) * (0.05 + 0.5 * pow(toSun, 3.0))
+            * (0.6 + 0.4 * sin(time * 2.0 + seed.x * 50.0));
           vAt = position.xy;
           gl_Position = projectionMatrix * v;
         }`,
       fragmentShader: `varying float vSee; varying vec2 vAt;
-        void main() { gl_FragColor = vec4(${glsl(light.sunColor.clone().multiplyScalar(light.sunPower * 0.3))}, vSee * smoothstep(1.0, 0.1, length(vAt))); }`,
+        void main() { gl_FragColor = vec4(${glsl(light.sunColor.clone().multiplyScalar(light.sunPower * 0.3))},
+          vSee * smoothstep(1.0, 0.1, length(vAt))); }`,
     }));
     this.mesh.frustumCulled = false;
     this.mesh.renderOrder = 20;
@@ -55,7 +57,8 @@ export class Leaves {
 
   constructor() {
     const hue = (k: number) => glsl(look.hues[k % look.hues.length].clone().multiplyScalar(0.16));
-    const tint = look.leaves === 'turned' ? `mix(${hue(1)}, seed.z > 0.5 ? ${hue(3)} : ${hue(0)}, seed.y)` : 'mix(vec3(0.16, 0.2, 0.035), vec3(0.42, 0.24, 0.05), seed.y)';
+    const tint = look.leaves === 'turned' ? `mix(${hue(1)}, seed.z > 0.5 ? ${hue(3)} : ${hue(0)}, seed.y)`
+      : 'mix(vec3(0.16, 0.2, 0.035), vec3(0.42, 0.24, 0.05), seed.y)';
     const box = new THREE.Vector3(44, 13, 44);
     this.air = new Adrift(box, this.uniforms.drift.value);
     this.mesh = new THREE.Mesh(specks(look.falling > 1 ? 420 : 150, SQUARE), new THREE.ShaderMaterial({

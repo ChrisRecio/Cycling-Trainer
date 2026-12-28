@@ -15,7 +15,8 @@ const SUB = 10; // drawn slices per sample
 const PATTERN = 72; // metres after which markings, asphalt and wear all line up again
 
 /** Height of the sloping ground drawn beside the road, `road` metres from its middle. */
-export const vergeHeight = (roadHeight: number, road: number) => roadHeight - (road < HALF + 1.6 ? 0.035 + (road - HALF) * 0.128 : 0.24 + (road - HALF - 1.6) * 0.43);
+export const vergeHeight = (roadHeight: number, road: number) =>
+  roadHeight - (road < HALF + 1.6 ? 0.035 + (road - HALF) * 0.128 : 0.24 + (road - HALF - 1.6) * 0.43);
 
 export interface RoadTextures {
   asphalt: THREE.Texture; asphaltN: THREE.Texture; wear: THREE.Texture;
@@ -32,14 +33,16 @@ function seasonOnRoad(): string {
         diffuseColor.rgb = mix(diffuseColor.rgb, leaf.r > 0.5 ? ${tone(0)} : leaf.b > 0.5 ? ${tone(3)} : ${tone(1)}, fallen * 0.9);`;
   }
   return snowy() ? `float salt = snowDeep();
-        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.3, 0.31, 0.33), salt * (0.16 + 0.3 * smoothstep(0.35, 0.7, slow.g * 0.6 + chip.r * 0.4)));
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.3, 0.31, 0.33),
+          salt * (0.16 + 0.3 * smoothstep(0.35, 0.7, slow.g * 0.6 + chip.r * 0.4)));
         float packed = salt * smoothstep(0.5, 0.62, smoothstep(2.6, 4.1, abs(x)) * 0.8 + (chip.g - 0.5) * 0.45 + (slow.r - 0.5) * 0.5);
         diffuseColor.rgb = mix(diffuseColor.rgb, SNOW * 0.9, packed * 0.92);` : '';
 }
 
 function surfaceMaterial(t: RoadTextures): THREE.MeshStandardMaterial {
   const roadSeason = seasonOnRoad();
-  const m = new THREE.MeshStandardMaterial({ map: t.asphalt, normalMap: t.asphaltN, normalScale: new THREE.Vector2(0.9, 0.9), roughness: 0.9 });
+  const m = new THREE.MeshStandardMaterial({ map: t.asphalt, normalMap: t.asphaltN, normalScale: new THREE.Vector2(0.9, 0.9),
+    roughness: 0.9 });
   m.onBeforeCompile = (s) => {
     s.uniforms.tWear = { value: t.wear };
     s.uniforms.tNoise = { value: t.noise };
@@ -49,7 +52,8 @@ function surfaceMaterial(t: RoadTextures): THREE.MeshStandardMaterial {
     s.fragmentShader = s.fragmentShader
       .replace('#include <common>', `#include <common>
         uniform sampler2D tWear, tNoise, tRough; varying vec3 vLane; float roadGloss; float wetness;
-        float stripe(float x, float at, float halfWidth) { float w = fwidth(x) + 0.004; return 1.0 - smoothstep(halfWidth - w, halfWidth + w, abs(x - at)); }`)
+        float stripe(float x, float at, float halfWidth) { float w = fwidth(x) + 0.004;
+        return 1.0 - smoothstep(halfWidth - w, halfWidth + w, abs(x - at)); }`)
       // vLane: metres right of centre, metres along, and how much overtaking is forbidden.
       .replace('#include <map_fragment>', `#include <map_fragment>
         vec3 wear = texture2D(tWear, vec2(vLane.x / 7.8 + 0.5, vLane.y / 36.0)).rgb;
@@ -71,7 +75,8 @@ function surfaceMaterial(t: RoadTextures): THREE.MeshStandardMaterial {
         float dust = smoothstep(3.45, 3.95, abs(x) + (chip.g - 0.5) * 0.35);
         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.2, 0.18, 0.145), dust * 0.55);
         ${roadSeason}
-        roadGloss = mix(texture2D(tRough, vMapUv).r + (wear.b - 0.5) * 0.16, 0.58, max(wear.r * 0.6, painted)); // tar and paint are smoother than stone
+        // tar and paint are smoother than stone
+        roadGloss = mix(texture2D(tRough, vMapUv).r + (wear.b - 0.5) * 0.16, 0.58, max(wear.r * 0.6, painted));
         ${light.wet ? `// Wet tarmac is darker and shines, with standing water in the worn wheel tracks.
         float pool = smoothstep(0.55, 0.74, slow.g * 0.6 + chip.r * 0.12 + slow.b * 0.35);
         diffuseColor.rgb *= mix(0.62, 0.42, pool);
@@ -94,7 +99,8 @@ function vergeMaterial(t: RoadTextures, tint: THREE.Color): THREE.MeshStandardMa
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec3 lane; varying vec3 vLane;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvLane = lane;');
     s.fragmentShader = s.fragmentShader
-      .replace('#include <common>', '#include <common>\nuniform sampler2D tGrass, tNoise, tRough; uniform vec3 cGrass; varying vec3 vLane; float vergeRough;')
+      .replace('#include <common>',
+        '#include <common>\nuniform sampler2D tGrass, tNoise, tRough; uniform vec3 cGrass; varying vec3 vLane; float vergeRough;')
       .replace('#include <map_fragment>', `#include <map_fragment>
         vec3 n1 = texture2D(tNoise, vLane.xy / 9.0).rgb;
         vec3 n2 = texture2D(tNoise, vLane.xy / 2.0).rgb;
@@ -196,10 +202,12 @@ export class Road {
       const i = from + Math.min(to - from - 1, Math.floor(r / SUB));
       const local = (r / SUB) * course.step;
       const d = Math.max(piece.start, Math.min(from * course.step + local, piece.end));
-      const heading = (x: number) => course.segmentHeading(this.junctions ? Math.max(first * course.step, Math.min(x, last * course.step - 0.01)) : x);
+      const heading = (x: number) => course.segmentHeading(this.junctions
+        ? Math.max(first * course.step, Math.min(x, last * course.step - 0.01)) : x);
       const bend = heading(d + 45) - heading(d - 45);
       const turn = Math.abs(Math.atan2(Math.sin(bend), Math.cos(bend)));
-      const noPassing = Math.max(this.junctions ? 1 - smoothstep(40, 41, Math.min(d - piece.start, piece.end - d)) : 0, smoothstep(0.12, 0.2, turn), smoothstep(0.045, 0.055, Math.abs(course.gradeAt(d))));
+      const noPassing = Math.max(this.junctions ? 1 - smoothstep(40, 41, Math.min(d - piece.start, piece.end - d)) : 0,
+        smoothstep(0.12, 0.2, turn), smoothstep(0.045, 0.055, Math.abs(course.gradeAt(d))));
       // The same rounded line the riders follow, so bends are curves and they stay on the road.
       const e = course.crossing(d);
       const run = d - from * course.step;
@@ -209,9 +217,11 @@ export class Road {
         lane.push(p.o, start + run, noPassing);
       }
       if (r === rows || (this.repeated[i] && this.repeated[i + 1])) continue;
-      if (from * course.step + local + course.step / SUB <= piece.start || from * course.step + local >= piece.end) continue; // inside a junction
+      // inside a junction
+      if (from * course.step + local + course.step / SUB <= piece.start || from * course.step + local >= piece.end) continue;
       const a = r * W;
-      for (let k = 0; k < W - 1; k++) (k >= 2 && k < W - 3 ? top : side).push(a + k, a + k + 1, a + k + W, a + k + 1, a + k + W + 1, a + k + W);
+      for (let k = 0; k < W - 1; k++) (k >= 2 && k < W - 3 ? top : side).push(a + k, a + k + 1, a + k + W, a + k + 1,
+        a + k + W + 1, a + k + W);
     }
     if (top.length) group.add(this.paved(pos, uv, lane, top, side));
     this.furniture(group, piece, wx, wy);
@@ -264,7 +274,8 @@ export class Road {
             const c = course.crossing(d0);
             if (Math.hypot(c.nx, c.ny) < 0.95) continue; // inside a tight bend it would stand on the road
             const e = course.lane(d0, s * (HALF + 1.25));
-            markers.push(new THREE.Matrix4().compose(new THREE.Vector3(e.x - wx, e.z + 0.35, -(e.y - wy)), q.setFromAxisAngle(up, course.segmentHeading(d0)), new THREE.Vector3(1, 1, 1)));
+            markers.push(new THREE.Matrix4().compose(new THREE.Vector3(e.x - wx, e.z + 0.35, -(e.y - wy)),
+              q.setFromAxisAngle(up, course.segmentHeading(d0)), new THREE.Vector3(1, 1, 1)));
           }
           continue;
         }
@@ -282,7 +293,8 @@ export class Road {
           last = base;
           if (k % 2 === 1) {
             const e = course.lane(d, s * (HALF + 1.13));
-            posts.push(new THREE.Matrix4().compose(new THREE.Vector3(e.x - wx, e.z - 0.12, -(e.y - wy)), q.setFromAxisAngle(up, course.segmentHeading(d)), new THREE.Vector3(1, 1, 1)));
+            posts.push(new THREE.Matrix4().compose(new THREE.Vector3(e.x - wx, e.z - 0.12, -(e.y - wy)),
+              q.setFromAxisAngle(up, course.segmentHeading(d)), new THREE.Vector3(1, 1, 1)));
           }
         }
       }

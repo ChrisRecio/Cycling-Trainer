@@ -7,7 +7,8 @@ const BITRATE = 14e6;
  * Makes an MP4 file one picture at a time, so it runs smoothly however long each picture takes to draw.
  * `draw` puts picture `i` on the canvas. Null when it was cancelled.
  */
-export async function makeClip(canvas: HTMLCanvasElement, frames: number, draw: (i: number) => void, cancelled: () => boolean): Promise<Uint8Array | null> {
+export async function makeClip(canvas: HTMLCanvasElement, frames: number, draw: (i: number) => void,
+  cancelled: () => boolean): Promise<Uint8Array | null> {
   const { width, height } = canvas;
   // H.264 plays everywhere. The others are for a PC that cannot make it.
   const codec = await getFirstEncodableVideoCodec(['avc', 'vp9', 'av1'], { width, height, bitrate: BITRATE });

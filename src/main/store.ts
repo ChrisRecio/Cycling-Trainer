@@ -8,7 +8,8 @@ import { encodeFit } from '../shared/fit';
 import { cleanProgress, type PlanProgress } from '../shared/plans';
 import { RaceField } from '../shared/race';
 import { asRidden, openCourse, type Stretch } from '../shared/roads';
-import { effortStats, emptySamples, rideTotals, SAMPLE_KEYS, summarize, type Ride, type RideHeader, type RideSamples } from '../shared/rides';
+import { effortStats, emptySamples, rideTotals, SAMPLE_KEYS, summarize, type Ride, type RideHeader,
+  type RideSamples } from '../shared/rides';
 import type { SegmentEffort } from '../shared/segments';
 import { finishOf } from '../shared/session';
 import { cleanSettings } from '../shared/settings';
@@ -20,7 +21,7 @@ import { RideList } from './rideList';
 const MIN_RIDE_SECONDS = 30;
 
 /** A ride for the list, with what its seconds add up to. */
-function rowOf(ride: Ride | null): RideWithEfforts | null {
+export function rowOf(ride: Ride | null): RideWithEfforts | null {
   if (!ride) return null;
   if (typeof ride.id !== 'string' || Number.isNaN(Date.parse(ride.startedAt))) throw new Error('It has no name or date.');
   const { samples, efforts, ...summary } = ride;

@@ -70,7 +70,7 @@ try {
       world.render = function render(...a) {
         const from = performance.now();
         own.apply(world, a);
-        rows.push({ at: from, gap: last ? from - last : 0, busy: performance.now() - from, card: world.cardMs, step: world.detailStep, d: o.session.distance, shadows: world.shade?.drawn ?? 0 });
+        rows.push({ at: from, gap: last ? from - last : 0, busy: performance.now() - from, card: world.cardMs, step: world.detailStep, d: o.session.distance, shadows: world.sun.shade.drawn });
         last = from;
       };
     });
@@ -111,7 +111,7 @@ try {
       session.distance = at;
       session.bots.bots.forEach((b, i) => { b.d = at + 6 + i * 9 - 40; });
       ride.step(1, { power: 230, cadence: 88, hr: 150 });
-      w.camHeading = null;
+      w.cut();
       // Everything at its best, whatever the ride had lowered it to.
       const best = w.quality;
       if (best) w.draw({ sharpness: 1, samples: 4, shadow: 4096, grass: 1 });
@@ -143,11 +143,12 @@ try {
         ms.sort((a, b) => a - b);
         return { gpu: ms.length ? ms[ms.length >> 1] : null, wall };
       };
-      const { post, sun, renderer: r } = w;
+      const { post, renderer: r, scenery } = w;
+      const { lamp: sun, shade } = w.sun;
       const flag = (o, k, v) => () => { const old = o[k]; o[k] = v; return () => { o[k] = old; }; };
       const all = (...f) => () => { const undo = f.map((x) => x()); return () => undo.forEach((u) => u()); };
       const samples = (n) => () => { const old = post.scene.samples; const set = (v) => { post.scene.samples = v; post.scene.dispose(); }; set(n); return () => set(old); };
-      const mapSize = (n) => () => { const old = sun.shadow.mapSize.x; const set = (v) => { sun.shadow.mapSize.set(v, v); sun.shadow.map?.depthTexture?.dispose(); sun.shadow.map?.dispose(); sun.shadow.map = null; w.shade?.reset(); }; set(n); return () => set(old); };
+      const mapSize = (n) => () => { const old = sun.shadow.mapSize.x; const set = (v) => { sun.shadow.mapSize.set(v, v); sun.shadow.map?.depthTexture?.dispose(); sun.shadow.map?.dispose(); sun.shadow.map = null; shade.reset(); }; set(n); return () => set(old); };
       const sharp = (k) => () => {
         const { ratio } = w;
         const quality = best && { sharpness: 1, samples: 4, shadow: 4096, grass: 1 };
@@ -155,10 +156,10 @@ try {
         set(k);
         return () => set(1);
       };
-      const riders = () => { const old = w.bots.map((b) => b.group); const parents = old.map((g) => g.parent); old.forEach((g) => g.removeFromParent()); return () => old.forEach((g, i) => parents[i].add(g)); };
+      const riders = () => { const old = w.riders.unmirrored.slice(0, -1); const parents = old.map((g) => g.parent); old.forEach((g) => g.removeFromParent()); return () => old.forEach((g, i) => parents[i].add(g)); };
       const gone = (o) => () => { const p = o.parent; o.removeFromParent(); return () => p.add(o); };
       const bareLeaves = (level) => () => {
-        const undo = w.forest.pools.map(({ [level]: { veil, leaves } }) => () => {
+        const undo = scenery.forest.pools.map(({ [level]: { veil, leaves } }) => () => {
           const p = veil.parent;
           veil.removeFromParent();
           leaves.material.depthWrite = true;
@@ -171,8 +172,8 @@ try {
         'no shadow drawing': flag(r.shadowMap, 'autoUpdate', false),
         'shadow map 2048': mapSize(2048),
         'nothing receives shadow': flag(sun, 'castShadow', false),
-        ...(w.shade && { 'all shadows drawn every frame': () => { const draw = w.render; w.render = (...a) => { w.shade.stale(); draw.apply(w, a); }; return () => { delete w.render; }; } }),
-        ...(w.forest.pools[0].near.veil && {
+        'all shadows drawn every frame': () => { const draw = w.render; w.render = (...a) => { shade.stale(); draw.apply(w, a); }; return () => { delete w.render; }; },
+        ...(scenery.forest.pools[0].near.veil && {
           'no veil on near leaves': bareLeaves('near'),
           'no veil on farther leaves': bareLeaves('far'),
           'no veils': all(bareLeaves('near'), bareLeaves('far')),
@@ -189,12 +190,12 @@ try {
         'no contact shadows or beams': flag(post, 'contact', false),
         'no lake reflection': flag(w, 'mirror', null),
         'no other riders': riders,
-        'no grass': gone(w.grass.mesh),
-        'no near trees': gone(w.forest.near),
-        'no far trees': flag(w.forest.picture, 'visible', false),
-        'no near land': flag(w.landNear, 'visible', false),
-        'no far land': flag(w.landFar, 'visible', false),
-        'no road': all(...[...w.roads.values()].map((g) => gone(g))),
+        'no grass': gone(scenery.grass.mesh),
+        'no near trees': gone(scenery.forest.near),
+        'no far trees': flag(scenery.forest.far.material, 'visible', false),
+        'no near land': flag(scenery.landNear, 'visible', false),
+        'no far land': flag(scenery.landFar, 'visible', false),
+        'no road': all(...[...scenery.roads.values()].map((g) => gone(g))),
         'no sky': gone(w.sky.mesh),
         ...(best && { 'lightest step': () => { w.draw({ sharpness: 0.55, samples: 2, shadow: 2048, grass: 0.3 }); return () => w.draw({ sharpness: 1, samples: 4, shadow: 4096, grass: 1 }); } }),
         '75% sharp': sharp(0.75),

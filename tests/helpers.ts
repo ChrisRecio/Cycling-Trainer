@@ -1,8 +1,9 @@
 import fs from 'node:fs';
+import path from 'node:path';
 import { Course, type CourseFile } from '../src/shared/course';
 
 export function bundled(id: string): CourseFile {
-  return JSON.parse(fs.readFileSync(new URL(`../courses/${id}.json`, import.meta.url), 'utf8')) as CourseFile;
+  return JSON.parse(fs.readFileSync(path.join(import.meta.dirname, '../courses', `${id}.json`), 'utf8')) as CourseFile;
 }
 
 /** A straight road north whose height is set by `z(distance)`. */

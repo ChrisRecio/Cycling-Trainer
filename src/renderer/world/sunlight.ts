@@ -25,7 +25,10 @@ export const NOISE = `
   }
   float layeredNoise(vec2 p) { return softNoise(p) * 0.57 + softNoise(p * 2.17 + 7.3) * 0.28 + softNoise(p * 4.9 + 3.1) * 0.15; }`;
 
-/** Where the drawn world lies in the real one, in metres: east, minus north, then seconds of wind, then height above the sea. Shared by every material. */
+/**
+ * Where the drawn world lies in the real one, in metres: east, minus north, then seconds of wind, then height above the
+ * sea. Shared by every material.
+ */
 export const worldAt = { x: 0, y: 0, z: 0, w: 0 };
 
 /**
@@ -44,7 +47,8 @@ const softShadow = (reach: number) => {
         float start = shadowCoord.z - ${(0.05 * deep).toFixed(8)};
         #ifdef DAPPLED
         float dim = 0.0;
-        for (int i = 0; i < 4; i++) dim += step(textureLod(shadowMap, shadowCoord.xy + discTap(i, 4, phi) * ${(0.14 * metre).toFixed(8)}, 0.0).r, start - ${(0.14 * slope * deep).toFixed(8)});
+        for (int i = 0; i < 4; i++) dim += step(textureLod(shadowMap, shadowCoord.xy + discTap(i, 4, phi) * ${(0.14 * metre).toFixed(8)},
+          0.0).r, start - ${(0.14 * slope * deep).toFixed(8)});
         shadow = 1.0 - dim / 4.0;
         #else
         float above = 0.0, blockers = 0.0;
@@ -59,7 +63,8 @@ const softShadow = (reach: number) => {
           float hidden = 0.0;
           for (int i = 0; i < 18; i++) {
             vec2 tap = discTap(i, 18, phi) * blur;
-            hidden += step(textureLod(shadowMap, shadowCoord.xy + tap * ${metre.toFixed(8)}, 0.0).r, start - length(tap) * ${(slope * deep).toFixed(8)});
+            hidden += step(textureLod(shadowMap, shadowCoord.xy + tap * ${metre.toFixed(8)}, 0.0).r,
+              start - length(tap) * ${(slope * deep).toFixed(8)});
           }
           shadow = 1.0 - hidden / 18.0;
         }
@@ -68,7 +73,8 @@ const softShadow = (reach: number) => {
 
 const DISC = `
   float dotNoise(vec2 p) { return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715)))); }
-  vec2 discTap(int i, int count, float turn) { float r = sqrt((float(i) + 0.5) / float(count)), a = float(i) * 2.399963 + turn; return r * vec2(cos(a), sin(a)); }
+  vec2 discTap(int i, int count, float turn) { float r = sqrt((float(i) + 0.5) / float(count)), a = float(i) * 2.399963 + turn;
+  return r * vec2(cos(a), sin(a)); }
 `;
 
 const chunk = THREE.ShaderChunk as Record<string, string>;
@@ -81,16 +87,19 @@ export function installSunlight(reach: number, soft: boolean): void {
   const end = original.shadows.indexOf('return mix( 1.0, shadow, shadowIntensity );', cut);
   chunk.shadowmap_pars_fragment = soft
     ? `${DISC}${original.shadows.slice(0, cut)}${softShadow(reach)}\n}\n${original.shadows.slice(end)}` : original.shadows;
-  for (const name of ['standard', 'physical'] as const) (THREE.ShaderLib[name].uniforms as Record<string, THREE.IUniform>).worldAt = { value: worldAt };
+  for (const name of ['standard', 'physical'] as const) (THREE.ShaderLib[name].uniforms as Record<string,
+    THREE.IUniform>).worldAt = { value: worldAt };
   const { clouds } = light;
   chunk.fog_pars_fragment += `\n#ifdef USE_FOG\nuniform vec4 worldAt;${snowy() ? snowShader() : ''}\n#endif`;
   chunk.fog_pars_fragment += clouds ? `\n#ifdef USE_FOG\n${NOISE}
     // Kept off the road close by, so nobody rides for minutes in the dull.
     float cloudShade() {
       vec2 p = vHaze.xz + cameraPosition.xz + worldAt.xy;
-      return 1.0 - 0.66 * smoothstep(60.0, 260.0, length(vHaze)) * smoothstep(${(0.72 - clouds * 0.3).toFixed(3)}, ${(0.84 - clouds * 0.3).toFixed(3)}, layeredNoise(p / 620.0 + worldAt.z * vec2(0.0105, 0.004)));
+      return 1.0 - 0.66 * smoothstep(60.0, 260.0, length(vHaze))
+      * smoothstep(${(0.72 - clouds * 0.3).toFixed(3)}, ${(0.84 - clouds * 0.3).toFixed(3)}, layeredNoise(p / 620.0 + worldAt.z * vec2(0.0105, 0.004)));
     }\n#endif` : '';
   chunk.lights_fragment_begin = clouds
-    ? original.lights.replace('getDirectionalLightInfo( directionalLight, directLight );', 'getDirectionalLightInfo( directionalLight, directLight );\n#ifdef USE_FOG\ndirectLight.color *= cloudShade();\n#endif')
+    ? original.lights.replace('getDirectionalLightInfo( directionalLight, directLight );',
+      'getDirectionalLightInfo( directionalLight, directLight );\n#ifdef USE_FOG\ndirectLight.color *= cloudShade();\n#endif')
     : original.lights;
 }

@@ -49,7 +49,7 @@ beforeEach(() => {
     maps: { tile: spy(), find: spy(), route: spy(), heights: async (p: unknown[]) => p.map(() => 100) },
     garmin: { status: 'garmin', finished: spy(), forget: spy(), signIn: spy(), signOut: spy(), setAuto: spy(), send: spy(), sendWaiting: spy() },
     remote: { status: 'remote', set: spy(), pair: spy(), forget: spy(), show: spy() },
-    updates: { status: 'updates', check: spy(), setKey: spy(), install: spy() },
+    updates: { status: 'updates', check: spy(), install: spy() },
     ant: { mode: spy(), setBody: spy(), setLoad: spy(), calibrate: spy() },
   } as unknown as Desktop;
   listen(d);
@@ -212,7 +212,7 @@ describe('everything else', () => {
     expect([await ask('updateStatus'), await ask('garminStatus'), await ask('remoteStatus')]).toEqual(['updates', 'garmin', 'remote']);
     const passed: [string, unknown[], unknown][] = [
       ['mapTile', [3, 1, 2], d.maps.tile], ['findPlace', ['Jay'], d.maps.find], ['mapRoute', [[0, 0], [1, 1]], d.maps.route],
-      ['checkForUpdate', [], d.updates.check], ['setUpdateKey', ['key'], d.updates.setKey],
+      ['checkForUpdate', [], d.updates.check],
       ['garminSignIn', [], d.garmin.signIn], ['garminSignOut', [], d.garmin.signOut], ['garminAuto', [true], d.garmin.setAuto],
       ['garminSend', ['ride-1'], d.garmin.send], ['garminSendWaiting', [], d.garmin.sendWaiting],
       ['remoteSet', [true], d.remote.set], ['remotePair', [false], d.remote.pair], ['remoteForget', ['p'], d.remote.forget],

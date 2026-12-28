@@ -96,17 +96,14 @@ class Writer {
   }
 }
 
+const MODE = { start: 0, stop: 1, stopAll: 4 };
+
 export function encodeFit(ride: Ride, course: Course): Uint8Array {
   const { samples: s } = ride;
-  const n = s.t.length;
-  if (n < 2) throw new Error('The ride is too short to save as a FIT file.');
-  const along = ridden(s.d, ride.startDistance);
+  if (s.t.length < 2) throw new Error('The ride is too short to save as a FIT file.');
   const start = Math.round(Date.parse(ride.startedAt) / 1000) - FIT_EPOCH;
   const stamp = (i: number) => start + Math.round(s.wall[i]);
-  const end = stamp(n - 1);
   const w = new Writer();
-  const EVENT = { timer: 0, start: 0, stopAll: 4, stop: 1 };
-
   w.message(MSG.fileId, 0, [
     [0, 'enum', 4], // activity
     [1, 'uint16', 255], // manufacturer: development
@@ -114,21 +111,30 @@ export function encodeFit(ride: Ride, course: Course): Uint8Array {
     [3, 'uint32z', (start % 0xfffffffe) + 1],
     [4, 'uint32', start],
   ]);
-  const event = (at: number, type: number) => w.message(MSG.event, 1, [
-    [253, 'uint32', at], [0, 'enum', EVENT.timer], [1, 'enum', type],
-  ]);
-  event(stamp(0), EVENT.start);
+  writeRecords(w, ride, course, stamp);
+  writeTotals(w, ride, start, stamp(s.t.length - 1));
+  return w.finish();
+}
 
-  let lastStamp = -1;
-  for (let i = 0; i < n; i++) {
+/** Every sample of the ride, with the timer stopped and started around each pause. */
+function writeRecords(w: Writer, ride: Ride, course: Course, stamp: (i: number) => number): void {
+  const { samples: s } = ride;
+  const along = ridden(s.d, ride.startDistance);
+  const event = (at: number, mode: number) => w.message(MSG.event, 1, [
+    [253, 'uint32', at], [0, 'enum', 0], // the timer
+    [1, 'enum', mode],
+  ]);
+  event(stamp(0), MODE.start);
+  let last = -1;
+  for (let i = 0; i < s.t.length; i++) {
     const dt = i ? s.t[i] - s.t[i - 1] : 0;
     // A pause shows as real time passing while ride time stands still.
     if (i && s.wall[i] - s.wall[i - 1] > dt + 3) {
-      event(stamp(i - 1), EVENT.stop);
-      event(stamp(i), EVENT.start);
+      event(stamp(i - 1), MODE.stop);
+      event(stamp(i), MODE.start);
     }
-    if (stamp(i) === lastStamp) continue;
-    lastStamp = stamp(i);
+    if (stamp(i) === last) continue;
+    last = stamp(i);
     const p = course.centre(s.d[i]);
     const [lon, lat] = course.toLonLat(p.x, p.y);
     w.message(MSG.record, 2, [
@@ -143,9 +149,13 @@ export function encodeFit(ride: Ride, course: Course): Uint8Array {
       [4, 'uint8', s.cadence[i]],
     ]);
   }
-  event(end, EVENT.stopAll);
+  event(stamp(s.t.length - 1), MODE.stopAll);
+}
 
-  const elapsed = (s.wall[n - 1] - s.wall[0]) * 1000;
+/** The ride as one lap, one session and one activity. Times are in FIT's own seconds. */
+function writeTotals(w: Writer, ride: Ride, start: number, end: number): void {
+  const { samples: s } = ride;
+  const elapsed = (s.wall[s.wall.length - 1] - s.wall[0]) * 1000;
   const timer = ride.seconds * 1000;
   const top = rideTotals(s);
   const totals = (o: Record<string, number>): Field[] => [
@@ -180,5 +190,4 @@ export function encodeFit(ride: Ride, course: Course): Uint8Array {
     [253, 'uint32', end], [0, 'uint32', timer], [1, 'uint16', 1],
     [2, 'enum', 0], [3, 'enum', 26], [4, 'enum', 1], [5, 'uint32', local],
   ]);
-  return w.finish();
 }

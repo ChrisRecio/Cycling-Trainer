@@ -11,7 +11,8 @@ const RUN_OUT = 30; // so the climb's own time is taken before the ride's
 const KM_PER_MI = 1.609344;
 
 /** Ready-made parts of one lap: its last stretch in round numbers, and each climb with a run-up. */
-export function sectionChoices(course: Course, segments: Segment[], imperial: boolean): (Section & { id: string; last?: number; climb?: string; /** Where the climb itself starts. */ at?: number })[] {
+export function sectionChoices(course: Course, segments: Segment[],
+  imperial: boolean): (Section & { id: string; last?: number; climb?: string; /** Where the climb itself starts. */ at?: number })[] {
   const L = course.lapLength;
   const unit = imperial ? 1000 * KM_PER_MI : 1000;
   const lengths = imperial ? [3, 6, 12, 20, 30] : [5, 10, 20, 30, 50];

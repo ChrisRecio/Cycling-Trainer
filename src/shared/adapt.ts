@@ -1,4 +1,5 @@
-import { addDays, dayOf, layOut, mondayOf, moveRide, planOf, ridesLeft, ridesMissed, USUAL_WEEKDAYS, type PlannedRide, type PlanProgress } from './plans';
+import { addDays, dayOf, layOut, mondayOf, moveRide, planOf, ridesLeft, ridesMissed, USUAL_WEEKDAYS, type PlannedRide,
+  type PlanProgress } from './plans';
 import { daysAgo, isEasyWorkout, isTired, type SuggestRide } from './suggest';
 import { trainingHistory } from './training';
 import { LIBRARY } from './workoutLibrary';
@@ -12,15 +13,23 @@ export interface Adjustment {
   next: PlanProgress;
   changes: Change[];
 }
-export interface Change { workoutId: string; day: string; to: { kind: 'moved'; day: string } | { kind: 'swapped'; workoutId: string } | { kind: 'left out' } }
+export interface Change {
+  workoutId: string;
+  day: string;
+  to: { kind: 'moved'; day: string } | { kind: 'swapped'; workoutId: string } | { kind: 'left out' };
+}
 
 /** The next easier workout of the same sort. */
 const EASIER: Record<string, string> = {
-  'endurance-120': 'endurance-90', 'endurance-90': 'endurance-60', 'endurance-75': 'endurance-60', 'endurance-60': 'endurance-45', 'endurance-45': 'recovery-30',
+  'endurance-120': 'endurance-90', 'endurance-90': 'endurance-60', 'endurance-75': 'endurance-60', 'endurance-60': 'endurance-45',
+    'endurance-45': 'recovery-30',
   'tempo-3x8': 'endurance-45', 'tempo-2x20': 'tempo-3x8', 'half-distance-3x20': 'tempo-2x20',
-  'long-course-4x15': 'endurance-75', 'long-course-hills': 'long-course-4x15', 'long-course-3x25': 'long-course-4x15', 'long-course-3x35': 'long-course-3x25',
-  'sweet-spot-4x8': 'tempo-3x8', 'sweet-spot-3x10': 'sweet-spot-4x8', 'sweet-spot-3x12': 'sweet-spot-3x10', 'sweet-spot-3x15': 'sweet-spot-3x12', 'sweet-spot-2x20': 'sweet-spot-3x12',
-  'threshold-3x10': 'sweet-spot-3x12', 'threshold-4x8': 'threshold-3x10', 'threshold-2x20': 'threshold-3x10', 'over-unders': 'sweet-spot-3x12', 'climb-repeats': 'threshold-3x10',
+  'long-course-4x15': 'endurance-75', 'long-course-hills': 'long-course-4x15', 'long-course-3x25': 'long-course-4x15',
+    'long-course-3x35': 'long-course-3x25',
+  'sweet-spot-4x8': 'tempo-3x8', 'sweet-spot-3x10': 'sweet-spot-4x8', 'sweet-spot-3x12': 'sweet-spot-3x10',
+    'sweet-spot-3x15': 'sweet-spot-3x12', 'sweet-spot-2x20': 'sweet-spot-3x12',
+  'threshold-3x10': 'sweet-spot-3x12', 'threshold-4x8': 'threshold-3x10', 'threshold-2x20': 'threshold-3x10',
+    'over-unders': 'sweet-spot-3x12', 'climb-repeats': 'threshold-3x10',
   'vo2-8x1': 'sweet-spot-4x8', 'vo2-5x3': 'vo2-8x1', 'vo2-4x4': 'vo2-5x3', 'thirty-thirties': 'vo2-8x1', 'forty-twenties': 'vo2-8x1',
 };
 export const easierThan = (id: string): string | undefined => EASIER[id];
@@ -50,7 +59,8 @@ function ease(p: PlanProgress, rides: PlannedRide[]): PlanProgress {
   }
   return { ...p, weeks };
 }
-const upTo = (p: PlanProgress, today: string, days: number) => ridesLeft(p).filter((r) => p.days![r.key] >= today && p.days![r.key] < addDays(today, days));
+const upTo = (p: PlanProgress, today: string, days: number) =>
+  ridesLeft(p).filter((r) => p.days![r.key] >= today && p.days![r.key] < addDays(today, days));
 
 export function adapt(p: PlanProgress, all: SuggestRide[], ftp: number, now = new Date()): Adjustment | null {
   if (!p.days || !ridesLeft(p).length) return null;
@@ -71,25 +81,30 @@ export function adapt(p: PlanProgress, all: SuggestRide[], ftp: number, now = ne
     const moved = p.race ? catchUp(p, missed, today, from) : layOut(p, p.weekdays ?? USUAL_WEEKDAYS, from);
     const next = long ? ease(moved, upTo(moved, today, 7)) : moved;
     const what = missed.length === 1 ? `${nameOf(missed[0].workoutId)} was not ridden.` : `${missed.length} rides were not ridden.`;
-    const found = propose(`missed ${missed.map((r) => `${r.key} on ${p.days![r.key]}`).join()}`, `${what}${long ? ' After a break it is better to start again gently.' : p.race ? ' The race stays where it is, so the plan makes the most of the days left.' : ''}`, next);
+    const found = propose(`missed ${missed.map((r) => `${r.key} on ${p.days![r.key]}`).join()}`,
+      `${what}${long ? ' After a break it is better to start again gently.' : p.race
+      ? ' The race stays where it is, so the plan makes the most of the days left.' : ''}`, next);
     if (found) return found;
   }
 
-  const struggles = rides.flatMap((r) => { const s = wasTooHard(r); return s && daysAgo(r.startedAt, now) <= AGAIN_DAYS ? [{ r, ...s }] : []; })
+  const struggles = rides.flatMap((r) => { const s = wasTooHard(r); return s && daysAgo(r.startedAt, now) <= AGAIN_DAYS
+    ? [{ r, ...s }] : []; })
     .sort((a, b) => b.r.startedAt.localeCompare(a.r.startedAt));
   const latest = struggles[0];
   if (latest && daysAgo(latest.r.startedAt, now) <= RECENT_DAYS) {
     const ahead = upTo(p, today, 14).filter((r) => !isEasyWorkout(r.workoutId) && EASIER[r.workoutId]);
     const again = struggles.length > 1;
     const found = propose(`hard ${latest.r.startedAt}`,
-      `You fell short of the target in ${latest.missed} of ${latest.of} hard steps of ${latest.r.workout!.name}.${again ? ' It was not the first time, so your FTP may be set too high. A test will tell.' : ''}`,
+      `You fell short of the target in ${latest.missed} of ${latest.of} hard steps of ${latest.r.workout!.name}.${again
+        ? ' It was not the first time, so your FTP may be set too high. A test will tell.' : ''}`,
       ease(p, ahead.slice(0, again ? 3 : 1)));
     if (found) return found;
   }
 
   const { fitness, fatigue } = trainingHistory(rides, ftp, now).trend.at(-1)!;
   if (isTired(fitness, fatigue)) {
-    return propose(`tired ${mondayOf(today)}`, 'You have done much more than usual lately, so the next days could be easier.', ease(p, upTo(p, today, 5)));
+    return propose(`tired ${mondayOf(today)}`, 'You have done much more than usual lately, so the next days could be easier.',
+      ease(p, upTo(p, today, 5)));
   }
   return null;
 }
@@ -103,7 +118,8 @@ function catchUp(p: PlanProgress, missed: PlannedRide[], today: string, from: st
   const sunday = addDays(mondayOf(today), 6);
   const others = Object.entries(days).filter(([k]) => !missed.some((m) => m.key === k) && !p.skipped?.includes(k));
   const idOf = (key: string) => { const [w, j] = key.split('.').map(Number); return planOf(p)!.weeks[w - 1].rides[j - 1]; };
-  const best = missed.filter((r) => days[r.key] >= mondayOf(today) && (LONG_RIDES.includes(r.workoutId) || !isEasyWorkout(r.workoutId))).at(-1);
+  const best = missed.filter((r) => days[r.key] >= mondayOf(today)
+    && (LONG_RIDES.includes(r.workoutId) || !isEasyWorkout(r.workoutId))).at(-1);
   let spot: string | undefined;
   for (let d = from; best && !spot && d <= sunday && d < addDays(p.race!.date, -1); d = addDays(d, 1)) {
     const near = (n: number) => others.some(([k, on]) => on === addDays(d, n) && !isEasyWorkout(idOf(k)));
@@ -124,7 +140,8 @@ function changesBetween(a: PlanProgress, b: PlanProgress): Change[] {
     if (!next) return [{ ...about, to: { kind: 'left out' } }];
     return [
       ...(b.days![r.key] !== about.day ? [{ ...about, to: { kind: 'moved' as const, day: b.days![r.key] } }] : []),
-      ...(next.workoutId !== r.workoutId ? [{ workoutId: r.workoutId, day: b.days![r.key], to: { kind: 'swapped' as const, workoutId: next.workoutId } }] : []),
+      ...(next.workoutId !== r.workoutId
+        ? [{ workoutId: r.workoutId, day: b.days![r.key], to: { kind: 'swapped' as const, workoutId: next.workoutId } }] : []),
     ];
   });
 }

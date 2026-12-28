@@ -4,7 +4,16 @@ import { findSegments, type Segment } from './segments';
 /** Roads that meet at junctions, and the trail a ride makes over them. */
 
 /** One of the roads between two junctions. Its samples are `first` to `last` of the whole network's. */
-export interface RoadEdge { id: string; from: number; to: number; first: number; last: number; length: number; spacing: number; roads: CourseMarker[] }
+export interface RoadEdge {
+  id: string;
+  from: number;
+  to: number;
+  first: number;
+  last: number;
+  length: number;
+  spacing: number;
+  roads: CourseMarker[];
+}
 
 /** A stretch of one road as it was ridden, in metres along that road. `from` is more than `to` when it was ridden against its direction. */
 export type Stretch = [road: string, from: number, to: number];
@@ -60,7 +69,8 @@ export class Roads extends Course {
       Object.assign(c, { edges, edgeOf });
       const xy = points.map(([lon, lat]) => c.fromLonLat(lon, lat));
       const n = points.length;
-      return { x: Float64Array.from(xy, (p) => p[0]), y: Float64Array.from(xy, (p) => p[1]), z: Float64Array.from(points, (p) => p[2]), n, step: NOMINAL, length: (n - 1) * NOMINAL };
+      return { x: Float64Array.from(xy, (p) => p[0]), y: Float64Array.from(xy, (p) => p[1]), z: Float64Array.from(points, (p) => p[2]), n,
+        step: NOMINAL, length: (n - 1) * NOMINAL };
     });
   }
 
@@ -136,7 +146,8 @@ export class Roads extends Course {
     for (let changed = true; changed;) {
       changed = false;
       for (const { from, to, length } of this.edges) {
-        for (const [a, b] of [[from, to], [to, from]]) if (metres[a] + length < metres[b]) { metres[b] = metres[a] + length; changed = true; }
+        for (const [a, b] of [[from, to], [to, from]]) if (metres[a] + length < metres[b]) { metres[b] = metres[a]
+          + length; changed = true; }
       }
     }
     return metres;
@@ -148,7 +159,8 @@ export class Roads extends Course {
     for (let i = e.first; i < e.last; i++) climb += Math.max(0, dir * (this.z[i + 1] - this.z[i]));
     return {
       edge, dir, angle, side: Math.abs(angle) < STRAIGHT ? 'straight' : angle > 0 ? 'left' : 'right',
-      name: this.nameOf(edge, dir), towards: this.towards(edge, dir), length: e.length, climb, deadEnd: this.arms(dir > 0 ? e.to : e.from).length === 1,
+      name: this.nameOf(edge, dir), towards: this.towards(edge, dir), length: e.length, climb,
+        deadEnd: this.arms(dir > 0 ? e.to : e.from).length === 1,
     };
   }
 
@@ -209,7 +221,8 @@ function unroll(roads: Roads, legs: Leg[]): { line: Line; at: Float64Array; ends
     d += Math.abs(leg.to - leg.from);
     ends.push(d);
   }
-  return { line: { x: Float64Array.from(x), y: Float64Array.from(y), z: Float64Array.from(z), n: x.length }, at: Float64Array.from(at), ends };
+  return { line: { x: Float64Array.from(x), y: Float64Array.from(y), z: Float64Array.from(z), n: x.length },
+    at: Float64Array.from(at), ends };
 }
 
 const trace = ({ line, at }: ReturnType<typeof unroll>) => {
@@ -291,7 +304,8 @@ export class Trail extends Course {
     const last = this.legs.at(-1)!;
     const dir = dirOf(last);
     const ways = this.roads.ways(last.edge, dir);
-    const next = ways.length ? ways.reduce((a, b) => (Math.abs(b.angle) < Math.abs(a.angle) ? b : a)) : { edge: last.edge, dir: -dir as 1 | -1 };
+    const next = ways.length ? ways.reduce((a, b) => (Math.abs(b.angle) < Math.abs(a.angle) ? b : a))
+      : { edge: last.edge, dir: -dir as 1 | -1 };
     const leg = this.onward(next);
     this.legs.push(leg);
     return Math.abs(leg.to - leg.from);
@@ -388,4 +402,5 @@ export class Trail extends Course {
 export const openCourse = (file: CourseFile): Course => (file.network ? new Roads(file) : new Course(file));
 
 /** The course as one ride took it, which on connected roads is a different one each time. */
-export const asRidden = (course: Course, ride: { route?: Stretch[] }): Course => (course instanceof Roads && ride.route?.length ? new Trail(course, ride.route) : course);
+export const asRidden = (course: Course, ride: { route?: Stretch[] }): Course =>
+  (course instanceof Roads && ride.route?.length ? new Trail(course, ride.route) : course);

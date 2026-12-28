@@ -1,6 +1,7 @@
 import { UUID, FTMS_REQUEST_CONTROL, FTMS_START, decodeHeartRate, decodeIndoorBike, ftmsLoad, tacxFrame } from '../shared/ble';
 import { AntParser, ID } from '../shared/antMessage';
-import { decodeTrainerPage, loadPage, sameLoad, userConfigPage, windResistancePage, type TrainerData, type TrainerLoad } from '../shared/fec';
+import { decodeTrainerPage, loadPage, sameLoad, userConfigPage, windResistancePage, type TrainerData,
+  type TrainerLoad } from '../shared/fec';
 import { DEVICE_KINDS, DEVICE_NAMES, type AntEvent, type DeviceKind as Kind, type SavedDevice, type Settings } from '../shared/api';
 import { Calibration, FTMS_NO_CONTROL, FTMS_SPIN_DOWN, spinDownPage } from '../shared/calibration';
 import { CrankCounter, decodeCyclingPower, decodeSpeedCadence } from '../shared/cranks';
@@ -129,7 +130,8 @@ export class Devices {
   /** Must be called from a click: Chromium requires one before it opens Bluetooth. `id` is what the search called the device. */
   async connectBle(kind: Kind, id: () => string): Promise<SavedDevice> {
     const device = await navigator.bluetooth.requestDevice(kind === 'trainer'
-      ? { filters: [{ services: [UUID.ftms] }, { services: [UUID.tacxFec] }, { namePrefix: 'Tacx' }], optionalServices: [UUID.ftms, UUID.tacxFec] }
+      ? { filters: [{ services: [UUID.ftms] }, { services: [UUID.tacxFec] }, { namePrefix: 'Tacx' }],
+        optionalServices: [UUID.ftms, UUID.tacxFec] }
       : { filters: [{ services: [{ heartRate: UUID.heartRate, power: UUID.power, cadence: UUID.speedCadence }[kind]] }] });
     this.ble[kind]?.close();
     const link = new BleLink(kind, device, this.settings,
@@ -160,7 +162,8 @@ export class Devices {
 
   private take(kind: Kind, d: TrainerData): void {
     const at = performance.now();
-    for (const k of ['power', 'cadence', 'hr', 'speed'] as const) if (d[k] !== undefined) this.heard.set(`${kind}/${k}`, { value: d[k], at });
+    for (const k of ['power', 'cadence', 'hr', 'speed'] as const) if (d[k] !== undefined) this.heard.set(`${kind}/${k}`,
+      { value: d[k], at });
     if (d.uncalibrated !== undefined && d.uncalibrated !== this.uncalibrated) { this.uncalibrated = d.uncalibrated; this.onChange(); }
   }
 
@@ -220,7 +223,8 @@ class BleLink {
       const ftms = await gatt.getPrimaryService(UUID.ftms).catch(() => null);
       if (ftms) await this.openFtms(ftms);
       else await this.openTacx(await gatt.getPrimaryService(UUID.tacxFec));
-      this.keepAlive ??= setInterval(() => { if (!this.calibration) this.sendLoad(); else if (!this.calibration.over) void this.pump(); }, 2000);
+      this.keepAlive ??= setInterval(() => { if (!this.calibration) this.sendLoad(); else if (!this.calibration.over) void this.pump(); },
+        2000);
       this.sendLoad();
     }
     this.onLink('live');

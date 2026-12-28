@@ -127,7 +127,6 @@ const pictures = ({ store }: Desktop) => own({
 const services = ({ updates, guard, garmin, remote }: Desktop) => own({
   updateStatus: [[], () => updates.status],
   checkForUpdate: [[], () => updates.check()],
-  setUpdateKey: [[text], (key) => updates.setKey(key)],
   installUpdate: [[], () => { if (!guard.riding) updates.install(); }],
   garminStatus: [[], () => garmin.status],
   garminSignIn: [[], () => garmin.signIn()],

@@ -15,20 +15,38 @@ export interface LandTextures {
 }
 
 /** Meadow tint, linear colour multiplied into the turf picture. `stone` tints open rock the same way, grey unless given. */
-export const THEMES: Record<string, { grass: THREE.Color; dry: THREE.Color; canopy: THREE.Color; conifers: number; stone?: THREE.Color }> = {
-  adirondack: { grass: new THREE.Color(0.72, 0.86, 0.5), dry: new THREE.Color(1.15, 1.02, 0.58), canopy: new THREE.Color(0.045, 0.085, 0.03), conifers: 0.5 },
-  laurentian: { grass: new THREE.Color(0.78, 0.92, 0.5), dry: new THREE.Color(1.2, 1.08, 0.6), canopy: new THREE.Color(0.05, 0.095, 0.03), conifers: 0.42 },
-  erie: { grass: new THREE.Color(0.8, 0.88, 0.52), dry: new THREE.Color(1.3, 1.14, 0.74), canopy: new THREE.Color(0.055, 0.095, 0.03), conifers: 0.12 },
-  cascadia: { grass: new THREE.Color(0.66, 0.88, 0.48), dry: new THREE.Color(0.98, 0.98, 0.56), canopy: new THREE.Color(0.03, 0.07, 0.032), conifers: 0.72 },
-  boreal: { grass: new THREE.Color(0.7, 0.84, 0.5), dry: new THREE.Color(1.1, 0.98, 0.58), canopy: new THREE.Color(0.034, 0.07, 0.03), conifers: 0.8 },
-  redwood: { grass: new THREE.Color(0.86, 0.84, 0.48), dry: new THREE.Color(1.45, 1.15, 0.6), canopy: new THREE.Color(0.032, 0.066, 0.026), conifers: 0.78 },
-  golden: { grass: new THREE.Color(1.5, 1.2, 0.62), dry: new THREE.Color(1.95, 1.5, 0.82), canopy: new THREE.Color(0.05, 0.068, 0.03), conifers: 0.12 },
-  foothills: { grass: new THREE.Color(1.15, 1.08, 0.62), dry: new THREE.Color(1.7, 1.4, 0.86), canopy: new THREE.Color(0.036, 0.06, 0.032), conifers: 0.9 },
-  lava: { grass: new THREE.Color(1.2, 1.1, 0.6), dry: new THREE.Color(1.8, 1.45, 0.8), canopy: new THREE.Color(0.04, 0.075, 0.028), conifers: 0.05, stone: new THREE.Color(0.24, 0.2, 0.18) },
+export const THEMES: Record<string,
+  { grass: THREE.Color; dry: THREE.Color; canopy: THREE.Color; conifers: number; stone?: THREE.Color }> = {
+  adirondack: { grass: new THREE.Color(0.72, 0.86, 0.5), dry: new THREE.Color(1.15, 1.02, 0.58),
+    canopy: new THREE.Color(0.045, 0.085, 0.03), conifers: 0.5 },
+  laurentian: { grass: new THREE.Color(0.78, 0.92, 0.5), dry: new THREE.Color(1.2, 1.08, 0.6), canopy: new THREE.Color(0.05, 0.095, 0.03),
+    conifers: 0.42 },
+  erie: { grass: new THREE.Color(0.8, 0.88, 0.52), dry: new THREE.Color(1.3, 1.14, 0.74), canopy: new THREE.Color(0.055, 0.095, 0.03),
+    conifers: 0.12 },
+  cascadia: { grass: new THREE.Color(0.66, 0.88, 0.48), dry: new THREE.Color(0.98, 0.98, 0.56), canopy: new THREE.Color(0.03, 0.07, 0.032),
+    conifers: 0.72 },
+  boreal: { grass: new THREE.Color(0.7, 0.84, 0.5), dry: new THREE.Color(1.1, 0.98, 0.58), canopy: new THREE.Color(0.034, 0.07, 0.03),
+    conifers: 0.8 },
+  redwood: { grass: new THREE.Color(0.86, 0.84, 0.48), dry: new THREE.Color(1.45, 1.15, 0.6), canopy: new THREE.Color(0.032, 0.066, 0.026),
+    conifers: 0.78 },
+  golden: { grass: new THREE.Color(1.5, 1.2, 0.62), dry: new THREE.Color(1.95, 1.5, 0.82), canopy: new THREE.Color(0.05, 0.068, 0.03),
+    conifers: 0.12 },
+  foothills: { grass: new THREE.Color(1.15, 1.08, 0.62), dry: new THREE.Color(1.7, 1.4, 0.86), canopy: new THREE.Color(0.036, 0.06, 0.032),
+    conifers: 0.9 },
+  lava: { grass: new THREE.Color(1.2, 1.1, 0.6), dry: new THREE.Color(1.8, 1.45, 0.8), canopy: new THREE.Color(0.04, 0.075, 0.028),
+    conifers: 0.05, stone: new THREE.Color(0.24, 0.2, 0.18) },
 };
 
 /** The heights of a drawn tile, so grass can stand exactly on it. */
-export interface HeightGrid { cells: number; size: number; height: Float32Array; road: Float32Array; forest: Float32Array; bare: Float32Array; roadHeight: Float32Array }
+export interface HeightGrid {
+  cells: number;
+  size: number;
+  height: Float32Array;
+  road: Float32Array;
+  forest: Float32Array;
+  bare: Float32Array;
+  roadHeight: Float32Array;
+}
 
 export type GridSpot = [height: number, road: number, forest: number, roadHeight: number, bare: number];
 
@@ -52,7 +70,8 @@ export function readGrid(g: HeightGrid, u: number, v: number, out: GridSpot): vo
   out[4] = at(g.bare);
 }
 
-export function landGeometry(ground: Ground, ox: number, oy: number, tile: number, cells: number, drop = 0): { geometry: THREE.BufferGeometry; grid: HeightGrid } {
+export function landGeometry(ground: Ground, ox: number, oy: number, tile: number, cells: number,
+  drop = 0): { geometry: THREE.BufferGeometry; grid: HeightGrid } {
   const size = tile / cells;
   const n = cells + 1;
   const wide = cells + 3; // one extra sample each side, so slopes match across tiles
@@ -105,7 +124,8 @@ export function landGeometry(ground: Ground, ox: number, oy: number, tile: numbe
   // A skirt hides cracks between tiles of different detail.
   let k = n * n;
   const fall = Math.max(6, size * 0.8);
-  for (const [edge, at] of [[0, (t: number) => [t, 0]], [1, (t: number) => [cells, t]], [2, (t: number) => [cells - t, cells]], [3, (t: number) => [0, cells - t]]] as [number, (t: number) => number[]][]) {
+  for (const [edge, at] of [[0, (t: number) => [t, 0]], [1, (t: number) => [cells, t]], [2, (t: number) => [cells - t, cells]],
+    [3, (t: number) => [0, cells - t]]] as [number, (t: number) => number[]][]) {
     void edge;
     for (let t = 0; t <= cells; t++) {
       const [i, j] = at(t);
@@ -137,7 +157,8 @@ const fallenLeaves = `
         turf = mix(turf, down, close * smoothstep(0.55, 0.72, fine.g * 0.35 + drift * 0.4 + trees * 0.45));`;
 
 /** Share of the far woods that is evergreen at a spot, as rough patches. */
-const evergreens = (share: number) => `(1.0 - smoothstep(${(0.5 - share * 0.42).toFixed(3)}, ${(0.62 - share * 0.42).toFixed(3)}, 1.0 - (broad.b * 0.45 + mid.r * 0.55)))`;
+const evergreens = (share: number) =>
+  `(1.0 - smoothstep(${(0.5 - share * 0.42).toFixed(3)}, ${(0.62 - share * 0.42).toFixed(3)}, 1.0 - (broad.b * 0.45 + mid.r * 0.55)))`;
 
 function turnedCrowns(conifers: number): string {
   const tone = (k: number) => glsl(look.hues[k % look.hues.length].clone().multiplyScalar(0.07));
@@ -145,32 +166,8 @@ function turnedCrowns(conifers: number): string {
         crowns = mix(turned, crowns, ${evergreens(conifers)});`;
 }
 
-/** Turf, forest floor and rock, mixed by the land itself and broken up so no pattern repeats in view. */
-export function landMaterial(t: LandTextures, theme: (typeof THEMES)[string], far: boolean, runs: Runs | null = null): THREE.MeshStandardMaterial {
-  const m = new THREE.MeshStandardMaterial({ roughness: 0.95 });
-  const uniforms = {
-    tGrass: { value: t.grass }, tGrassN: { value: t.grassN }, tLitter: { value: t.litter }, tLitterN: { value: t.litterN },
-    tRock: { value: t.rock }, tRockN: { value: t.rockN }, tGravel: { value: t.gravel }, tNoise: { value: t.noise }, tRough: { value: t.rough },
-    cGrass: { value: theme.grass.clone().multiply(look.grass) }, cDry: { value: theme.dry.clone().multiply(look.dry) }, cCanopy: { value: theme.canopy.clone().multiply(look.canopy) },
-    tRuns: { value: runs?.picture ?? null }, runsAt: { value: runs?.place ?? null },
-    cStone: { value: theme.stone ?? new THREE.Color(1, 1, 1) },
-  };
-  m.onBeforeCompile = (s) => {
-    Object.assign(s.uniforms, uniforms);
-    s.vertexShader = s.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute vec4 cover; varying vec4 vCover; varying vec2 vAt; varying float vUp; varying float vFar;')
-      .replace('#include <begin_vertex>', `#include <begin_vertex>
-        vCover = cover; vAt = vec2(position.x, -position.z); vUp = normal.y;`)
-      .replace('#include <project_vertex>', '#include <project_vertex>\nvFar = length(mvPosition.xyz);');
-    s.fragmentShader = s.fragmentShader
-      .replace('#include <common>', `#include <common>
-        uniform sampler2D tGrass, tGrassN, tLitter, tLitterN, tRock, tRockN, tGravel, tNoise, tRough;
-        uniform vec3 cGrass, cDry, cCanopy, cStone;
-        ${runs ? 'uniform sampler2D tRuns; uniform vec4 runsAt;' : ''}
-        varying vec4 vCover; varying vec2 vAt; varying float vUp; varying float vFar;
-        vec3 landBump; float landRough;
-        ${look.leaves === 'turned' ? [0, 1, 3].map((k, i) => `const vec3 FALLEN_${'ABC'[i]} = ${glsl(look.hues[k % look.hues.length].clone().multiplyScalar(0.095).lerp(new THREE.Color(0.14, 0.07, 0.03), 0.45))};`).join(' ') : ''}`)
-      .replace('#include <map_fragment>', `
+/** What grows and lies on the land: turf, forest floor, gravel and rock. */
+const paintLand = (theme: (typeof THEMES)[string], far: boolean, runs: boolean): string => `
         ${far ? `if (vFar < ${NEAR_EDGE.toFixed(1)}) discard;` : ''}
         float trees = vCover.r;
         ${runs ? `// Ski runs are cut through the woods more sharply than the land's own grid could show.
@@ -179,11 +176,13 @@ export function landMaterial(t: LandTextures, theme: (typeof THEMES)[string], fa
         // Turned and stretched a second time, so no pattern lines up across a hillside.
         vec2 vTurned = mat2(0.8, 0.6, -0.6, 0.8) * vAt;
         vec3 broad = texture2D(tNoise, vAt / 320.0).rgb * 0.6 + texture2D(tNoise, vTurned / 910.0).rgb * 0.4;
-        vec3 mid = mix(texture2D(tNoise, vAt / 40.0 + 0.37).rgb, texture2D(tNoise, vTurned / 137.0).rgb, 0.25 + 0.5 * smoothstep(50.0, 220.0, vFar));
+        vec3 mid = mix(texture2D(tNoise, vAt / 40.0 + 0.37).rgb, texture2D(tNoise, vTurned / 137.0).rgb,
+          0.25 + 0.5 * smoothstep(50.0, 220.0, vFar));
         vec3 fine = texture2D(tNoise, vAt / 6.4).rgb;
         float close = 1.0 - smoothstep(60.0, 260.0, vFar);
         // Two sizes of the same turf hide its repeat.
-        vec3 turf = mix(texture2D(tGrass, vAt / 3.2).rgb, texture2D(tGrass, vTurned / 12.8 + 0.21, (1.0 - close) * 7.0).rgb, 0.35 + 0.65 * (1.0 - close));
+        vec3 turf = mix(texture2D(tGrass, vAt / 3.2).rgb, texture2D(tGrass, vTurned / 12.8 + 0.21, (1.0 - close) * 7.0).rgb,
+          0.35 + 0.65 * (1.0 - close));
         float dry = smoothstep(0.42, 0.72, broad.r * 0.6 + mid.g * 0.4);
         turf *= mix(cGrass, cDry, dry * 0.75) * (0.62 + 0.76 * mid.r);
         vec3 wood = texture2D(tLitter, vAt / 4.0, (1.0 - close) * 4.0).rgb * (1.0 + 0.7 * mid.g);
@@ -199,21 +198,58 @@ export function landMaterial(t: LandTextures, theme: (typeof THEMES)[string], fa
         vec3 land = mix(turf, wood, woods);
         land = mix(land, mix(vec3(0.16, 0.145, 0.12), texture2D(tGravel, vAt / 2.0).rgb, 0.45) * vec3(0.8, 0.76, 0.66), grit);
         land = mix(land, stone, bare);
-        // Beyond the drawn trees, woodland reads as a rough dark canopy.
-        float canopy = smoothstep(${far ? '0.0, 1.0' : '1050.0, 1350.0'}, vFar) * trees;
+${distantWoods(theme, far)}
+${roughen()}`;
+
+/** Beyond the drawn trees, woodland reads as a rough dark canopy. Snow lies over everything. */
+const distantWoods = (theme: (typeof THEMES)[string], far: boolean): string => `float canopy = smoothstep(${far ? '0.0, 1.0' : '1050.0, 1350.0'}, vFar) * trees;
         vec3 crowns = cCanopy * (0.5 + 1.0 * texture2D(tNoise, vAt / 80.0).b + 0.9 * (broad.g - 0.3));
         ${look.leaves === 'turned' ? turnedCrowns(theme.conifers) : look.leaves === 'bare' ? `crowns = mix(vec3(0.15, 0.13, 0.12) * (0.6 + 0.8 * mid.r), crowns, ${evergreens(theme.conifers)});` : ''}
         land = mix(land, crowns, canopy);
         ${snowy() ? `float lies = snowLies(vUp, mid.g * 0.6 + fine.r * 0.4) * (1.0 - 0.45 * woods * smoothstep(0.45, 0.7, fine.b)) * (1.0 - 0.84 * canopy);
-        land = mix(land, SNOW * (0.9 + 0.12 * broad.r), lies);` : ''}
-        diffuseColor.rgb *= land;
+        land = mix(land, SNOW * (0.9 + 0.12 * broad.r), lies);` : ''}`;
+
+/** The small bumps of the land and how much it shines. */
+const roughen = (): string => `diffuseColor.rgb *= land;
         vec2 bump = mix(texture2D(tGrassN, vAt / 3.2).xy, texture2D(tLitterN, vAt / 4.0).xy, woods);
         bump = mix(bump, texture2D(tRockN, vAt / 6.4).xy, bare) * 2.0 - 1.0;
         bump *= close${snowy() ? ' * (1.0 - 0.75 * lies)' : ''};
-        vec2 lump = (texture2D(tNoise, vAt / 80.0 + vec2(0.006, 0.0)).bb - vec2(texture2D(tNoise, vAt / 80.0).b, texture2D(tNoise, vAt / 80.0 + vec2(0.0, 0.006)).b)) * vec2(1.0, 1.0);
+        vec2 lump = (texture2D(tNoise, vAt / 80.0 + vec2(0.006, 0.0)).bb
+          - vec2(texture2D(tNoise, vAt / 80.0).b, texture2D(tNoise, vAt / 80.0 + vec2(0.0, 0.006)).b)) * vec2(1.0, 1.0);
         landBump = vec3(bump + lump * canopy * 5.0, 0.0);
         landRough = mix(mix(texture2D(tRough, vAt / 3.2).r, texture2D(tRough, vAt / 4.0).g, woods), texture2D(tRough, vAt / 6.4).b, bare);
-        landRough = mix(0.92, landRough, close);${snowy() ? '\n        landRough = mix(landRough, 0.8, lies);' : ''}`)
+        landRough = mix(0.92, landRough, close);${snowy() ? '\n        landRough = mix(landRough, 0.8, lies);' : ''}`;
+
+/** Turf, forest floor and rock, mixed by the land itself and broken up so no pattern repeats in view. */
+export function landMaterial(t: LandTextures, theme: (typeof THEMES)[string], far: boolean,
+  runs: Runs | null = null): THREE.MeshStandardMaterial {
+  const m = new THREE.MeshStandardMaterial({ roughness: 0.95 });
+  const uniforms = {
+    tGrass: { value: t.grass }, tGrassN: { value: t.grassN }, tLitter: { value: t.litter }, tLitterN: { value: t.litterN },
+    tRock: { value: t.rock }, tRockN: { value: t.rockN }, tGravel: { value: t.gravel }, tNoise: { value: t.noise },
+      tRough: { value: t.rough },
+    cGrass: { value: theme.grass.clone().multiply(look.grass) }, cDry: { value: theme.dry.clone().multiply(look.dry) },
+      cCanopy: { value: theme.canopy.clone().multiply(look.canopy) },
+    tRuns: { value: runs?.picture ?? null }, runsAt: { value: runs?.place ?? null },
+    cStone: { value: theme.stone ?? new THREE.Color(1, 1, 1) },
+  };
+  m.onBeforeCompile = (s) => {
+    Object.assign(s.uniforms, uniforms);
+    s.vertexShader = s.vertexShader
+      .replace('#include <common>',
+        '#include <common>\nattribute vec4 cover; varying vec4 vCover; varying vec2 vAt; varying float vUp; varying float vFar;')
+      .replace('#include <begin_vertex>', `#include <begin_vertex>
+        vCover = cover; vAt = vec2(position.x, -position.z); vUp = normal.y;`)
+      .replace('#include <project_vertex>', '#include <project_vertex>\nvFar = length(mvPosition.xyz);');
+    s.fragmentShader = s.fragmentShader
+      .replace('#include <common>', `#include <common>
+        uniform sampler2D tGrass, tGrassN, tLitter, tLitterN, tRock, tRockN, tGravel, tNoise, tRough;
+        uniform vec3 cGrass, cDry, cCanopy, cStone;
+        ${runs ? 'uniform sampler2D tRuns; uniform vec4 runsAt;' : ''}
+        varying vec4 vCover; varying vec2 vAt; varying float vUp; varying float vFar;
+        vec3 landBump; float landRough;
+        ${look.leaves === 'turned' ? [0, 1, 3].map((k, i) => `const vec3 FALLEN_${'ABC'[i]} = ${glsl(look.hues[k % look.hues.length].clone().multiplyScalar(0.095).lerp(new THREE.Color(0.14, 0.07, 0.03), 0.45))};`).join(' ') : ''}`)
+      .replace('#include <map_fragment>', paintLand(theme, far, !!runs))
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = landRough;')
       .replace('#include <normal_fragment_maps>', `
         normal = normalize(normal + (viewMatrix * vec4(landBump.x, 0.0, -landBump.y, 0.0)).xyz);`)

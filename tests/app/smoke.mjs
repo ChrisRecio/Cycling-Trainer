@@ -106,7 +106,7 @@ try {
   const { look } = await page.evaluate(() => window.api.settings());
   assert.deepEqual([look.jersey, look.helmet, look.jerseyColor], ['hoops', 'timetrial', '#c21f30']);
   await shot(page, 'settings');
-  // On Windows a real voice has to say something, unheard. After that a stand-in takes over, so checks are quiet and the same everywhere.
+  // On Windows a real voice has to say something, unheard. GitHub's machines have no sound output, and there Windows refuses to speak. After that a stand-in takes over, so checks are quiet and the same everywhere.
   if (process.platform === 'win32') {
     const spoke = await page.evaluate(() => new Promise((resolve) => {
       const voice = speechSynthesis.getVoices().find((v) => v.localService && /^en/i.test(v.lang));
@@ -117,7 +117,9 @@ try {
       setTimeout(() => resolve('never finished'), 15000);
       speechSynthesis.speak(u);
     }));
-    assert.equal(spoke, 'spoke');
+    const outputs = await page.evaluate(async () => (await navigator.mediaDevices.enumerateDevices()).filter((d) => d.kind === 'audiooutput').length);
+    console.log(`Real voice: ${spoke}, with ${outputs} sound outputs`);
+    assert.equal(spoke, outputs ? 'spoke' : 'synthesis-failed');
   }
   const standIn = () => {
     window.__spoken = [];
@@ -198,16 +200,16 @@ try {
   // The shadows of trees and houses are kept while nothing changes, and drawn anew once you have moved on.
   const shades = await page.evaluate(() => {
     const ride = window.__ride;
-    const { world, o } = ride;
-    world.preload(o.session);
+    const { world: drawn3d, o } = ride;
+    drawn3d.preload(o.session);
     ride.drawOnce();
-    const count = [world.shade.drawn];
+    const count = [drawn3d.sun.shade.drawn];
     for (const seconds of [0.05, 2]) {
       ride.step(seconds, { power: 220, cadence: 88, hr: 145 });
       ride.drawOnce();
-      count.push(world.shade.drawn);
+      count.push(drawn3d.sun.shade.drawn);
     }
-    return { count, error: world.renderer.getContext().getError() };
+    return { count, error: drawn3d.renderer.getContext().getError() };
   });
   assert.equal(shades.count[1], shades.count[0], 'the kept shadows were drawn again');
   assert.equal(shades.count[2], shades.count[0] + 1, 'the kept shadows were not drawn anew');
@@ -292,7 +294,7 @@ try {
         for (const b of r.o.session.bots.bots) b.d = at + (b.d - at) % 200;
         r.o.session.bots.bots.forEach((b, i) => { b.d = at + 6 + i * 9 - 40; });
         r.step(3, { power: 230, cadence: 88, hr: 150 });
-        r.world.camHeading = null;
+        r.world.cut();
         r.drawOnce(v);
       }, [d, view]);
       await shot(page, name);
@@ -396,8 +398,9 @@ try {
     ride.hold();
     const { plan, session } = ride.o;
     const texts = [];
-    const { remind } = Object.getPrototypeOf(ride);
-    ride.remind = (r) => { texts.push(r); remind.call(ride, r); };
+    const { planCard } = ride;
+    const { remind } = Object.getPrototypeOf(planCard);
+    planCard.remind = (r) => { texts.push(r); remind.call(planCard, r); };
     const until = (seconds) => { while (session.time < seconds && !session.crossed) ride.step(1, { power: plan.target(session.distance) + (session.distance > 3000 ? 40 : 0), cadence: 88, hr: 150 }); };
     until(1210);
     ride.drawOnce();
@@ -613,8 +616,8 @@ try {
     replay.film('roadside');
     replay.seek(100);
     replay.advance(1);
-    const { playback, world } = replay;
-    return { distance: playback.distance, riders: playback.bots.bots.length, triangles: world.drawn.triangles, camera: world.camera.position.length() };
+    const { playback, world: filmed } = replay;
+    return { distance: playback.distance, riders: playback.bots.bots.length, triangles: filmed.drawn.triangles, camera: filmed.viewpoint.camera.position.length() };
   });
   assert.equal(replayed.riders, 14, 'the riders of the race are back');
   assert.ok(replayed.distance > 300 && replayed.triangles > 100000, `replayed ${JSON.stringify(replayed)}`);

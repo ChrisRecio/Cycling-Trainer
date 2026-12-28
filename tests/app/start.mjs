@@ -36,6 +36,8 @@ const endRide = async (page) => {
 let failed = false;
 try {
   const page = await app.firstWindow();
+  // The smallest window there is, where things are most likely to cover each other.
+  await app.evaluate(({ BrowserWindow }) => { const [w] = BrowserWindow.getAllWindows(); w.unmaximize(); w.setSize(1024, 640); });
   page.on('pageerror', (e) => errors.push(String(e)));
   page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
   await page.getByRole('heading', { name: 'Ironman Lake Placid' }).waitFor();
@@ -101,7 +103,7 @@ try {
   // The ride waits for the trainer, and its clock does not run.
   const waiting = await page.evaluate(() => {
     const r = window.__ride;
-    r.step(5, r.input());
+    r.step(5, r.o.devices.read());
     r.drawHud();
     return [r.o.session.time, r.o.session.race.riders?.[0]?.d ?? null, r.banner.hidden];
   });
@@ -118,6 +120,8 @@ try {
   await inRide(page);
   assert.ok(await page.evaluate(() => !!window.__ride.o.session.workout), 'the workout is on');
   await ride(page, 40);
+  await page.evaluate(() => { window.__ride.drawHud(); });
+  await shot(page, 'start-workout');
   await endRide(page);
   assert.deepEqual(errors, []);
   console.log('Quick start check passed.');

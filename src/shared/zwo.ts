@@ -25,7 +25,8 @@ export function parseZwo(xml: string, fallbackName: string, id: string): Workout
   for (const m of body.matchAll(/<(\w+)((?:\s+[\w:-]+\s*=\s*(?:"[^"]*"|'[^']*'))*)\s*\/?>/g)) {
     const kind = m[1].toLowerCase();
     if (IGNORED.has(kind)) continue;
-    const attrs = new Map([...m[2].matchAll(/([\w:-]+)\s*=\s*(?:"([^"]*)"|'([^']*)')/g)].map((a) => [a[1].toLowerCase(), Number(a[2] ?? a[3])]));
+    const attrs = new Map([...m[2].matchAll(/([\w:-]+)\s*=\s*(?:"([^"]*)"|'([^']*)')/g)].map((a) =>
+      [a[1].toLowerCase(), Number(a[2] ?? a[3])]));
     steps.push(...splitStep(step(kind, m[1], attrs)));
   }
   if (!steps.length) throw new Error('This file has no workout steps.');

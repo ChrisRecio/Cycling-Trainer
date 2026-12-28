@@ -22,7 +22,8 @@ export function readFit(bytes: Uint8Array): FitMessage[] {
         const def: Definition = { num: v.getUint16(at + 2, little), little, fields: [], skip: 0 };
         const count = v.getUint8(at + 4);
         at += 5;
-        for (let i = 0; i < count; i++, at += 3) def.fields.push({ num: v.getUint8(at), size: v.getUint8(at + 1), type: v.getUint8(at + 2) });
+        for (let i = 0; i < count; i++, at += 3) def.fields.push({ num: v.getUint8(at), size: v.getUint8(at + 1),
+          type: v.getUint8(at + 2) });
         if (head & 0x20) {
           const own = v.getUint8(at++);
           for (let i = 0; i < own; i++, at += 3) def.skip += v.getUint8(at + 1);

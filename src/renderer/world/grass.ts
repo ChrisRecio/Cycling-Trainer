@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { glow } from './forest';
+import { glow } from './treeModels';
 import type { Eyeline } from './eyeline';
 import { type GridSpot, type HeightGrid, readGrid } from './land';
 import { hash, noise } from './noise';
@@ -25,7 +25,8 @@ export class Grass {
   private share = 1;
 
   constructor(private readonly perMetre: number, tint: THREE.Color, dry: THREE.Color,
-    private readonly gridAt: (x: number, y: number) => { grid: HeightGrid; ox: number; oy: number } | null, private readonly paved: Set<number>) {
+    private readonly gridAt: (x: number, y: number) => { grid: HeightGrid; ox: number; oy: number } | null,
+      private readonly paved: Set<number>) {
     this.near = this.tuft(true, BENT + CELL * 2);
     this.far = this.tuft(false, REACH + CELL);
     const m = this.material = this.blades(tint, dry);
@@ -81,7 +82,8 @@ export class Grass {
     const m = new THREE.MeshStandardMaterial({ roughness: 0.75, side: THREE.DoubleSide });
     m.defines = { ...m.defines, DAPPLED: '' };
     m.onBeforeCompile = (s) => {
-      Object.assign(s.uniforms, { time: this.time, cGrass: { value: tint.clone().multiply(look.grass) }, cDry: { value: dry.clone().multiply(look.dry) } });
+      Object.assign(s.uniforms, { time: this.time, cGrass: { value: tint.clone().multiply(look.grass) },
+        cDry: { value: dry.clone().multiply(look.dry) } });
       s.vertexShader = s.vertexShader
         .replace('#include <common>', `#include <common>
           attribute float tip; attribute vec4 spot; uniform float time; varying float vTip; varying vec3 vKind;
@@ -93,7 +95,8 @@ export class Grass {
         .replace('#include <begin_vertex>', `
           vec3 root = (modelMatrix * vec4(spot.xyz, 1.0)).xyz;
           float away = length(root.xz - cameraPosition.xz);
-          float tall = spot.w * (1.0 - smoothstep(-6.0, 0.0, away - mix(${(REACH - 22).toFixed(1)}, ${(REACH - 1).toFixed(1)}, r1))) * step(0.35, away);
+          float tall = spot.w * (1.0 - smoothstep(-6.0, 0.0, away - mix(${(REACH - 22).toFixed(1)}, ${(REACH - 1).toFixed(1)}, r1)))
+            * step(0.35, away);
           vec3 p = position * vec3(1.0 + away * 0.09, 1.0, 1.0 + away * 0.09);
           p = vec3(p.x * cs + p.z * sn, p.y * tall, p.z * cs - p.x * sn);
           float gust = sin(time * 1.7 + root.x * 0.35 + root.z * 0.2 - spot.x * 0.1) * 0.5 + sin(time * 3.9 + spot.z * 1.3) * 0.25 + 0.35;
@@ -102,17 +105,21 @@ export class Grass {
           vTip = tip;
           vKind = vec3(r2, r1, tall);`);
       s.fragmentShader = s.fragmentShader
-        .replace('#include <common>', '#include <common>\nfloat leafLight; varying float vTip; varying vec3 vKind; uniform vec3 cGrass, cDry;')
+        .replace('#include <common>',
+          '#include <common>\nfloat leafLight; varying float vTip; varying vec3 vKind; uniform vec3 cGrass, cDry;')
         .replace('#include <map_fragment>', `
           vec3 blade = mix(vec3(0.085, 0.112, 0.034), vec3(0.2, 0.25, 0.08), vTip * 0.85 + 0.15);
           blade *= mix(cGrass, cDry, smoothstep(0.5, 1.0, vKind.x)) * 1.18;
           blade = mix(blade, vec3(0.42, 0.34, 0.16), smoothstep(0.7, 1.0, vTip) * step(0.55, vKind.y) * 0.55);
           // Some tufts are in flower.
           float bloom = step(${(1 - look.flowers).toFixed(3)}, vKind.y) * smoothstep(0.78, 0.9, vTip);
-          blade = mix(blade, vKind.x < 0.45 ? vec3(0.85, 0.85, 0.8) : vKind.x < 0.75 ? vec3(0.8, 0.55, 0.04) : vec3(0.35, 0.2, 0.62), bloom);
+          blade = mix(blade, vKind.x < 0.45 ? vec3(0.85, 0.85, 0.8) : vKind.x < 0.75 ? vec3(0.8, 0.55, 0.04) : vec3(0.35, 0.2,
+            0.62), bloom);
           diffuseColor.rgb = blade;`)
-        .replace('#include <normal_fragment_begin>', 'vec3 normal = normalize(vNormal); vec3 nonPerturbedNormal = normal; float faceDirection = 1.0;')
-        .replace('#include <aomap_fragment>', 'float deep = 0.58 + 0.42 * vTip; reflectedLight.indirectDiffuse *= deep; reflectedLight.indirectSpecular *= 0.3 * deep; reflectedLight.directDiffuse *= deep; reflectedLight.directSpecular *= 0.35; leafLight = vTip;')
+        .replace('#include <normal_fragment_begin>',
+          'vec3 normal = normalize(vNormal); vec3 nonPerturbedNormal = normal; float faceDirection = 1.0;')
+        .replace('#include <aomap_fragment>',
+          'float deep = 0.58 + 0.42 * vTip; reflectedLight.indirectDiffuse *= deep; reflectedLight.indirectSpecular *= 0.3 * deep; reflectedLight.directDiffuse *= deep; reflectedLight.directSpecular *= 0.35; leafLight = vTip;')
         .replace('#include <opaque_fragment>', `${glow(0.35)}\n#include <opaque_fragment>`);
     };
     return m;

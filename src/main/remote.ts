@@ -38,7 +38,8 @@ export function isPrivate(address: string): boolean {
 export function homeAddresses(nets = os.networkInterfaces()): string[] {
   const virtual = /virtual|vethernet|vmware|vbox|wsl|docker|vpn|tailscale|zerotier|hamachi|tun|tap/i;
   return Object.entries(nets)
-    .flatMap(([name, list]) => (list ?? []).filter((n) => n.family === 'IPv4' && !n.internal && isPrivate(n.address) && !n.address.startsWith('169.254.'))
+    .flatMap(([name, list]) => (list ?? []).filter((n) => n.family === 'IPv4' && !n.internal && isPrivate(n.address)
+      && !n.address.startsWith('169.254.'))
       .map((n) => ({ address: n.address, late: virtual.test(name) ? 1 : 0 })))
     .sort((a, b) => a.late - b.late).map((n) => n.address);
 }
@@ -182,7 +183,8 @@ export class Remote {
       res.end(await fs.promises.readFile(path.join(this.o.pageDir, page.file)));
       return;
     }
-    if (pathname === '/pair' && req.method === 'POST') { reply(res, 200, { key: this.join(await body(req), req.headers['user-agent'] ?? '') }); return; }
+    if (pathname === '/pair' && req.method === 'POST') { reply(res, 200,
+      { key: this.join(await body(req), req.headers['user-agent'] ?? '') }); return; }
 
     if (!this.known(req.headers.authorization)) throw refuse(401, 'This phone is not paired.');
     if (pathname === '/command' && req.method === 'POST') {
@@ -212,7 +214,8 @@ export class Remote {
     if (!pairing || Date.now() > pairing.until) throw refuse(403, 'Press “Pair a phone” in the app first.');
     if ((asked as { code?: unknown }).code !== pairing.code) {
       if (--pairing.tries <= 0) this.pair(false);
-      throw refuse(403, pairing.tries > 0 ? 'That is not the number in the app.' : 'Too many tries. Press “Pair a phone” in the app again.');
+      throw refuse(403, pairing.tries > 0 ? 'That is not the number in the app.'
+        : 'Too many tries. Press “Pair a phone” in the app again.');
     }
     const key = randomBytes(32).toString('base64url');
     const name = /iPad/.test(agent) ? 'iPad' : /iPhone/.test(agent) ? 'iPhone' : /Android/.test(agent) ? 'Android phone' : 'Other device';

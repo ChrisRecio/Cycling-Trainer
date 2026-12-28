@@ -28,7 +28,8 @@ export function garminPanel(): HTMLElement {
     const waiting = Object.values(status.rides).filter((r) => r.state === 'waiting').length;
     return [
       h('h2', {}, 'Garmin Connect'),
-      h('p', { class: status.signedIn ? 'status live' : 'status' }, status.signedIn ? 'Signed in.' : 'Sign in once and your rides are sent to Garmin Connect after you save them.'),
+      h('p', { class: status.signedIn ? 'status live' : 'status' },
+        status.signedIn ? 'Signed in.' : 'Sign in once and your rides are sent to Garmin Connect after you save them.'),
       problem ? h('p', { class: 'status lost' }, problem) : null,
       waiting ? h('p', {}, `${waiting} ${waiting === 1 ? 'ride is' : 'rides are'} waiting to be sent.`) : null,
       status.signedIn ? h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: status.auto,
@@ -37,7 +38,8 @@ export function garminPanel(): HTMLElement {
         status.signedIn ? h('button', { onClick: () => void window.api.garminSignOut() }, 'Sign out')
           : status.available ? signIn('Sign in to Garmin', true) : null,
         status.signedIn && waiting ? h('button', { onClick: () => void window.api.garminSendWaiting() }, 'Send now') : null),
-      h('p', { class: 'small' }, 'You sign in on Garmin’s own page, in a separate Microsoft Edge window that closes by itself. Tick “Remember me” there to stay signed in. The app never sees your password. While a ride is being sent, Edge shows in the taskbar for a moment. Garmin offers no official upload for personal apps, so this can stop working if Garmin changes its website. Your FIT files always stay on this PC.'),
+      h('p', { class: 'small' },
+        'You sign in on Garmin’s own page, in a separate Microsoft Edge window that closes by itself. Tick “Remember me” there to stay signed in. The app never sees your password. While a ride is being sent, Edge shows in the taskbar for a moment. Garmin offers no official upload for personal apps, so this can stop working if Garmin changes its website. Your FIT files always stay on this PC.'),
     ];
   });
 }
@@ -54,8 +56,10 @@ export function garminRide(ride: Pick<RideSummary, 'id' | 'demo'>, inTable = fal
     const button = status.signedIn ? send(message ? 'Try Garmin again' : 'Send to Garmin') : inTable ? null : signIn('Sign in to Garmin');
     if (inTable) return [button && message ? h('span', { title: message }, button) : button];
     return [
-      h('span', { class: message || problem ? 'status lost' : 'status' }, problem ? problem : message ? `Not on Garmin Connect yet. ${message}`
-        : status.signedIn ? 'Not on Garmin Connect yet.' : 'Sign in to send your rides to Garmin Connect, or import the FIT file at connect.garmin.com.'),
+      h('span', { class: message || problem ? 'status lost' : 'status' },
+        problem ? problem : message ? `Not on Garmin Connect yet. ${message}`
+        : status.signedIn ? 'Not on Garmin Connect yet.'
+          : 'Sign in to send your rides to Garmin Connect, or import the FIT file at connect.garmin.com.'),
       button,
     ];
   });

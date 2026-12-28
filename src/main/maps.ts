@@ -17,7 +17,8 @@ const KEEP_HEIGHTS = 60; // tiles, about 25 MB
 declare const __APP_VERSION__: string;
 
 const whole = (...v: unknown[]) => v.every((x) => Number.isInteger(x) && (x as number) >= 0);
-const isPlace = (p: unknown): p is LonLat => Array.isArray(p) && p.length === 2 && p.every((v) => Number.isFinite(v)) && Math.abs(p[0]) <= 180 && Math.abs(p[1]) <= 85;
+const isPlace = (p: unknown): p is LonLat => Array.isArray(p) && p.length === 2 && p.every((v) => Number.isFinite(v))
+  && Math.abs(p[0]) <= 180 && Math.abs(p[1]) <= 85;
 
 /** Fetches maps, ways and heights for drawing a route. Nothing is asked for until the rider opens the map. */
 export class Maps {

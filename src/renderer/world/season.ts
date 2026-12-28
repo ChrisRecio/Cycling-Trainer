@@ -66,22 +66,26 @@ export function lookOf(theme: string, season: Season): Look {
   const climate = CLIMATES[theme] as Climate | undefined;
   if (season === 'summer' || !climate) return { ...SUMMER, season }; // Kona's lava knows no seasons
   const { evergreen, wetWinter } = climate;
-  const greenHills = theme === 'golden' ? { grass: c(0.5, 0.82, 0.66), dry: c(0.46, 0.74, 0.6) } : theme === 'redwood' ? { grass: c(0.78, 1.04, 0.86), dry: c(0.62, 0.86, 0.8) } : null;
+  const greenHills = theme === 'golden' ? { grass: c(0.5, 0.82, 0.66), dry: c(0.46, 0.74, 0.6) } : theme === 'redwood'
+    ? { grass: c(0.78, 1.04, 0.86), dry: c(0.62, 0.86, 0.8) } : null;
   switch (season) {
     case 'spring': return {
-      ...SUMMER, season, leaves: evergreen ? 'green' : 'fresh', grass: c(0.98, 1.12, 0.92), dry: c(0.72, 1.0, 0.82), canopy: evergreen ? WHITE : c(1.35, 1.4, 0.95),
+      ...SUMMER, season, leaves: evergreen ? 'green' : 'fresh', grass: c(0.98, 1.12, 0.92), dry: c(0.72, 1.0, 0.82),
+        canopy: evergreen ? WHITE : c(1.35, 1.4, 0.95),
       ...greenHills, tall: 0.85, flowers: 0.1, falling: 0, birds: 1.6, saturation: 1.02,
     };
     case 'autumn': return {
       ...SUMMER, season, leaves: evergreen ? 'green' : 'turned', hues: climate.hues,
       ...(evergreen ? {} : { grass: c(1.12, 0.96, 0.82), dry: c(1.16, 0.92, 0.72) }), tall: 0.9, flowers: 0.004,
-      falling: evergreen ? 1 : 4, birds: 0.5, warm: c(1.025, 1, 0.965), saturation: 1.02, ground: evergreen ? SUMMER.ground : c(0.17, 0.125, 0.06),
+      falling: evergreen ? 1 : 4, birds: 0.5, warm: c(1.025, 1, 0.965), saturation: 1.02,
+        ground: evergreen ? SUMMER.ground : c(0.17, 0.125, 0.06),
     };
     default: {
       const white = climate.snowLine === -Infinity;
       return {
         ...SUMMER, season, leaves: evergreen ? 'green' : 'bare', snowLine: climate.snowLine, snowDeep: climate.snowDeep,
-        grass: wetWinter ? c(0.92, 1.04, 0.95) : c(1.35, 1.08, 0.9), dry: wetWinter ? c(0.84, 0.94, 0.9) : c(1.25, 1.02, 0.9), ...greenHills,
+        grass: wetWinter ? c(0.92, 1.04, 0.95) : c(1.35, 1.08, 0.9), dry: wetWinter ? c(0.84, 0.94, 0.9) : c(1.25, 1.02, 0.9),
+          ...greenHills,
         tall: white ? 0.75 : 0.65, flowers: 0, falling: 0, birds: 0.2,
         warm: white ? c(0.985, 1, 1.03) : WHITE, saturation: white ? 0.94 : 0.97,
         ground: white ? c(0.4, 0.44, 0.5).multiplyScalar(climate.snowDeep) : SUMMER.ground,
@@ -101,7 +105,8 @@ const ABOVE = 130;
 /** Whether any snow lies on this ride. */
 export const snowy = () => look.snowLine < Infinity;
 /** How much of the ground is under snow at a height above the sea, 0 to 1. */
-export const snowAt = (height: number) => (!snowy() ? 0 : look.snowLine === -Infinity ? 1 : smoothstep(look.snowLine - BELOW, look.snowLine + ABOVE, height)) * look.snowDeep;
+export const snowAt = (height: number) => (!snowy() ? 0 : look.snowLine === -Infinity ? 1
+  : smoothstep(look.snowLine - BELOW, look.snowLine + ABOVE, height)) * look.snowDeep;
 
 
 /**
@@ -121,7 +126,10 @@ export const snowShader = (): string => (snowy() ? `
 
 const DEFINE = 'SNOWCAP';
 
-/** Lets snow settle on the upper side of a material. `share` is how much of it stays, 0 to 1, and `lean` how much steeper than usual it holds, as on branches. */
+/**
+ * Lets snow settle on the upper side of a material. `share` is how much of it stays, 0 to 1, and `lean` how much
+ * steeper than usual it holds, as on branches.
+ */
 export function snowcapped<M extends THREE.MeshStandardMaterial>(m: M, share = 1, lean = 0): M {
   m.defines = { ...m.defines, [DEFINE]: share.toFixed(2), SNOWLEAN: lean.toFixed(2) };
   return m;
@@ -134,7 +142,9 @@ const original = chunk.lights_physical_fragment;
 export function installSnow(): void {
   chunk.lights_physical_fragment = snowy() ? `
     #if defined(${DEFINE}) && defined(USE_FOG)
-      float settled = snowLies(dot(normal, (viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz) + SNOWLEAN, fract(sin(dot(floor((vHaze.xz + cameraPosition.xz) * 3.0), vec2(12.9898, 78.233))) * 43758.5453) * (0.3 + SNOWLEAN) + 0.2) * ${DEFINE};
+      float settled = snowLies(dot(normal, (viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz) + SNOWLEAN,
+        fract(sin(dot(floor((vHaze.xz + cameraPosition.xz) * 3.0), vec2(12.9898, 78.233))) * 43758.5453) * (0.3 + SNOWLEAN)
+          + 0.2) * ${DEFINE};
       diffuseColor.rgb = mix(diffuseColor.rgb, SNOW, settled);
       roughnessFactor = mix(roughnessFactor, 0.85, settled);
       metalnessFactor *= 1.0 - settled;

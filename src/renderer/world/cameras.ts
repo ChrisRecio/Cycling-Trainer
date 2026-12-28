@@ -2,7 +2,8 @@ import * as THREE from 'three';
 import type { Playback } from '../../shared/replay';
 import { hash } from './noise';
 import { HALF } from './profile';
-import type { Director, Placed, Shot, View, World } from './world';
+import type { Placed, Shot, View } from './shown';
+import type { Director, World } from './world';
 
 export const CAMERAS = [
   { id: 'auto', name: 'Mixed' }, { id: 'roadside', name: 'Roadside' }, { id: 'overhead', name: 'Overhead' },
@@ -55,7 +56,8 @@ export class Cameras implements Director {
     const { time } = this.ride;
     const until = time + LENGTH[kind] * this.rate;
     const luck = hash(Math.round(time * 10), this.count);
-    return { kind, from: time, until, post: kind === 'roadside' ? this.findPost(time, until, luck, world) : null, turn: luck - 0.5, high: 1 + 0.7 * hash(this.count, 5) };
+    return { kind, from: time, until, post: kind === 'roadside' ? this.findPost(time, until, luck, world) : null, turn: luck - 0.5,
+      high: 1 + 0.7 * hash(this.count, 5) };
   }
 
   /** A place on the verge that the rider is about to pass, with as few trees in the way as can be had. */
@@ -95,7 +97,8 @@ export class Cameras implements Director {
   private fromAbove(c: Current): Shot {
     const { ride } = this;
     const [a, b] = [-2.5, 2.5].map((s) => ride.course.centre(ride.distanceAt(ride.time + s * Math.max(1, this.rate / 2))));
-    const road = Math.hypot(b.x - a.x, b.y - a.y) > 1 ? Math.atan2(b.y - a.y, b.x - a.x) : ride.course.segmentHeading(ride.distance) + (ride.dir > 0 ? 0 : Math.PI);
+    const road = Math.hypot(b.x - a.x, b.y - a.y) > 1 ? Math.atan2(b.y - a.y, b.x - a.x)
+      : ride.course.segmentHeading(ride.distance) + (ride.dir > 0 ? 0 : Math.PI);
     const share = (ride.time - c.from) / (c.until - c.from);
     const at = road + Math.PI + c.turn + (c.turn > 0 ? -0.5 : 0.5) * share;
     const out = 11 * c.high;

@@ -222,28 +222,31 @@ export class AntStick extends EventEmitter {
 
   private handle({ id, data }: AntMessage): void {
     if (id === ID.startup) { this.startup?.(); this.startup = null; return; }
-    if (id === ID.event) {
-      const [channel, about, code] = data;
-      if (about === ID.acknowledged) {
-        if (code !== 0) this.again(); // refused, because the trainer is out of reach or the radio busy: the next tick tries again
-        return;
-      }
-      if (about !== 1) { this.replies.find((r) => r.id === about)?.done(code); return; }
-      if (channel === PROFILE.trainer.channel && code === EVENT.rxFailGoToSearch) this.missed = true;
-      if (channel === PROFILE.trainer.channel && this.sending
-        && (code === EVENT.txCompleted || code === EVENT.txFailed)) {
-        if (code === EVENT.txFailed) this.again();
-        else this.sending = null;
-        this.flush();
-      }
-      return;
-    }
+    if (id === ID.event) return this.handleEvent(data);
     if (id !== ID.broadcast && id !== ID.acknowledged) return;
     const page = data.subarray(1, 9);
     if (page.length < 8) return;
-    if (this.scanning) { this.reportFound(data); return; }
+    if (this.scanning) return this.reportFound(data);
     const kind = (Object.keys(PROFILE) as DeviceKind[]).find((k) => PROFILE[k].channel === (data[0] & 0x1f));
-    if (!kind) return;
+    if (kind) this.handlePage(kind, page);
+  }
+
+  /** The stick's answers, and what became of the messages it sent to the trainer. */
+  private handleEvent([channel, about, code]: Uint8Array): void {
+    if (about === ID.acknowledged) {
+      if (code !== 0) this.again(); // refused, because the trainer is out of reach or the radio busy: the next tick tries again
+      return;
+    }
+    if (about !== 1) { this.replies.find((r) => r.id === about)?.done(code); return; }
+    if (channel !== PROFILE.trainer.channel) return;
+    if (code === EVENT.rxFailGoToSearch) this.missed = true;
+    if (!this.sending || (code !== EVENT.txCompleted && code !== EVENT.txFailed)) return;
+    if (code === EVENT.txFailed) this.again();
+    else this.sending = null;
+    this.flush();
+  }
+
+  private handlePage(kind: DeviceKind, page: Uint8Array): void {
     if (kind === 'heartRate') {
       // A monitor that has lost the pulse repeats its last rate for ever. Only a new beat is news.
       const { beats } = decodeHeartRatePage(page);
@@ -256,19 +259,22 @@ export class AntStick extends EventEmitter {
       this.emit('signal', kind, true);
       if (kind === 'trainer') this.missed = true;
     }
-    if (kind === 'trainer') {
-      if (this.missed) { this.missed = false; this.sendAll(); }
-      if (page[0] === 0x01 || page[0] === 0x02) this.emit('calibration', page);
-      const d = decodeTrainerPage(page);
-      if (d?.weightless && Date.now() - this.weightAt > WEIGHT_MS) this.sendWeight();
-      if (d) this.emit('data', d, kind);
-    } else if (kind === 'heartRate') {
+    if (kind === 'trainer') return this.handleTrainer(page);
+    if (kind === 'heartRate') {
       const { hr } = decodeHeartRatePage(page);
       if (hr > 0) this.emit('data', { hr }, kind);
-    } else {
-      const d = (kind === 'power' ? this.meter : this.cranks).read(page, Date.now() / 1000);
-      if (d) this.emit('data', d, kind);
+      return;
     }
+    const d = (kind === 'power' ? this.meter : this.cranks).read(page, Date.now() / 1000);
+    if (d) this.emit('data', d, kind);
+  }
+
+  private handleTrainer(page: Uint8Array): void {
+    if (this.missed) { this.missed = false; this.sendAll(); }
+    if (page[0] === 0x01 || page[0] === 0x02) this.emit('calibration', page);
+    const d = decodeTrainerPage(page);
+    if (d?.weightless && Date.now() - this.weightAt > WEIGHT_MS) this.sendWeight();
+    if (d) this.emit('data', d, 'trainer');
   }
 
   private reportFound(data: Uint8Array): void {

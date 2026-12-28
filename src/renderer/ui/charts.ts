@@ -126,7 +126,8 @@ function fitMap(course: Course, w: number, h: number): { x0: number; y0: number;
 }
 
 /** Course outline, north up. Returns the pixel of a world position. */
-export function drawMap(canvas: HTMLCanvasElement, course: Course, line: string, width = 2.5): (x: number, y: number) => { x: number; y: number } {
+export function drawMap(canvas: HTMLCanvasElement, course: Course, line: string, width = 2.5): (x: number,
+  y: number) => { x: number; y: number } {
   const { g, w, h } = prepare(canvas);
   const { x0, y0, k } = fitMap(course, w, h);
   const at = (x: number, y: number) => ({ x: w / 2 + (x - x0) * k, y: h / 2 - (y - y0) * k });
@@ -155,7 +156,8 @@ export function drawTicks(canvas: HTMLCanvasElement, at: ReturnType<typeof drawP
 }
 
 /** One road of a network, on a map. */
-function traceRoad(g: CanvasRenderingContext2D, roads: Roads, e: RoadEdge, at: (p: { x: number; y: number }) => { x: number; y: number }): void {
+function traceRoad(g: CanvasRenderingContext2D, roads: Roads, e: RoadEdge,
+  at: (p: { x: number; y: number }) => { x: number; y: number }): void {
   for (let i = e.first; i <= e.last; i++) {
     const p = at({ x: roads.x[i], y: roads.y[i] });
     if (i > e.first) g.lineTo(p.x, p.y); else g.moveTo(p.x, p.y);
@@ -163,7 +165,8 @@ function traceRoad(g: CanvasRenderingContext2D, roads: Roads, e: RoadEdge, at: (
 }
 
 /** The roads around the rider, north up, with the way behind and ahead marked. */
-export function drawRoads(canvas: HTMLCanvasElement, trail: Trail, distance: number, reach = 2500): (p: { x: number; y: number }) => { x: number; y: number } {
+export function drawRoads(canvas: HTMLCanvasElement, trail: Trail, distance: number,
+  reach = 2500): (p: { x: number; y: number }) => { x: number; y: number } {
   const { g, w, h } = prepare(canvas);
   const me = trail.centre(distance);
   const k = Math.min(w, h) / (2 * reach);
@@ -201,7 +204,8 @@ export function drawNetwork(canvas: HTMLCanvasElement, roads: Roads, line: strin
 }
 
 /** Marks a stretch of the course on a map from `drawMap`. */
-export function drawStretch(canvas: HTMLCanvasElement, course: Course, project: ReturnType<typeof drawMap>, from: number, to: number, line: string, width: number): void {
+export function drawStretch(canvas: HTMLCanvasElement, course: Course, project: ReturnType<typeof drawMap>, from: number, to: number,
+  line: string, width: number): void {
   const g = canvas.getContext('2d')!;
   g.strokeStyle = line;
   g.lineWidth = width * unit();

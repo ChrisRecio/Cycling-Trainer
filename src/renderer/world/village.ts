@@ -105,7 +105,13 @@ const glass = () => canvas(128, 160, (g) => {
   g.fillRect(12, 76, 104, 7);
 });
 
-interface Parts { walls: THREE.BufferGeometry; roof: THREE.BufferGeometry; trim: THREE.BufferGeometry; glass: THREE.BufferGeometry; stone: THREE.BufferGeometry }
+interface Parts {
+  walls: THREE.BufferGeometry;
+  roof: THREE.BufferGeometry;
+  trim: THREE.BufferGeometry;
+  glass: THREE.BufferGeometry;
+  stone: THREE.BufferGeometry;
+}
 
 function house(w: number, d: number, eaves: number, pitch: number, garage: boolean): Parts {
   const walls: THREE.BufferGeometry[] = [];
@@ -117,8 +123,10 @@ function house(w: number, d: number, eaves: number, pitch: number, garage: boole
 
   const gabled = (bw: number, bd: number, h: number, x: number, z: number) => {
     const rise = (bd / 2) * pitch;
-    const shape = new THREE.Shape([[-bd / 2, -0.6], [bd / 2, -0.6], [bd / 2, h], [0, h + rise], [-bd / 2, h]].map(([a, b]) => new THREE.Vector2(a, b)));
-    walls.push(new THREE.ExtrudeGeometry(shape, { depth: bw, bevelEnabled: false }).translate(0, 0, -bw / 2).rotateY(Math.PI / 2).translate(x, 0, z));
+    const shape = new THREE.Shape([[-bd / 2, -0.6], [bd / 2, -0.6], [bd / 2, h], [0, h + rise],
+      [-bd / 2, h]].map(([a, b]) => new THREE.Vector2(a, b)));
+    walls.push(new THREE.ExtrudeGeometry(shape, { depth: bw, bevelEnabled: false }).translate(0, 0,
+      -bw / 2).rotateY(Math.PI / 2).translate(x, 0, z));
     const slope = Math.hypot(bd / 2, rise) + 0.55;
     const angle = Math.atan(pitch);
     for (const s of [-1, 1]) {
@@ -212,14 +220,16 @@ export class Village {
         const x = ox + (i + 0.3 + 0.4 * hash(gx, gy)) * GRID;
         const y = oy + (j + 0.3 + 0.4 * hash(gy, gx + 7)) * GRID;
         const g = this.ground.sample(x, y);
-        if (g.lake || g.roadDistance < 24 || g.roadDistance > 75 || hash(gx + 5, gy + 9) > 0.42 || this.ground.forest(x, y, g.roadDistance) > 0.32 || this.ground.taken(x, y)) continue;
+        if (g.lake || g.roadDistance < 24 || g.roadDistance > 75 || hash(gx + 5, gy + 9) > 0.42
+          || this.ground.forest(x, y, g.roadDistance) > 0.32 || this.ground.taken(x, y)) continue;
         const e = 4;
         const sx = this.ground.sample(x + e, y);
         const sy = this.ground.sample(x, y + e);
         if (Math.hypot(sx.height - g.height, sy.height - g.height) / e > 0.16) continue;
         // Downhill in road distance is towards the road.
         const turn = Math.atan2(-(sx.roadDistance - g.roadDistance), sy.roadDistance - g.roadDistance);
-        out.push({ x, y, z: g.height + 0.35, turn, kind: Math.floor(hash(gx, gy + 3) * 3), paint: PAINTS[Math.floor(hash(gx + 2, gy) * PAINTS.length)] });
+        out.push({ x, y, z: g.height + 0.35, turn, kind: Math.floor(hash(gx, gy + 3) * 3),
+          paint: PAINTS[Math.floor(hash(gx + 2, gy) * PAINTS.length)] });
       }
     }
     return out;
@@ -235,7 +245,8 @@ export class Village {
       for (const [name, geometry] of Object.entries(model) as [keyof Parts, THREE.BufferGeometry][]) {
         const im = new THREE.InstancedMesh(geometry, this.materials[name], list.length);
         list.forEach((s, i) => {
-          im.setMatrixAt(i, m.compose(new THREE.Vector3(s.x - ox, s.z, -(s.y - oy)), new THREE.Quaternion().setFromAxisAngle(up, s.turn), new THREE.Vector3(1, 1, 1)));
+          im.setMatrixAt(i, m.compose(new THREE.Vector3(s.x - ox, s.z, -(s.y - oy)), new THREE.Quaternion().setFromAxisAngle(up, s.turn),
+            new THREE.Vector3(1, 1, 1)));
           if (name === 'walls') im.setColorAt(i, new THREE.Color(s.paint));
         });
         im.castShadow = im.receiveShadow = true;
@@ -256,7 +267,8 @@ export class Village {
       const d = Math.min(course.lapLength - 0.01, i * course.step);
       const e = course.lane(d, side * (HALF + 5.6));
       const g = this.ground.sample(e.x, e.y);
-      return { p: new THREE.Vector3(e.x - wx, g.height, -(e.y - wy)), turn: course.segmentHeading(d), ok: !hidden(i) && g.roadDistance > 7.5 && !g.lake };
+      return { p: new THREE.Vector3(e.x - wx, g.height, -(e.y - wy)), turn: course.segmentHeading(d),
+        ok: !hidden(i) && g.roadDistance > 7.5 && !g.lake };
     };
     const poles: THREE.Matrix4[] = [];
     const wires: THREE.BufferGeometry[] = [];
@@ -300,12 +312,12 @@ export class Village {
 
 function banner(text: string, bg: string, fg: string): THREE.Texture {
   return canvas(2048, 256, (g) => {
-    const shade = g.createLinearGradient(0, 0, 0, 256);
-    shade.addColorStop(0, 'rgba(255,255,255,.12)');
-    shade.addColorStop(1, 'rgba(0,0,0,.18)');
+    const sheen = g.createLinearGradient(0, 0, 0, 256);
+    sheen.addColorStop(0, 'rgba(255,255,255,.12)');
+    sheen.addColorStop(1, 'rgba(0,0,0,.18)');
     g.fillStyle = bg;
     g.fillRect(0, 0, 2048, 256);
-    g.fillStyle = shade;
+    g.fillStyle = sheen;
     g.fillRect(0, 0, 2048, 256);
     g.fillStyle = fg;
     g.globalAlpha = 0.85;
@@ -345,7 +357,9 @@ export function archMaker(): ArchMaker {
     const R = 0.17;
     const bar = (a: THREE.Vector3, b: THREE.Vector3, r: number) => {
       const dir = b.clone().sub(a);
-      parts.push(new THREE.CylinderGeometry(r, r, dir.length(), 6).applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir.normalize())).translate((a.x + b.x) / 2, (a.y + b.y) / 2, (a.z + b.z) / 2));
+      parts.push(new THREE.CylinderGeometry(r, r, dir.length(),
+        6).applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0),
+        dir.normalize())).translate((a.x + b.x) / 2, (a.y + b.y) / 2, (a.z + b.z) / 2));
     };
     const corners = [[-R, -R], [R, -R], [R, R], [-R, R]];
     for (const [x, z] of corners) bar(new THREE.Vector3(x, 0, z), new THREE.Vector3(x, length, z), 0.025);
