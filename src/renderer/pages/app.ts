@@ -2,7 +2,7 @@ import type { RecoveredRide, RideWithEfforts, Settings, UpdateStatus } from '../
 import type { Course } from '../../shared/course';
 import type { Workout } from '../../shared/workout';
 import type { Devices } from '../devices';
-import type { WorkoutsTab } from '../ui/workouts';
+import type { WorkoutsTab } from '../workouts/workouts';
 import type { Choice } from './choice';
 
 export type Tab = 'ride' | 'races' | 'workouts' | 'devices' | 'history' | 'settings';

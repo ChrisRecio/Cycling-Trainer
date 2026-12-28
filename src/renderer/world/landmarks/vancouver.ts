@@ -103,13 +103,15 @@ function siwashRock(site: Site): void {
     g.computeVertexNormals();
     solid.add(g, new THREE.Matrix4().setPosition(0, h, 0), paint(0.17, 0.155, 0.135));
     for (const [x, y, t] of [[0.6, 0.4, 5], [-1.4, 0.8, 3.6], [0.4, -1.3, 3]]) {
-      for (let k = 0; k < 3; k++) solid.turned(x, y, h + 16 + t * k * 0.24, [[t * (0.28 - k * 0.07), 0], [0, t * 0.5]], paint(0.03, 0.06, 0.028), 9);
+      for (let k = 0; k < 3; k++) solid.turned(x, y, h + 16 + t * k * 0.24, [[t * (0.28 - k * 0.07), 0], [0, t * 0.5]],
+        paint(0.03, 0.06, 0.028), 9);
     }
   });
 }
 
 const TINTS = [
-  paint(0.4, 0.05, 0.03), paint(0.02, 0.022, 0.025), paint(0.55, 0.52, 0.45), paint(0.03, 0.2, 0.17), paint(0.42, 0.27, 0.12), paint(0.55, 0.33, 0.03),
+  paint(0.4, 0.05, 0.03), paint(0.02, 0.022, 0.025), paint(0.55, 0.52, 0.45), paint(0.03, 0.2, 0.17), paint(0.42, 0.27, 0.12),
+    paint(0.55, 0.33, 0.03),
 ];
 const CEDAR = paint(0.24, 0.15, 0.085);
 

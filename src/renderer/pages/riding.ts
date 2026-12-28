@@ -7,7 +7,7 @@ import { notice, openDialog } from '../ui/dialogs';
 import { fmt, h } from '../ui/dom';
 import { openReplay } from '../ui/replay';
 import { RideScreen } from '../ride/rideScreen';
-import { loadWorld, type WorldAssets } from '../world/world';
+import { loadWorld, type WorldAssets } from '../world/loading';
 import type { App, Tab } from './app';
 import { type RideRequest, setUpRide } from './rideSetup';
 import type { Cover } from './shell';
@@ -77,7 +77,8 @@ export class Riding {
     const { app } = this;
     const { scene, ...ride } = await setUpRide(app, c, ask);
     const screen = new RideScreen({
-      ...ride, scenery: c, assets, settings: { ...app.settings, weather: scene.weather, timeOfYear: scene.season }, devices: app.devices, demo: ask.demo,
+      ...ride, scenery: c, assets, settings: { ...app.settings, weather: scene.weather, timeOfYear: scene.season }, devices: app.devices,
+        demo: ask.demo,
       times: new Map([...leaderboards(app.rides, c.file.id)].map(([id, board]) => [id, board.map((e) => e.seconds)])),
       onSettings: app.save,
       onDone: (done) => void this.finish(done),
@@ -147,6 +148,7 @@ export class Riding {
       app.tab = back;
       app.render();
     };
-    app.show(h('main', { class: 'summary' }, summary(app, ride, { saved, note, close, retry, replay: (scenery) => void this.replay(ride, scenery) })));
+    app.show(h('main', { class: 'summary' }, summary(app, ride,
+      { saved, note, close, retry, replay: (scenery) => void this.replay(ride, scenery) })));
   }
 }

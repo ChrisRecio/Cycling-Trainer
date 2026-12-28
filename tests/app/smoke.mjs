@@ -201,11 +201,11 @@ try {
     const { world, o } = ride;
     world.preload(o.session);
     ride.drawOnce();
-    const count = [world.shade.drawn];
+    const count = [world.sun.shade.drawn];
     for (const seconds of [0.05, 2]) {
       ride.step(seconds, { power: 220, cadence: 88, hr: 145 });
       ride.drawOnce();
-      count.push(world.shade.drawn);
+      count.push(world.sun.shade.drawn);
     }
     return { count, error: world.renderer.getContext().getError() };
   });
@@ -292,7 +292,7 @@ try {
         for (const b of r.o.session.bots.bots) b.d = at + (b.d - at) % 200;
         r.o.session.bots.bots.forEach((b, i) => { b.d = at + 6 + i * 9 - 40; });
         r.step(3, { power: 230, cadence: 88, hr: 150 });
-        r.world.camHeading = null;
+        r.world.cut();
         r.drawOnce(v);
       }, [d, view]);
       await shot(page, name);
@@ -396,8 +396,9 @@ try {
     ride.hold();
     const { plan, session } = ride.o;
     const texts = [];
-    const { remind } = Object.getPrototypeOf(ride);
-    ride.remind = (r) => { texts.push(r); remind.call(ride, r); };
+    const { planCard } = ride;
+    const { remind } = Object.getPrototypeOf(planCard);
+    planCard.remind = (r) => { texts.push(r); remind.call(planCard, r); };
     const until = (seconds) => { while (session.time < seconds && !session.crossed) ride.step(1, { power: plan.target(session.distance) + (session.distance > 3000 ? 40 : 0), cadence: 88, hr: 150 }); };
     until(1210);
     ride.drawOnce();
@@ -614,7 +615,7 @@ try {
     replay.seek(100);
     replay.advance(1);
     const { playback, world } = replay;
-    return { distance: playback.distance, riders: playback.bots.bots.length, triangles: world.drawn.triangles, camera: world.camera.position.length() };
+    return { distance: playback.distance, riders: playback.bots.bots.length, triangles: world.drawn.triangles, camera: world.viewpoint.camera.position.length() };
   });
   assert.equal(replayed.riders, 14, 'the riders of the race are back');
   assert.ok(replayed.distance > 300 && replayed.triangles > 100000, `replayed ${JSON.stringify(replayed)}`);

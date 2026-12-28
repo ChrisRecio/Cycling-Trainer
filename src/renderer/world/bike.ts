@@ -22,7 +22,8 @@ const modelOf = (id: BikeId): Model => MODELS[id];
 
 export const hasAeroBars = (id: BikeId) => modelOf(id).bars === 'triathlon';
 
-export interface BikeGeometry { frame: THREE.BufferGeometry; fittings: THREE.BufferGeometry; wheels: [front: THREE.BufferGeometry, rear: THREE.BufferGeometry]; cranks: THREE.BufferGeometry; pedal: THREE.BufferGeometry }
+export interface BikeGeometry { frame: THREE.BufferGeometry; fittings: THREE.BufferGeometry; wheels: [front: THREE.BufferGeometry,
+  rear: THREE.BufferGeometry]; cranks: THREE.BufferGeometry; pedal: THREE.BufferGeometry }
 
 const made = new Map<BikeId, BikeGeometry>();
 let turning: Pick<BikeGeometry, 'cranks' | 'pedal'> | null = null;
@@ -33,7 +34,8 @@ export function bikeGeometry(id: BikeId): BikeGeometry {
   if (have) return have;
   const model = modelOf(id);
   turning ??= { cranks: cranks(), pedal: pedal() };
-  const g: BikeGeometry = { frame: frame(model), fittings: fittings(model), wheels: [wheel(model.rims[0], model, model.blades), wheel(model.rims[1], model)], ...turning };
+  const g: BikeGeometry = { frame: frame(model), fittings: fittings(model),
+    wheels: [wheel(model.rims[0], model, model.blades), wheel(model.rims[1], model)], ...turning };
   made.set(id, g);
   return g;
 }

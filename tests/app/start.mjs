@@ -101,7 +101,7 @@ try {
   // The ride waits for the trainer, and its clock does not run.
   const waiting = await page.evaluate(() => {
     const r = window.__ride;
-    r.step(5, r.input());
+    r.step(5, r.o.devices.read());
     r.drawHud();
     return [r.o.session.time, r.o.session.race.riders?.[0]?.d ?? null, r.banner.hidden];
   });

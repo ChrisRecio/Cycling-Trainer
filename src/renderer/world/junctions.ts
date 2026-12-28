@@ -33,7 +33,8 @@ export class Junctions {
   constructor(private readonly roads: Roads) {
     this.middles = roads.file.network!.junctions.map((_, j) => roads.junction(j));
     this.arms = roads.file.network!.junctions.map((_, j) => {
-      const arms = roads.arms(j).map((a): Arm => ({ ...a, angle: roads.leaving(a.edge, a.dir), cut: TURNING })).sort((a, b) => a.angle - b.angle);
+      const arms = roads.arms(j).map((a): Arm => ({ ...a, angle: roads.leaving(a.edge, a.dir), cut: TURNING })).sort((a, b) =>
+        a.angle - b.angle);
       if (arms.length < 2) return arms;
       // Each road starts beyond the place where its edges cross those of its neighbours.
       arms.forEach((a) => { a.cut = CORNER; });
@@ -65,7 +66,8 @@ export class Junctions {
 
   /** The middles of a junction's roads, every metre out to where they begin. */
   private spine(j: number): Spine[] {
-    return this.spines[j] ??= this.arms[j].flatMap((a) => Array.from({ length: Math.ceil(a.cut) + 1 }, (_, s) => ({ ...this.along(a, Math.min(s, a.cut)), last: s >= a.cut })));
+    return this.spines[j] ??= this.arms[j].flatMap((a) =>
+      Array.from({ length: Math.ceil(a.cut) + 1 }, (_, s) => ({ ...this.along(a, Math.min(s, a.cut)), last: s >= a.cut })));
   }
 
   /** Height of the tarmac near a junction. It follows the roads that meet there, the nearest most. */

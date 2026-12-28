@@ -17,13 +17,15 @@ export function companyFields({ settings, save }: App, racing: boolean): HTMLEle
   const { paceWkg, riderKg, bots } = settings;
   const paces = PACES.map((wkg) => ({ id: String(wkg), name: `${wkg.toFixed(1)} W/kg (${Math.round(wkg * riderKg)} W)` }));
   return [
-    selectField('Pace partners', [{ id: '0', name: 'None' }, ...paces], String(paceWkg), (v) => void save({ paceWkg: Number(v) }), { disabled: racing }),
+    selectField('Pace partners', [{ id: '0', name: 'None' }, ...paces], String(paceWkg), (v) => void save({ paceWkg: Number(v) }),
+      { disabled: racing }),
     numberField(racing ? 'Riders in the race' : 'Other riders on the road', bots, 0, 40, (v) => void save({ bots: v })),
   ];
 }
 
 export const weatherField = ({ settings, save }: App): HTMLElement =>
-  selectField<WeatherChoice>('Weather', [...WEATHERS, { id: 'surprise', name: 'Surprise me' }], settings.weather, (weather) => void save({ weather }));
+  selectField<WeatherChoice>('Weather', [...WEATHERS, { id: 'surprise', name: 'Surprise me' }], settings.weather,
+    (weather) => void save({ weather }));
 
 export const seasonField = ({ settings, save }: App): HTMLElement =>
   selectField<SeasonChoice>('Time of year', [{ id: 'date', name: 'Same as outside' }, ...SEASONS], settings.timeOfYear,

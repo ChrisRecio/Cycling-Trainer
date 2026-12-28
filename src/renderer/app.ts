@@ -10,7 +10,7 @@ import { h } from './ui/dom';
 import { startGarmin } from './ui/garmin';
 import { startRemote } from './ui/remote';
 import { onVoices } from './ui/voice';
-import { loadAhead } from './world/world';
+import { loadAhead } from './world/loading';
 
 declare global { interface Window { api: Api; reconnectBle: (kind: SavedDevice['kind']) => Promise<void> } }
 
@@ -47,7 +47,8 @@ async function main(): Promise<void> {
   const shell = new Shell(root, await asked);
   const riding = new Riding(shell);
   const devicesPage = new DevicesPage(shell);
-  shell.open(riding, { ride: new RidePage(shell), devices: devicesPage, history: new HistoryPage(shell), settings: new SettingsPage(shell) });
+  shell.open(riding, { ride: new RidePage(shell), devices: devicesPage, history: new HistoryPage(shell),
+    settings: new SettingsPage(shell) });
   watchDevices(shell);
   window.api.onEndRide(() => riding.screen?.end());
   window.api.onRemote((c) => riding.screen?.remote(c));

@@ -53,7 +53,8 @@ export function stepSpeed(body: RiderBody, s: StepInput, dt: number): number {
   let v = s.speed;
   for (let i = 0; i < steps; i++) {
     const drive = Math.max(0, s.power) / Math.max(v, 1.2);
-    const resist = mass * G * Math.sin(slope) + (v > 0.05 ? mass * G * body.crr * Math.cos(slope) : 0) + drag * (s.wind ? Math.hypot(v + head, cross) * (v + head) : v * v);
+    const resist = mass * G * Math.sin(slope) + (v > 0.05 ? mass * G * body.crr * Math.cos(slope) : 0) + drag
+      * (s.wind ? Math.hypot(v + head, cross) * (v + head) : v * v);
     v += ((drive - resist) / (mass * WHEEL_INERTIA)) * h;
     if (v > s.maxSpeed) v = Math.max(s.maxSpeed, v - BRAKE * 2 * h);
     if (v < 0) v = 0; // riders put a foot down rather than roll backwards

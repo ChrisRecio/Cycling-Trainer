@@ -33,7 +33,8 @@ export class PaceGroup {
     this.watts = wkg * body.riderKg;
     this.d = playerD + START_AHEAD;
     this.riders = FORMATION.map((f, i) => ({
-      name: f.name, body, strength: 1, d: 0, dir: 1, speed: 0, power: this.watts, cadence: 0, offset: f.offset, color: JERSEY, phase: i * 1.7,
+      name: f.name, body, strength: 1, d: 0, dir: 1, speed: 0, power: this.watts, cadence: 0, offset: f.offset, color: JERSEY,
+        phase: i * 1.7,
     }));
     this.place();
   }

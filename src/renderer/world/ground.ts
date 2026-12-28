@@ -90,7 +90,8 @@ export class Ground {
         for (const k of seen) push(near, k, edge);
       }
     }
-    const lake: Lake = { level, rings, near, rows, box: [Math.min(...xs) - SHORE, Math.min(...ys) - SHORE, Math.max(...xs) + SHORE, Math.max(...ys) + SHORE] };
+    const lake: Lake = { level, rings, near, rows,
+      box: [Math.min(...xs) - SHORE, Math.min(...ys) - SHORE, Math.max(...xs) + SHORE, Math.max(...ys) + SHORE] };
     this.lakes.push(lake);
     const cell = (v: number) => Math.floor(v / COARSE);
     for (let a = cell(lake.box[0]); a <= cell(lake.box[2]); a++) for (let b = cell(lake.box[1]); b <= cell(lake.box[3]); b++) push(this.lakesNear, a * 100003 + b, lake);
@@ -199,7 +200,8 @@ export class Ground {
     const span = Math.ceil(reach / CELL);
     const cx = Math.floor(x / CELL);
     const cy = Math.floor(y / CELL);
-    for (let a = cx - span; a <= cx + span; a++) for (let b = cy - span; b <= cy + span; b++) if (this.cells.has(a * 100003 + b)) return true;
+    for (let a = cx - span; a <= cx + span; a++) for (let b = cy - span; b <= cy
+      + span; b++) if (this.cells.has(a * 100003 + b)) return true;
     return false;
   }
 
@@ -297,7 +299,8 @@ export class Ground {
     const u = gx - i;
     const v = gy - j;
     const a = j * m.width + i;
-    const share = ((layer[a] * (1 - u) + layer[a + 1] * u) * (1 - v) + (layer[a + m.width] * (1 - u) + layer[a + m.width + 1] * u) * v) / 255;
+    const share = ((layer[a] * (1 - u) + layer[a + 1] * u) * (1 - v)
+      + (layer[a + m.width] * (1 - u) + layer[a + m.width + 1] * u) * v) / 255;
     if (share < 0.02 || share > 0.98) return Math.round(share);
     const rough = noise(x / 90 + 5, y / 90) * 0.6 + noise(x / 24, y / 24 + 3) * 0.4 - 0.5;
     return smoothstep(0.28, 0.6, share + rough * 0.5);
@@ -318,7 +321,8 @@ export class Ground {
   /** Keeps trees and houses off a spot where a landmark stands. */
   clear([x, y]: [number, number], reach: number): void {
     const cell = (v: number) => Math.floor(v / CELL);
-    for (let a = cell(x - reach); a <= cell(x + reach); a++) for (let b = cell(y - reach); b <= cell(y + reach); b++) push(this.sites, a * 100003 + b, [x, y, reach]);
+    for (let a = cell(x - reach); a <= cell(x + reach); a++) for (let b = cell(y - reach); b <= cell(y + reach); b++) push(this.sites,
+      a * 100003 + b, [x, y, reach]);
   }
 
   /** Whether a landmark stands here. */

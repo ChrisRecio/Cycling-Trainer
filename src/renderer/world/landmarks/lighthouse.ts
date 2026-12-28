@@ -2,7 +2,8 @@ import * as THREE from 'three';
 import { BLACK, CONCRETE, GLASS } from './paints';
 import type { Site } from './site';
 
-export function lighthouse(site: Site, lon: number, lat: number, o: { tall: number; wide: number; top: number; sides: number; colour: THREE.Color; band?: THREE.Color; lamp?: THREE.Color; turn?: number }): void {
+export function lighthouse(site: Site, lon: number, lat: number,
+  o: { tall: number; wide: number; top: number; sides: number; colour: THREE.Color; band?: THREE.Color; lamp?: THREE.Color; turn?: number }): void {
   const p = site.at(lon, lat);
   if (!site.near(p, 5000)) return;
   const { tall, wide, top, sides, colour, band, lamp = BLACK, turn = 0 } = o;
@@ -18,7 +19,9 @@ export function lighthouse(site: Site, lon: number, lat: number, o: { tall: numb
       solid.add(new THREE.CylinderGeometry(r1, r0, high - low, sides, 1).translate(0, (low + high) / 2, 0).toNonIndexed(), m, c);
     };
     part(-4, 0, wide * k * 1.25, wide * k * 1.25, CONCRETE);
-    if (band) { part(0, tall * 0.55, ring(0), ring(tall * 0.55), colour); part(tall * 0.55, tall * 0.75, ring(tall * 0.55), ring(tall * 0.75), band); part(tall * 0.75, tall, ring(tall * 0.75), ring(tall), colour); } else part(0, tall, ring(0), ring(tall), colour);
+    if (band) { part(0, tall * 0.55, ring(0), ring(tall * 0.55), colour); part(tall * 0.55, tall * 0.75, ring(tall * 0.55),
+      ring(tall * 0.75), band); part(tall * 0.75, tall, ring(tall * 0.75), ring(tall), colour); } else part(0, tall, ring(0),
+      ring(tall), colour);
     part(tall, tall + 0.35, top * 0.95, top * 0.95, lamp);
     solid.turned(0, 0, h + tall + 0.35, [[top * 0.36, 0], [top * 0.36, 2]], GLASS, 10);
     solid.turned(0, 0, h + tall + 2.3, [[top * 0.5, 0], [top * 0.12, 0.9], [0, 1.5]], lamp, 10);

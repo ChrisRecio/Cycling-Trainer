@@ -55,11 +55,13 @@ export class Solid {
   box(x: number, y: number, low: number, high: number, long: number, wide: number, turn: number, color: THREE.Color, panes = 0): void {
     const c = Math.cos(turn);
     const s = Math.sin(turn);
-    this.prism([[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([a, b]): Point => [x + (a * long * c - b * wide * s) / 2, y + (a * long * s + b * wide * c) / 2]), low, high, color, { panes });
+    this.prism([[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([a, b]): Point =>
+      [x + (a * long * c - b * wide * s) / 2, y + (a * long * s + b * wide * c) / 2]), low, high, color, { panes });
   }
 
   /** Walls around an outline that goes round anticlockwise, with a flat top or, given a `rise`, a roof that slopes in by `run` metres. */
-  prism(outline: Point[], low: number, high: number, color: THREE.Color, o: { panes?: number; roof?: THREE.Color; rise?: number; run?: number } = {}): void {
+  prism(outline: Point[], low: number, high: number, color: THREE.Color,
+    o: { panes?: number; roof?: THREE.Color; rise?: number; run?: number } = {}): void {
     const { panes = 0, roof = color, rise = 0, run = 0 } = o;
     const at = (p: Point, h: number) => new THREE.Vector3(p[0], h, -p[1]);
     let along = 0;
@@ -93,12 +95,14 @@ export class Solid {
     d.divideScalar(long);
     const side = Math.abs(d.y) > 0.99 ? new THREE.Vector3(0, 0, 1) : new THREE.Vector3(-d.z, 0, d.x).normalize();
     const up = side.clone().cross(d).normalize();
-    this.add(new THREE.BoxGeometry(long, tall, wide), new THREE.Matrix4().makeBasis(d, up, side).setPosition(a.clone().add(b).multiplyScalar(0.5)), color);
+    this.add(new THREE.BoxGeometry(long, tall, wide),
+      new THREE.Matrix4().makeBasis(d, up, side).setPosition(a.clone().add(b).multiplyScalar(0.5)), color);
   }
 
   /** A shape turned on a lathe: pairs of radius and height, standing at x, y. */
   turned(x: number, y: number, base: number, profile: [radius: number, height: number][], color: THREE.Color, sides = 20): void {
-    this.add(new THREE.LatheGeometry(profile.map(([r, h]) => new THREE.Vector2(r, h)), sides), new THREE.Matrix4().setPosition(x, base, -y), color);
+    this.add(new THREE.LatheGeometry(profile.map(([r, h]) => new THREE.Vector2(r, h)), sides),
+      new THREE.Matrix4().setPosition(x, base, -y), color);
   }
 
   geometry(): THREE.BufferGeometry {
@@ -136,4 +140,5 @@ export const area = (outline: Point[]) => outline.reduce((sum, p, i) => {
   return sum + (p[0] * q[1] - q[0] * p[1]) / 2;
 }, 0);
 
-export const middle = (outline: Point[]): Point => [outline.reduce((s, p) => s + p[0], 0) / outline.length, outline.reduce((s, p) => s + p[1], 0) / outline.length];
+export const middle = (outline: Point[]): Point =>
+  [outline.reduce((s, p) => s + p[0], 0) / outline.length, outline.reduce((s, p) => s + p[1], 0) / outline.length];

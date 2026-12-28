@@ -55,7 +55,8 @@ export class Leaves {
 
   constructor() {
     const hue = (k: number) => glsl(look.hues[k % look.hues.length].clone().multiplyScalar(0.16));
-    const tint = look.leaves === 'turned' ? `mix(${hue(1)}, seed.z > 0.5 ? ${hue(3)} : ${hue(0)}, seed.y)` : 'mix(vec3(0.16, 0.2, 0.035), vec3(0.42, 0.24, 0.05), seed.y)';
+    const tint = look.leaves === 'turned' ? `mix(${hue(1)}, seed.z > 0.5 ? ${hue(3)} : ${hue(0)}, seed.y)`
+      : 'mix(vec3(0.16, 0.2, 0.035), vec3(0.42, 0.24, 0.05), seed.y)';
     const box = new THREE.Vector3(44, 13, 44);
     this.air = new Adrift(box, this.uniforms.drift.value);
     this.mesh = new THREE.Mesh(specks(look.falling > 1 ? 420 : 150, SQUARE), new THREE.ShaderMaterial({

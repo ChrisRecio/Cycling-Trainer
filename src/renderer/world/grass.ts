@@ -25,7 +25,8 @@ export class Grass {
   private share = 1;
 
   constructor(private readonly perMetre: number, tint: THREE.Color, dry: THREE.Color,
-    private readonly gridAt: (x: number, y: number) => { grid: HeightGrid; ox: number; oy: number } | null, private readonly paved: Set<number>) {
+    private readonly gridAt: (x: number, y: number) => { grid: HeightGrid; ox: number; oy: number } | null,
+      private readonly paved: Set<number>) {
     this.near = this.tuft(true, BENT + CELL * 2);
     this.far = this.tuft(false, REACH + CELL);
     const m = this.material = this.blades(tint, dry);
@@ -81,7 +82,8 @@ export class Grass {
     const m = new THREE.MeshStandardMaterial({ roughness: 0.75, side: THREE.DoubleSide });
     m.defines = { ...m.defines, DAPPLED: '' };
     m.onBeforeCompile = (s) => {
-      Object.assign(s.uniforms, { time: this.time, cGrass: { value: tint.clone().multiply(look.grass) }, cDry: { value: dry.clone().multiply(look.dry) } });
+      Object.assign(s.uniforms, { time: this.time, cGrass: { value: tint.clone().multiply(look.grass) },
+        cDry: { value: dry.clone().multiply(look.dry) } });
       s.vertexShader = s.vertexShader
         .replace('#include <common>', `#include <common>
           attribute float tip; attribute vec4 spot; uniform float time; varying float vTip; varying vec3 vKind;
@@ -102,7 +104,8 @@ export class Grass {
           vTip = tip;
           vKind = vec3(r2, r1, tall);`);
       s.fragmentShader = s.fragmentShader
-        .replace('#include <common>', '#include <common>\nfloat leafLight; varying float vTip; varying vec3 vKind; uniform vec3 cGrass, cDry;')
+        .replace('#include <common>',
+          '#include <common>\nfloat leafLight; varying float vTip; varying vec3 vKind; uniform vec3 cGrass, cDry;')
         .replace('#include <map_fragment>', `
           vec3 blade = mix(vec3(0.085, 0.112, 0.034), vec3(0.2, 0.25, 0.08), vTip * 0.85 + 0.15);
           blade *= mix(cGrass, cDry, smoothstep(0.5, 1.0, vKind.x)) * 1.18;
@@ -111,8 +114,10 @@ export class Grass {
           float bloom = step(${(1 - look.flowers).toFixed(3)}, vKind.y) * smoothstep(0.78, 0.9, vTip);
           blade = mix(blade, vKind.x < 0.45 ? vec3(0.85, 0.85, 0.8) : vKind.x < 0.75 ? vec3(0.8, 0.55, 0.04) : vec3(0.35, 0.2, 0.62), bloom);
           diffuseColor.rgb = blade;`)
-        .replace('#include <normal_fragment_begin>', 'vec3 normal = normalize(vNormal); vec3 nonPerturbedNormal = normal; float faceDirection = 1.0;')
-        .replace('#include <aomap_fragment>', 'float deep = 0.58 + 0.42 * vTip; reflectedLight.indirectDiffuse *= deep; reflectedLight.indirectSpecular *= 0.3 * deep; reflectedLight.directDiffuse *= deep; reflectedLight.directSpecular *= 0.35; leafLight = vTip;')
+        .replace('#include <normal_fragment_begin>',
+          'vec3 normal = normalize(vNormal); vec3 nonPerturbedNormal = normal; float faceDirection = 1.0;')
+        .replace('#include <aomap_fragment>',
+          'float deep = 0.58 + 0.42 * vTip; reflectedLight.indirectDiffuse *= deep; reflectedLight.indirectSpecular *= 0.3 * deep; reflectedLight.directDiffuse *= deep; reflectedLight.directSpecular *= 0.35; leafLight = vTip;')
         .replace('#include <opaque_fragment>', `${glow(0.35)}\n#include <opaque_fragment>`);
     };
     return m;

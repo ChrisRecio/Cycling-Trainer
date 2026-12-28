@@ -40,11 +40,14 @@ export function remotePanel(): HTMLElement {
       problem ? h('p', { class: 'status lost' }, problem) : null,
       on && !problem && !urls.length ? h('p', { class: 'status lost' }, 'This PC is not on a home network.') : null,
       on && code && urls.length ? h('div', { class: 'pairing' }, square(`${urls[0]}/#${code}`),
-        h('div', {}, h('p', {}, 'Scan this with your phone’s camera, or open'), h('b', {}, urls[0].replace('http://', '')), h('p', {}, 'and type'), h('b', { class: 'code' }, code))) : null,
+        h('div', {}, h('p', {}, 'Scan this with your phone’s camera, or open'), h('b', {}, urls[0].replace('http://', '')),
+          h('p', {}, 'and type'), h('b', { class: 'code' }, code))) : null,
       ...(on ? phones.map((p) => h('div', { class: 'row phone' }, h('span', {}, p.name),
         h('button', { 'aria-label': `Remove ${p.name}`, onClick: () => void window.api.remoteForget(p.id) }, 'Remove'))) : []),
-      on && urls.length ? h('button', { class: phones.length || code ? undefined : 'primary', onClick: () => void window.api.remotePair(!code) }, code ? 'Stop pairing' : 'Pair a phone') : null,
-      h('p', { class: 'small' }, on ? 'Your phone has to be on the same Wi-Fi. If its page does not open, allow Cycling Trainer on private networks in Windows Firewall. Use this on your own network only: what is sent between the phone and this PC is not encrypted.'
+      on && urls.length ? h('button', { class: phones.length || code ? undefined : 'primary',
+        onClick: () => void window.api.remotePair(!code) }, code ? 'Stop pairing' : 'Pair a phone') : null,
+      h('p', { class: 'small' },
+        on ? 'Your phone has to be on the same Wi-Fi. If its page does not open, allow Cycling Trainer on private networks in Windows Firewall. Use this on your own network only: what is sent between the phone and this PC is not encrypted.'
         : 'Pause, change the watts, skip a step or end the ride from your phone, on your own Wi-Fi.'),
     ];
   });

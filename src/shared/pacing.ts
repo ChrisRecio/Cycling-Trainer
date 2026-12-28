@@ -85,7 +85,8 @@ export class PacingPlan {
     let [d, speed, t, joules, smooth, fourth] = [start, 0, 0, 0, watts[0], 0];
     while (d < finish && t < LONGEST) {
       const power = watts[Math.min(watts.length - 1, Math.floor((d - start) / CHUNK))];
-      speed = stepSpeed(body, { speed, power, grade: course.gradeAt(d), elevation: course.elevation(d), maxSpeed: course.safeSpeedAt(d), draft: 1, air, ...(weather?.wind && { wind: windOn(weather, course.segmentHeading(d)) }) }, STEP);
+      speed = stepSpeed(body, { speed, power, grade: course.gradeAt(d), elevation: course.elevation(d), maxSpeed: course.safeSpeedAt(d),
+        draft: 1, air, ...(weather?.wind && { wind: windOn(weather, course.segmentHeading(d)) }) }, STEP);
       const next = d + Math.max(0.2, speed) * STEP;
       while (at.length * CHUNK + start <= Math.min(next, finish)) at.push(t + STEP * ((at.length * CHUNK + start - d) / (next - d)));
       const share = next > finish ? (finish - d) / (next - d) : 1;

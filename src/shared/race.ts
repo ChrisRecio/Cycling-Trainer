@@ -121,7 +121,8 @@ export class RaceField {
       let d = start;
       let speed = 5;
       for (t = 0; d < finish && t < LATEST; t += 2) {
-        speed = stepSpeed(body, { speed, power, grade: course.gradeAt(d), elevation: course.elevation(d), maxSpeed: course.safeSpeedAt(d), draft: 1 }, 2);
+        speed = stepSpeed(body, { speed, power, grade: course.gradeAt(d), elevation: course.elevation(d), maxSpeed: course.safeSpeedAt(d),
+          draft: 1 }, 2);
         d += Math.max(0.5, speed) * 2;
       }
     }
@@ -138,7 +139,8 @@ export class RaceField {
   private step(): void {
     this.time += STEP;
     const order = this.o.drafting ? [...this.racers].sort((a, b) => b.d - a.d) : this.racers;
-    order.forEach((r, i) => this.move(r, this.o.drafting && r.finished === null ? order.slice(0, i).findLast((x) => x.finished === null) : undefined));
+    order.forEach((r, i) => this.move(r, this.o.drafting && r.finished === null ? order.slice(0, i).findLast((x) => x.finished === null)
+      : undefined));
   }
 
   private move(r: Racer, wheel: Racer | undefined): void {

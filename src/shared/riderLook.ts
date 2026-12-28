@@ -19,12 +19,16 @@ export type HelmetId = (typeof HELMETS)[number]['id'];
 
 /** Skin tones tint the rider's own picture, so white means as photographed. */
 export const SKINS = [
-  { id: 'light', name: 'Light', color: 0xffffff }, { id: 'fair', name: 'Fair', color: 0xf2dccb }, { id: 'medium', name: 'Medium', color: 0xe3bd9d },
-  { id: 'tan', name: 'Tan', color: 0xc99a78 }, { id: 'brown', name: 'Brown', color: 0x9a6a4c }, { id: 'dark', name: 'Dark', color: 0x6d4733 },
+  { id: 'light', name: 'Light', color: 0xffffff }, { id: 'fair', name: 'Fair', color: 0xf2dccb },
+    { id: 'medium', name: 'Medium', color: 0xe3bd9d },
+  { id: 'tan', name: 'Tan', color: 0xc99a78 }, { id: 'brown', name: 'Brown', color: 0x9a6a4c },
+    { id: 'dark', name: 'Dark', color: 0x6d4733 },
 ] as const;
 export const HAIRS = [
-  { id: 'black', name: 'Black', color: 0x15110f }, { id: 'dark', name: 'Dark brown', color: 0x2a1c14 }, { id: 'brown', name: 'Brown', color: 0x4a3220 },
-  { id: 'light', name: 'Light brown', color: 0x6f4a2a }, { id: 'blond', name: 'Blond', color: 0x9a7446 }, { id: 'red', name: 'Red', color: 0x7a2f14 }, { id: 'grey', name: 'Grey', color: 0x8b8782 },
+  { id: 'black', name: 'Black', color: 0x15110f }, { id: 'dark', name: 'Dark brown', color: 0x2a1c14 },
+    { id: 'brown', name: 'Brown', color: 0x4a3220 },
+  { id: 'light', name: 'Light brown', color: 0x6f4a2a }, { id: 'blond', name: 'Blond', color: 0x9a7446 },
+    { id: 'red', name: 'Red', color: 0x7a2f14 }, { id: 'grey', name: 'Grey', color: 0x8b8782 },
 ] as const;
 
 export interface RiderLook {
@@ -40,7 +44,8 @@ export interface RiderLook {
 }
 
 export const DEFAULT_LOOK: RiderLook = {
-  body: 'm', skin: 'light', hair: 'brown', jersey: 'band', jerseyColor: '#e0a008', trimColor: '#12343b', helmet: 'road', helmetColor: '#e0a008',
+  body: 'm', skin: 'light', hair: 'brown', jersey: 'band', jerseyColor: '#e0a008', trimColor: '#12343b', helmet: 'road',
+    helmetColor: '#e0a008',
 };
 
 const isColor = (v: unknown): v is string => typeof v === 'string' && /^#[0-9a-f]{6}$/i.test(v);

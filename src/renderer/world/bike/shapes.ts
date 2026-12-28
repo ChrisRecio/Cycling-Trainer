@@ -45,7 +45,8 @@ export function curve(points: V[], r: number, steps = 24, sides = 10): THREE.Buf
 }
 
 export const ball = (at: V, r: number, s: V = [1, 1, 1]) => new THREE.SphereGeometry(r, 14, 10).scale(...s).translate(...at);
-export const disc = (at: V, r: number, w: number, sides = 32) => new THREE.CylinderGeometry(r, r, w, sides).rotateX(Math.PI / 2).translate(...at);
+export const disc = (at: V, r: number, w: number, sides = 32) =>
+  new THREE.CylinderGeometry(r, r, w, sides).rotateX(Math.PI / 2).translate(...at);
 
 /** One slice of a shaped tube: where it is, half its depth, half its width. */
 export type Slice = [x: number, y: number, z: number, depth: number, width: number];
@@ -54,7 +55,8 @@ export type Slice = [x: number, y: number, z: number, depth: number, width: numb
  * A tube whose section changes along its length. `square` above 2 flattens the section's sides, for
  * the cut-off aero shapes. `across` is the direction its width is measured in.
  */
-export function loft(slices: Slice[], square = 2, across: V = [0, 0, 1], steps = slices.length > 2 ? 22 : 1, sides = 18): THREE.BufferGeometry {
+export function loft(slices: Slice[], square = 2, across: V = [0, 0, 1], steps = slices.length > 2 ? 22 : 1,
+  sides = 18): THREE.BufferGeometry {
   const path = new THREE.CatmullRomCurve3(slices.map(([x, y, z]) => new THREE.Vector3(x, y, z)), false, 'centripetal');
   const pos: number[] = [];
   const index: number[] = [];

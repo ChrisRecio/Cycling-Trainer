@@ -12,7 +12,8 @@ import { trainerReady } from './trainer';
 export function profileCard(app: App): HTMLElement {
   return h('div', { class: 'panel profile' },
     h('h3', {}, 'Before you ride: are these right?'),
-    h('p', { class: 'small' }, 'Your speed, calories and workouts are worked out from them. You can change them later under Settings. If you do not know your FTP, take a test under Workouts.'),
+    h('p', { class: 'small' },
+      'Your speed, calories and workouts are worked out from them. You can change them later under Settings. If you do not know your FTP, take a test under Workouts.'),
     h('div', { class: 'options' }, ...bodyFields(app)),
     h('button', { class: 'primary', onClick: () => void app.save({ profileSet: true }).then(app.render) }, 'These are right'));
 }
@@ -33,7 +34,8 @@ function againCard(app: App): HTMLElement | null {
   const demo = !trainerReady(app);
   return h('div', { class: 'panel plan-next' },
     h('span', {}, 'Last time: ', h('b', {}, c.file.name), `, ${setupText(last)}.`),
-    h('button', { onClick: () => { app.choice.select(c); Object.assign(app.choice, setup); void app.start(demo); } }, demo ? 'Ride it again without a trainer' : 'Ride it again'));
+    h('button', { onClick: () => { app.choice.select(c); Object.assign(app.choice, setup); void app.start(demo); } },
+      demo ? 'Ride it again without a trainer' : 'Ride it again'));
 }
 
 export function setupText({ course: c, laps, start, finish, race, pacing, rehearse, place }: RideSetup): string {
@@ -51,7 +53,8 @@ function todayCard(app: App): HTMLElement | null {
   const next = app.workouts.nextInPlan();
   const race = app.workouts.aroundRace();
   if (!next && !race && !app.rides.some((r) => !r.demo)) return null;
-  const s = race ?? suggestRide(app.rides, app.settings.ftp, next && { workoutId: next.workout.id, plan: `${next.plan}, week ${next.week}`, day: next.day });
+  const s = race ?? suggestRide(app.rides, app.settings.ftp,
+    next && { workoutId: next.workout.id, plan: `${next.plan}, week ${next.week}`, day: next.day });
   const workout = LIBRARY.find((w) => w.id === s.workoutId);
   const change = app.workouts.adjustment();
   const on = workout && trainerReady(app) ? app.workouts.courseFor(workout) : null;
@@ -61,6 +64,7 @@ function todayCard(app: App): HTMLElement | null {
       s.putOff ? h('button', { onClick: () => void app.workouts.putOffNext() }, `Move ${next!.workout.name} to tomorrow`) : null,
       next?.day ? h('button', { onClick: () => { app.workouts.showPlan(); app.go('workouts'); } }, 'Your week') : null,
       workout ? h('button', { onClick: () => { app.workouts.open(workout.id); app.go('workouts'); } }, 'Open workout') : null,
-      workout && on ? h('button', { title: `On ${on.file.name}`, onClick: () => { if (on !== app.course) app.choice.select(on); void app.start(false, workout); } }, 'Start workout') : null));
+      workout && on ? h('button', { title: `On ${on.file.name}`,
+        onClick: () => { if (on !== app.course) app.choice.select(on); void app.start(false, workout); } }, 'Start workout') : null));
   return change ? h('div', { class: 'today' }, today, change) : today;
 }

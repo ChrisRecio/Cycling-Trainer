@@ -16,7 +16,8 @@ export function bodyFields({ settings, save, render }: App): HTMLElement[] {
     weight('Your weight, dressed to ride', 'riderKg', 30, 200),
     weight('Bike weight, with bottles and bags', 'bikeKg', 4, 30),
     numberField('FTP, the watts you can hold for an hour', settings.ftp, FTP_RANGE.min, FTP_RANGE.max, (v) => void save({ ftp: v })),
-    selectField<Settings['units']>('Units', [{ id: 'metric', name: 'Kilometres and kilograms' }, { id: 'imperial', name: 'Miles and pounds' }],
+    selectField<Settings['units']>('Units', [{ id: 'metric', name: 'Kilometres and kilograms' },
+      { id: 'imperial', name: 'Miles and pounds' }],
       settings.units, (units) => void save({ units }).then(render)),
   ];
 }

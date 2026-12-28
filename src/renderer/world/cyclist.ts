@@ -50,7 +50,8 @@ async function readRiders(): Promise<RiderAssets> {
     geometry.setAttribute('skinIndex', new THREE.BufferAttribute(arrays.skin, 4));
     geometry.setAttribute('skinWeight', new THREE.BufferAttribute(arrays.weight, 4, true));
     geometry.setIndex(new THREE.BufferAttribute(arrays.index, 1));
-    return { meta, geometry, helmets: Object.fromEntries(HELMETS.map(({ id }) => [id, helmet(meta, id)])) as Body['helmets'], glasses: glasses(meta), hair: key === 'f' ? ponytail(meta) : null, color, mask, bump };
+    return { meta, geometry, helmets: Object.fromEntries(HELMETS.map(({ id }) => [id, helmet(meta, id)])) as Body['helmets'],
+      glasses: glasses(meta), hair: key === 'f' ? ponytail(meta) : null, color, mask, bump };
   };
   const [m, f] = await Promise.all([load('m'), load('f')]);
   return { m, f };
@@ -58,10 +59,12 @@ async function readRiders(): Promise<RiderAssets> {
 
 /** Moves geometry made in the head's upright axes onto the posed head. */
 const onHead = (g: THREE.BufferGeometry, m: RiderMeta) =>
-  g.applyMatrix4(new THREE.Matrix4().makeRotationZ((m.headTilt * Math.PI) / 180).setPosition(...m.joints.head.at as [number, number, number]));
+  g.applyMatrix4(new THREE.Matrix4().makeRotationZ((m.headTilt * Math.PI) / 180).setPosition(...m.joints.head.at as [number,
+    number, number]));
 
 /** How open each helmet is, and how far its tail reaches back, in metres. */
-const SHELLS: Record<HelmetId, { vents: number; tail: number }> = { road: { vents: 1, tail: 0 }, aero: { vents: 0, tail: 0.018 }, timetrial: { vents: 0, tail: 0.13 } };
+const SHELLS: Record<HelmetId, { vents: number; tail: number }> = { road: { vents: 1, tail: 0 }, aero: { vents: 0, tail: 0.018 },
+  timetrial: { vents: 0, tail: 0.13 } };
 
 function helmet(meta: RiderMeta, kind: HelmetId): THREE.BufferGeometry {
   const shell = SHELLS[kind];
@@ -87,7 +90,8 @@ function helmet(meta: RiderMeta, kind: HelmetId): THREE.BufferGeometry {
       // Long vents between ribs that run from front to back.
       const lane = Math.abs(nz) * 3.6;
       const rib = Math.abs((lane % 1) - 0.5) * 2; // 1 on a rib, 0 mid-vent
-      const breaks = Math.min(1, Math.abs(nx + 0.02 - 0.1 * Math.floor(lane)) / 0.07, Math.abs(nx - 0.55) / 0.05 + (nz * nz) * 2, Math.abs(nx + 0.58) / 0.05);
+      const breaks = Math.min(1, Math.abs(nx + 0.02 - 0.1 * Math.floor(lane)) / 0.07, Math.abs(nx - 0.55) / 0.05 + (nz * nz) * 2,
+        Math.abs(nx + 0.58) / 0.05);
       const vent = THREE.MathUtils.smoothstep(0.62 - rib, 0, 0.16) * THREE.MathUtils.smoothstep(breaks, 0.55, 1)
         * THREE.MathUtils.smoothstep(ny, 0.12, 0.3) * THREE.MathUtils.smoothstep(0.93 - Math.abs(nx), 0, 0.08);
       // Smooth helmets keep three slots over the brow.
@@ -100,7 +104,8 @@ function helmet(meta: RiderMeta, kind: HelmetId): THREE.BufferGeometry {
       // A tail narrows to an edge along the rider's back.
       const reach = nx < 0 ? shell.tail * Math.pow(-nx, 2.2) : 0;
       const taper = 1 - (reach / 0.13) * 0.72;
-      pos.push(cx + nx * rx * depth * tail - reach, base - drop - reach * 0.12 + (top - base) * ny * depth, nz * rz * depth * (shell.tail > 0.1 ? taper : 1));
+      pos.push(cx + nx * rx * depth * tail - reach, base - drop - reach * 0.12 + (top - base) * ny * depth,
+        nz * rz * depth * (shell.tail > 0.1 ? taper : 1));
       const k = 1 - open * 0.97;
       const trim = ny < 0.09 ? 0.12 : 1;
       col.push(k * trim, k * trim, k * trim);
@@ -215,14 +220,16 @@ function kitMaterial(body: Body, look: CyclistLook): THREE.MeshStandardMaterial 
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vWorn;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvWorn = position;');
     s.fragmentShader = s.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vWorn; uniform float design; uniform vec2 hips, neck;\nuniform sampler2D kitMask; uniform vec3 jersey; uniform vec3 accent; uniform vec3 skinTone; float bareSkin;')
+      .replace('#include <common>',
+        '#include <common>\nvarying vec3 vWorn; uniform float design; uniform vec2 hips, neck;\nuniform sampler2D kitMask; uniform vec3 jersey; uniform vec3 accent; uniform vec3 skinTone; float bareSkin;')
       .replace('#include <map_fragment>', `#include <map_fragment>
         vec3 kit = texture2D(kitMask, vMapUv).rgb;
         bareSkin = kit.b;
         float dyed = kit.r + kit.g;
         ${DESIGNS}
         diffuseColor.rgb *= mix(vec3(1.0), mix(jersey, accent, trim), min(1.0, dyed * 1.15)) * mix(vec3(1.0), skinTone, kit.b);`)
-      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = mix(0.72, 0.5 - 0.16 * smoothstep(0.35, 0.8, sin(vWorn.x * 41.0 + vWorn.y * 23.0) * sin(vWorn.y * 57.0 - vWorn.z * 31.0)), bareSkin); // sweat shines in patches')
+      .replace('#include <roughnessmap_fragment>',
+        'float roughnessFactor = mix(0.72, 0.5 - 0.16 * smoothstep(0.35, 0.8, sin(vWorn.x * 41.0 + vWorn.y * 23.0) * sin(vWorn.y * 57.0 - vWorn.z * 31.0)), bareSkin); // sweat shines in patches')
       // The knit of the cloth, close up.
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
         vec2 knit = vec2(vWorn.x + vWorn.y * 0.6, vWorn.z * 1.4 + vWorn.y * 0.8) * 1400.0;
@@ -281,7 +288,8 @@ export class Cyclist {
     const bike = bikeGeometry(model);
     this.canTuck = hasAeroBars(model);
     const parts = partsMaterial();
-    mesh(bike.frame, this.keep(new THREE.MeshPhysicalMaterial({ color: look.frame ?? 0x23272d, vertexColors: true, roughness: 0.38, clearcoat: 1, clearcoatRoughness: 0.08 })));
+    mesh(bike.frame, this.keep(new THREE.MeshPhysicalMaterial({ color: look.frame ?? 0x23272d, vertexColors: true, roughness: 0.38,
+      clearcoat: 1, clearcoatRoughness: 0.08 })));
     mesh(bike.fittings, parts);
     WHEELS.forEach((x, i) => {
       const w = mesh(bike.wheels[i ? 0 : 1], parts); // WHEELS starts at the back
@@ -291,9 +299,12 @@ export class Cyclist {
     this.crank = mesh(bike.cranks, parts);
     this.crank.position.set(BB.x, BB.y, 0);
     for (let i = 0; i < 2; i++) this.pedals.push(mesh(bike.pedal, parts));
-    mesh(body.helmets[look.helmet ?? 'road'], this.keep(new THREE.MeshPhysicalMaterial({ color: look.helmetColor ?? look.jersey, vertexColors: true, roughness: 0.45, clearcoat: 0.7, clearcoatRoughness: 0.2, side: THREE.DoubleSide })), this.headwear);
+    mesh(body.helmets[look.helmet ?? 'road'],
+      this.keep(new THREE.MeshPhysicalMaterial({ color: look.helmetColor ?? look.jersey, vertexColors: true, roughness: 0.45,
+      clearcoat: 0.7, clearcoatRoughness: 0.2, side: THREE.DoubleSide })), this.headwear);
     mesh(body.glasses, lensMaterial, this.headwear);
-    if (body.hair) mesh(body.hair, this.keep(new THREE.MeshStandardMaterial({ color: look.hair ?? 0x4a3220, roughness: 0.6 })), this.headwear);
+    if (body.hair) mesh(body.hair, this.keep(new THREE.MeshStandardMaterial({ color: look.hair ?? 0x4a3220, roughness: 0.6 })),
+      this.headwear);
     for (const o of this.headwear.children) o.position.set(...body.meta.joints.head.at as [number, number, number]).negate();
     this.lean.add(this.headwear);
 

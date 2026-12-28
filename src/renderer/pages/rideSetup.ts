@@ -115,7 +115,8 @@ export async function setUpRide(app: App, c: Course, ask: RideRequest) {
     paceWkg: workout ? 0 : settings.paceWkg,
     race: t.race,
     header: {
-      id: t.id, courseId: c.file.id, courseName: c.file.name, startedAt: t.startedAt, startDistance: start, ...(finishDistance && { finishDistance }),
+      id: t.id, courseId: c.file.id, courseName: c.file.name, startedAt: t.startedAt, startDistance: start,
+        ...(finishDistance && { finishDistance }),
       demo, laps, ftp, scene, ...(plan && { pacing: plan.record(fuel) }),
     },
   });

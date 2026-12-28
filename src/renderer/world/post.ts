@@ -175,7 +175,8 @@ export class Post {
     const { renderer: r } = this;
     r.setRenderTarget(this.scene);
     const made = prepareShaders(r, scene, camera);
-    const passes: [THREE.ShaderMaterial, THREE.WebGLRenderTarget | null][] = [[this.downPass, this.glow[0]], [this.upPass, this.glow[0]], [this.finish, null]];
+    const passes: [THREE.ShaderMaterial, THREE.WebGLRenderTarget | null][] = [[this.downPass, this.glow[0]], [this.upPass, this.glow[0]],
+      [this.finish, null]];
     if (this.contact) passes.push([this.aoPass, this.ao[0]], [this.blurPass, this.ao[1]]);
     for (const [m, to] of passes) {
       this.quad.material = m;

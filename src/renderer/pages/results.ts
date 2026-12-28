@@ -59,7 +59,8 @@ export function routeResult(app: App, ride: Ride, c: Course | undefined): HTMLEl
   if (!mine) return null;
   const [laps, [{ seconds }]] = mine;
   const board = routeTimes(app.rides, route).get(laps) ?? [];
-  return timeResult(`Whole route${c.maxLaps > 1 ? `, ${lapsText(laps)}` : ''}`, seconds, earlier(board, ride), 'Your first time for this route.',
+  return timeResult(`Whole route${c.maxLaps > 1 ? `, ${lapsText(laps)}` : ''}`, seconds, earlier(board, ride),
+    'Your first time for this route.',
     board.length ? () => showRoute(app, c, laps, board, ride.id) : null);
 }
 
@@ -116,7 +117,8 @@ export function stepResults(steps: StepResult[], charts: RideCharts): HTMLElemen
     h('figure', {}, h('figcaption', {}, h('strong', {}, 'Planned and ridden power'),
       h('span', {}, asked.length ? `${held} of ${asked.length} steps within 5% of the target` : '')),
     charts.canvas('Power ridden in each step against its target', (v) => drawSteps(v, steps))),
-    h('p', { class: 'small' }, 'Each bar is the power you rode and the white line is the target. Green is within 5%, orange below and blue above.'),
+    h('p', { class: 'small' },
+      'Each bar is the power you rode and the white line is the target. Green is within 5%, orange below and blue above.'),
     h('details', { open: steps.length <= 8 }, h('summary', {}, 'Every step'),
       h('table', {}, tableHead('Step', 'Time', 'Planned', 'Ridden', 'Difference'), h('tbody', {}, ...steps.map(row)))));
 }

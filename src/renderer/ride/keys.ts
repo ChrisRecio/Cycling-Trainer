@@ -34,7 +34,8 @@ const workoutKey = (key: string, action: RideAction): KeyRule =>
 /** The first rule that fits decides. */
 const RULES: KeyRule[] = [
   { key: 'escape', action: 'pause' },
-  workoutKey('arrowup', 'harder'), workoutKey('arrowdown', 'easier'), workoutKey('m', 'minute'), workoutKey('n', 'skip'), workoutKey('t', 'hold'),
+  workoutKey('arrowup', 'harder'), workoutKey('arrowdown', 'easier'), workoutKey('m', 'minute'), workoutKey('n', 'skip'),
+    workoutKey('t', 'hold'),
   { key: 'a', action: 'tuck', once: true },
   { key: 'c', action: 'camera' },
   { key: 'p', action: 'photo', once: true },
@@ -69,7 +70,8 @@ export function keyHints(s: KeyState): [string, string][] {
     [!s.inWorkout, 'L', 'hold power'],
     [s.canTuck, 'A', 'aero bars'], [s.pace, 'G', 'bring group back'],
     [s.trail, '← →', 'left or right'], [!s.racing, 'U', 'turn around'],
-    [true, 'C', 'camera'], [true, 'P', 'photo'], [true, 'H', 'hide numbers'], [true, 'F', 'frame rate'], [true, 'F11', 'full screen'], [true, 'Esc', 'pause'],
+    [true, 'C', 'camera'], [true, 'P', 'photo'], [true, 'H', 'hide numbers'], [true, 'F', 'frame rate'], [true, 'F11', 'full screen'],
+      [true, 'Esc', 'pause'],
   ];
   return list.filter(([now]) => now).map(([, key, what]) => [key, what]);
 }

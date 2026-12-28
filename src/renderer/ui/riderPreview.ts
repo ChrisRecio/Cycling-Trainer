@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import type { Settings } from '../../shared/api';
 import { Cyclist, loadRiders } from '../world/cyclist';
-import { ownLook } from '../world/world';
+import { ownLook } from '../world/riders';
 import { h } from './dom';
 
 /** Your rider and bike as they look in the ride. Drag to turn them. Draws only when something changes. */

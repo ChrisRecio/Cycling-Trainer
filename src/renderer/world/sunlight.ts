@@ -25,7 +25,10 @@ export const NOISE = `
   }
   float layeredNoise(vec2 p) { return softNoise(p) * 0.57 + softNoise(p * 2.17 + 7.3) * 0.28 + softNoise(p * 4.9 + 3.1) * 0.15; }`;
 
-/** Where the drawn world lies in the real one, in metres: east, minus north, then seconds of wind, then height above the sea. Shared by every material. */
+/**
+ * Where the drawn world lies in the real one, in metres: east, minus north, then seconds of wind, then height above the
+ * sea. Shared by every material.
+ */
 export const worldAt = { x: 0, y: 0, z: 0, w: 0 };
 
 /**
@@ -81,7 +84,8 @@ export function installSunlight(reach: number, soft: boolean): void {
   const end = original.shadows.indexOf('return mix( 1.0, shadow, shadowIntensity );', cut);
   chunk.shadowmap_pars_fragment = soft
     ? `${DISC}${original.shadows.slice(0, cut)}${softShadow(reach)}\n}\n${original.shadows.slice(end)}` : original.shadows;
-  for (const name of ['standard', 'physical'] as const) (THREE.ShaderLib[name].uniforms as Record<string, THREE.IUniform>).worldAt = { value: worldAt };
+  for (const name of ['standard', 'physical'] as const) (THREE.ShaderLib[name].uniforms as Record<string,
+    THREE.IUniform>).worldAt = { value: worldAt };
   const { clouds } = light;
   chunk.fog_pars_fragment += `\n#ifdef USE_FOG\nuniform vec4 worldAt;${snowy() ? snowShader() : ''}\n#endif`;
   chunk.fog_pars_fragment += clouds ? `\n#ifdef USE_FOG\n${NOISE}
@@ -91,6 +95,7 @@ export function installSunlight(reach: number, soft: boolean): void {
       return 1.0 - 0.66 * smoothstep(60.0, 260.0, length(vHaze)) * smoothstep(${(0.72 - clouds * 0.3).toFixed(3)}, ${(0.84 - clouds * 0.3).toFixed(3)}, layeredNoise(p / 620.0 + worldAt.z * vec2(0.0105, 0.004)));
     }\n#endif` : '';
   chunk.lights_fragment_begin = clouds
-    ? original.lights.replace('getDirectionalLightInfo( directionalLight, directLight );', 'getDirectionalLightInfo( directionalLight, directLight );\n#ifdef USE_FOG\ndirectLight.color *= cloudShade();\n#endif')
+    ? original.lights.replace('getDirectionalLightInfo( directionalLight, directLight );',
+      'getDirectionalLightInfo( directionalLight, directLight );\n#ifdef USE_FOG\ndirectLight.color *= cloudShade();\n#endif')
     : original.lights;
 }

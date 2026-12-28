@@ -28,7 +28,8 @@ export class HistoryPage implements Page {
     const part = r.workout ? null : partOf(r, this.app.courses.find((c) => c.file.id === r.courseId));
     const raced = r.race?.results;
     return [
-      r.workout?.name, r.courseName, part && partText(part), raced && `race: ${fmt.place(raced.findIndex((x) => x.you) + 1)} of ${raced.length}`,
+      r.workout?.name, r.courseName, part && partText(part),
+        raced && `race: ${fmt.place(raced.findIndex((x) => x.you) + 1)} of ${raced.length}`,
     ].filter(Boolean).join(', ') + (r.demo ? ' (no trainer)' : '');
   }
 
@@ -37,7 +38,8 @@ export class HistoryPage implements Page {
     return h('tr', {},
       h('td', {}, fmt.date(r.startedAt)), h('td', {}, this.what(r)),
       h('td', {}, fmt.distU(r.distance)), h('td', {}, fmt.time(r.seconds)), h('td', {}, fmt.height(r.ascent)),
-      h('td', {}, Math.round(r.kilojoules).toLocaleString()), h('td', {}, String(r.avgPower)), h('td', {}, r.avgHr ? String(r.avgHr) : '--'),
+      h('td', {}, Math.round(r.kilojoules).toLocaleString()), h('td', {}, String(r.avgPower)),
+        h('td', {}, r.avgHr ? String(r.avgHr) : '--'),
       h('td', { class: 'row' },
         h('button', { onClick: () => void app.openRide(r.id) }, 'Summary'),
         h('button', { onClick: () => showFit(r.id) }, 'Show FIT file'),

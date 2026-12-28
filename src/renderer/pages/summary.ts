@@ -93,7 +93,8 @@ function effortTable(app: App, ride: Ride, c: Course | undefined): HTMLElement {
     const first = ride.demo ? '--' : 'First time';
     return h('tr', {},
       h('td', {}, segment?.name ?? 'Segment'), h('td', {}, String(e.lap + 1)), h('td', {}, fmt.time(e.seconds)),
-      h('td', { class: !ride.demo && (best === undefined || e.seconds < best) ? 'gold' : '' }, best === undefined ? first : fmt.gap(e.seconds - best)),
+      h('td', { class: !ride.demo && (best === undefined || e.seconds < best) ? 'gold' : '' },
+        best === undefined ? first : fmt.gap(e.seconds - best)),
       h('td', {}, segment && board.length && !ride.demo
         ? h('button', { onClick: () => showBoard(app, segment, board, ride.id) }, `${fmt.place(place)} of ${board.length}`) : '--'));
   };

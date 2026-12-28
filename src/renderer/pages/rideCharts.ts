@@ -36,7 +36,8 @@ export function rideFigures(ride: Ride, c: Course | undefined, charts: RideChart
     height && charts.figure('Elevation', `${fmt.height(ride.ascent)} climbed`, (v) => void drawProfile(v, height, 0, length)),
     charts.figure('Power', `average ${ride.avgPower} W, highest ${totals.maxPower} W`, (v) => drawTrace(v, along, s.power, '#ffc22e')),
     ride.avgHr
-      ? charts.figure('Heart rate', `average ${ride.avgHr} bpm, highest ${totals.maxHr} bpm`, (v) => drawTrace(v, along, s.hr, '#ff8f77')) : null,
+      ? charts.figure('Heart rate', `average ${ride.avgHr} bpm, highest ${totals.maxHr} bpm`,
+        (v) => drawTrace(v, along, s.hr, '#ff8f77')) : null,
     charts.figure('Speed', `highest ${fmt.speed(totals.maxSpeed)} ${fmt.speedUnit()}`, (v) => drawTrace(v, along, s.speed, '#8fe9ff')),
     h('p', { class: 'small' }, `Left to right: the ${fmt.distU(ride.distance)} you rode.`));
 }

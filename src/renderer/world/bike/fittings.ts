@@ -27,7 +27,8 @@ function seat(model: Model, add: Add): void {
   const [depth, width] = model.post;
   add(loft([[...model.postLow, depth, width], [-0.207, 0.945, 0, depth * 0.9, width]], depth > 0.02 ? 3 : 2), ...bare(model));
   add(new THREE.BoxGeometry(0.045, 0.018, 0.03).translate(-0.21, 0.945, 0));
-  for (const z of [-0.019, 0.019]) add(curve([[-0.3, 0.972, z], [-0.25, 0.948, z], [-0.17, 0.948, z], [-0.1, 0.965, z * 0.6]], 0.0035, 12, 6), STEEL, 0.9);
+  for (const z of [-0.019, 0.019]) add(curve([[-0.3, 0.972, z], [-0.25, 0.948, z], [-0.17, 0.948, z], [-0.1, 0.965, z * 0.6]], 0.0035, 12,
+    6), STEEL, 0.9);
   const saddle = new THREE.SphereGeometry(1, 28, 14);
   const p = saddle.attributes.position;
   for (let i = 0; i < p.count; i++) {

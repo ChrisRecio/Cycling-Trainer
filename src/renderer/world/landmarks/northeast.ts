@@ -17,7 +17,8 @@ export function whiteface(site: Site, castle: number[], station: number[]): void
       const long = Math.hypot(q[0] - p[0], q[1] - p[1]);
       for (let d = 0.6; d < long; d += 2) {
         const f = d / long;
-        solid.box(p[0] + (q[0] - p[0]) * f, p[1] + (q[1] - p[1]) * f, top - 0.2, top + 0.9, 1, 0.6, Math.atan2(q[1] - p[1], q[0] - p[0]), STONE);
+        solid.box(p[0] + (q[0] - p[0]) * f, p[1] + (q[1] - p[1]) * f, top - 0.2, top + 0.9, 1, 0.6,
+          Math.atan2(q[1] - p[1], q[0] - p[0]), STONE);
       }
     });
     // The round corner turret is drawn on the map as a bulge in the outline.
@@ -31,7 +32,8 @@ export function whiteface(site: Site, castle: number[], station: number[]): void
     const h = site.height(c);
     const grey = paint(0.46, 0.46, 0.45);
     solid.turned(0, 0, h - 4, [[3.9, 0], [3.9, 14], [4.5, 14.2], [4.5, 15], [0, 15]], grey, 24);
-    for (const up of [2.5, 5.5, 8.5]) for (let k = 0; k < 8; k++) solid.box(Math.cos(k * 0.785) * 3.85, Math.sin(k * 0.785) * 3.85, h + up, h + up + 1.3, 0.3, 1, k * 0.785, BLACK);
+    for (const up of [2.5, 5.5, 8.5]) for (let k = 0; k < 8; k++) solid.box(Math.cos(k * 0.785) * 3.85, Math.sin(k * 0.785) * 3.85, h + up,
+      h + up + 1.3, 0.3, 1, k * 0.785, BLACK);
     solid.turned(1.4, 0, h + 11, [[1.5, 0], [1.5, 2.2], [0, 3]], WHITE, 14);
     solid.beam(v(-1.5, h + 11, 0), v(-1.5, h + 20, 0), 0.16, STEEL);
   });

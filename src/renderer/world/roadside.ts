@@ -22,9 +22,11 @@ export function planSigns(course: Course): PlacedSign[] {
   if (course instanceof Roads) return course.edges.flatMap((_, k) => ([1, -1] as const).flatMap((way) => signsAlong(course, k, way)));
   const out: PlacedSign[] = [];
   const free = (d: number, room: number) => d > 60 && d < course.lapLength - 30 && out.every((s) => Math.abs(s.d - d) > room);
-  for (const r of course.file.roads ?? []) if (r.name && free(r.d + 25, 200)) out.push({ d: r.d + 25, sign: { kind: 'street', name: r.name } });
+  for (const r of course.file.roads ?? []) if (r.name
+    && free(r.d + 25, 200)) out.push({ d: r.d + 25, sign: { kind: 'street', name: r.name } });
   if (course.lapLength > 8000) {
-    for (let km = 5; km * 1000 < course.lapLength; km += 5) if (free(km * 1000, 20)) out.push({ d: km * 1000, sign: { kind: 'distance', km } });
+    for (let km = 5; km * 1000 < course.lapLength; km += 5) if (free(km * 1000, 20)) out.push({ d: km * 1000,
+      sign: { kind: 'distance', km } });
   }
   let calm = -Infinity; // a string of bends or a long hill gets one sign, not one for each
   let flat = -Infinity;
@@ -159,7 +161,8 @@ export class Roadside {
       const e = course.lane(d, way * (HALF + 2));
       const g = this.ground.sample(e.x, e.y);
       if (g.roadDistance < HALF + 1.2 || g.lake) continue;
-      const m = new THREE.Matrix4().makeRotationY(course.segmentHeading(d) + (way < 0 ? Math.PI : 0)).setPosition(e.x - wx, Math.max(g.height, e.z - 0.5), -(e.y - wy));
+      const m = new THREE.Matrix4().makeRotationY(course.segmentHeading(d) + (way < 0 ? Math.PI : 0)).setPosition(e.x - wx,
+        Math.max(g.height, e.z - 0.5), -(e.y - wy));
       const key = signKey(sign);
       let front = this.faces.get(key);
       if (!front) {
@@ -258,7 +261,8 @@ export class Roadside {
       const bx = end.x - dx * 1.5 + dy * 3.4;
       const by = end.y - dy * 1.5 - dx * 3.4;
       const g = this.ground.sample(bx, by);
-      if (g.roadDistance > HALF + 0.8) boxes.push(new THREE.Matrix4().makeRotationY(Math.atan2(dy, dx)).setPosition(bx - ox, Math.max(g.height, g.roadHeight - 0.35), -(by - oy)));
+      if (g.roadDistance > HALF + 0.8) boxes.push(new THREE.Matrix4().makeRotationY(Math.atan2(dy, dx)).setPosition(bx - ox,
+        Math.max(g.height, g.roadHeight - 0.35), -(by - oy)));
       if (hash(seed[0], seed[1]) < 0.45) continue;
       const mouth = drive.findLast((p) => this.ground.sample(p.x, p.y).roadDistance > HALF + 7.6);
       if (!mouth) continue;
@@ -272,7 +276,8 @@ export class Roadside {
           const a = this.ground.sample(x, y);
           const b = this.ground.sample(nx, ny);
           const blocked = [0, 0.5, 1].some((t) => paved.has(paveKey(x + (nx - x) * t, y + (ny - y) * t)));
-          if (blocked || a.lake || b.lake || b.roadDistance < HALF + 3 || Math.abs(a.height - b.height) > 1 || this.ground.forest(nx, ny, b.roadDistance) > 0.3) break;
+          if (blocked || a.lake || b.lake || b.roadDistance < HALF + 3 || Math.abs(a.height - b.height) > 1
+            || this.ground.forest(nx, ny, b.roadDistance) > 0.3) break;
           const q = new THREE.Quaternion().setFromAxisAngle(up, Math.atan2(ny - y, nx - x))
             .multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), Math.atan2(b.height - a.height, PIECE)));
           rails.push(new THREE.Matrix4().compose(new THREE.Vector3(x - ox, a.height, -(y - oy)), q, new THREE.Vector3(1, 1, 1)));
@@ -316,7 +321,8 @@ function colored(g: THREE.BufferGeometry, hex: number): THREE.BufferGeometry {
 
 /** Loose gravel with two wheel tracks, thinning out into the grass. */
 function driveMaterial(gravel: THREE.Texture, noise: THREE.Texture): THREE.MeshStandardMaterial {
-  const m = new THREE.MeshStandardMaterial({ roughness: 0.95, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 });
+  const m = new THREE.MeshStandardMaterial({ roughness: 0.95, transparent: true, depthWrite: false, polygonOffset: true,
+    polygonOffsetFactor: -2, polygonOffsetUnits: -4 });
   m.defines = { ...m.defines, USE_UV: '' };
   m.onBeforeCompile = (s) => {
     s.uniforms.tGravel = { value: gravel };

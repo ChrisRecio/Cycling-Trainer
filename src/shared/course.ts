@@ -79,7 +79,8 @@ export interface Trace extends Line { step: number; length: number }
  * lies along the line and `find` the piece of road at a distance, between the samples `lo` and `hi`.
  * `loop` is the length of a closed lap; any other road runs on straight past its ends.
  */
-export function rounded(line: Line, d: number, at: (i: number) => number, find: (d: number) => number, lo: number, hi: number, loop = 0): RoadPoint & { nx: number; ny: number } {
+export function rounded(line: Line, d: number, at: (i: number) => number, find: (d: number) => number, lo: number, hi: number,
+  loop = 0): RoadPoint & { nx: number; ny: number } {
   let x = 0, y = 0, z = 0, nx = 0, ny = 0;
   for (let u = -ROUNDED_OVER / 2; u < ROUNDED_OVER / 2 - 1e-6;) {
     // One straight piece at a time, from u to v.
@@ -148,7 +149,8 @@ export class Course {
     if (!(length > 100)) throw new Error('The course is too short to ride.');
     const n = Math.max(2, Math.round(length / 15) + 1);
     const step = length / (n - 1);
-    const degrees = { x: Float64Array.from(pts, (p) => p[0]), y: Float64Array.from(pts, (p) => p[1]), z: Float64Array.from(pts, (p) => p[2]), n: pts.length };
+    const degrees = { x: Float64Array.from(pts, (p) => p[0]), y: Float64Array.from(pts, (p) => p[1]),
+      z: Float64Array.from(pts, (p) => p[2]), n: pts.length };
     const line = evenly(degrees, cum, n, step);
     // Placed after the spacing: segment ids, and the times riders set on them, hang on the last digit.
     for (let i = 0; i < n; i++) [line.x[i], line.y[i]] = this.fromLonLat(line.x[i], line.y[i]);

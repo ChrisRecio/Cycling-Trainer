@@ -6,7 +6,9 @@ import { asRidden } from '../../shared/roads';
 import { pickSeason } from '../../shared/timeOfYear';
 import { pickWeather } from '../../shared/weather';
 import { CAMERAS, Cameras, type CameraChoice } from '../world/cameras';
-import { loadWorld, ownLook, World } from '../world/world';
+import { loadWorld } from '../world/loading';
+import { ownLook } from '../world/riders';
+import { World } from '../world/world';
 import { dot, drawProfile } from './charts';
 import { CLIP, makeClip } from './clip';
 import { fmt, h } from './dom';
@@ -64,7 +66,8 @@ export class Replay {
     const course = asRidden(scenery, ride);
     const { scene } = ride;
     const { riderKg, bikeKg, cda, crr } = settings;
-    const field = ride.race ? RaceTracks.of(ride, course, scene?.body ?? { riderKg, bikeKg, cda, crr }, scene?.drafting ?? settings.drafting) : null;
+    const field = ride.race ? RaceTracks.of(ride, course, scene?.body ?? { riderKg, bikeKg, cda, crr },
+      scene?.drafting ?? settings.drafting) : null;
     this.playback = new Playback(ride, course, field);
     this.cameras = new Cameras(this.playback);
     this.along = ridden(ride.samples.d, ride.startDistance);
@@ -77,7 +80,9 @@ export class Replay {
     });
     const jumps = moments(ride, this.playback.timer.segments, (v) => `${fmt.speed(v)} ${fmt.speedUnit()}`);
     const pick = (label: string, options: [number | string, string][], value: number | string, set: (v: string) => void) =>
-      h('label', {}, label, h('select', { onChange: (e: Event) => { const s = e.target as HTMLSelectElement; set(s.value); if (options[0][0] === '') s.value = ''; s.blur(); } }, // so the same moment can be chosen again
+      // so the same moment can be chosen again
+      h('label', {}, label,
+        h('select', { onChange: (e: Event) => { const s = e.target as HTMLSelectElement; set(s.value); if (options[0][0] === '') s.value = ''; s.blur(); } },
         ...options.map(([v, name]) => h('option', { value: v, selected: v === value }, name))));
     this.controls = h('div', { class: 'row' },
       this.playButton,
@@ -87,21 +92,29 @@ export class Replay {
         return b;
       })),
       pick('Speed', RATES.map((r) => [r, r === 0.5 ? 'Slow motion' : `${r}×`]), 1, (v) => { this.rate = this.cameras.rate = Number(v); }),
-      pick('Go to', [['', 'A moment…'], ...jumps.map((m, i): [number, string] => [i, `${m.name} (${fmt.time(m.time)})`])], '', (v) => { if (v) this.seek(jumps[Number(v)].time); }),
-      h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: true, onChange: (e: Event) => { this.numbers = (e.target as HTMLInputElement).checked; (e.target as HTMLElement).blur(); } }), 'Numbers'),
+      pick('Go to', [['', 'A moment…'], ...jumps.map((m, i): [number, string] => [i, `${m.name} (${fmt.time(m.time)})`])], '',
+        (v) => { if (v) this.seek(jumps[Number(v)].time); }),
+      h('label', { class: 'check' },
+        h('input', { type: 'checkbox', checked: true,
+        onChange: (e: Event) => { this.numbers = (e.target as HTMLInputElement).checked; (e.target as HTMLElement).blur(); } }), 'Numbers'),
       pick('Clip', LENGTHS.map((s) => [s, `Next ${s} seconds`]), this.clipLength, (v) => { this.clipLength = Number(v); }),
       h('button', { onClick: () => void this.saveClip() }, 'Save clip'),
       h('button', { onClick: () => this.close() }, 'Close'));
     this.el = h('section', { class: 'replay' },
       h('div', { class: 'picture' }, this.host, this.overlay),
-      h('div', { class: 'replay-bar' }, h('div', { class: 'replay-line' }, h('div', {}, this.profile, this.slider), this.clock), this.controls, this.saving, this.note,
-        ride.race && !field ? h('p', { class: 'small' }, 'The riders you raced cannot be shown, because this ride does not hold enough to place them exactly.') : null));
+      h('div', { class: 'replay-bar' }, h('div', { class: 'replay-line' }, h('div', {}, this.profile, this.slider), this.clock),
+        this.controls, this.saving, this.note,
+        ride.race && !field ? h('p', { class: 'small' },
+          'The riders you raced cannot be shown, because this ride does not hold enough to place them exactly.') : null));
     // After a click the keys belong to the replay again, so Space does not press the same button.
     this.controls.addEventListener('click', (e) => { if (e.detail && e.target instanceof HTMLButtonElement) e.target.blur(); });
     this.el.style.visibility = 'hidden'; // until there is something to see
     document.body.append(this.el);
-    this.world = new World(scenery, this.playback, this.host, assets, settings.graphics, ownLook(settings),
-      scene?.weather ?? pickWeather(settings.weather), scene?.season ?? pickSeason(settings.timeOfYear, scenery.file.points[0][1], new Date(ride.startedAt)));
+    this.world = new World(scenery, this.playback, this.host, assets, {
+      mine: ownLook(settings), detail: settings.graphics,
+      weather: scene?.weather ?? pickWeather(settings.weather),
+      season: scene?.season ?? pickSeason(settings.timeOfYear, scenery.file.points[0][1], new Date(ride.startedAt)),
+    });
     this.world.director = this.cameras;
     this.film('auto');
   }
@@ -131,7 +144,8 @@ export class Replay {
     this.world.render(this.playback, dt, real);
     const { clientWidth: w, clientHeight: tall } = this.host;
     const k = window.devicePixelRatio;
-    if (this.overlay.width !== Math.round(w * k) || this.overlay.height !== Math.round(tall * k)) Object.assign(this.overlay, { width: Math.round(w * k), height: Math.round(tall * k) });
+    if (this.overlay.width !== Math.round(w * k) || this.overlay.height !== Math.round(tall * k)) Object.assign(this.overlay,
+      { width: Math.round(w * k), height: Math.round(tall * k) });
     const g = this.overlay.getContext('2d')!;
     g.clearRect(0, 0, this.overlay.width, this.overlay.height);
     if (this.numbers) this.drawNumbers(g);
@@ -145,7 +159,8 @@ export class Replay {
     const u = Math.min(g.canvas.height / 1080, g.canvas.width / 1500);
     const cells: [string, string, string][] = [
       [String(Math.round(n.power)), 'watts', '#ffc22e'], [n.hr ? String(Math.round(n.hr)) : '--', 'bpm', '#ff8f77'],
-      [fmt.speed(n.speed), fmt.speedUnit(), '#edf3ea'], [fmt.pct(n.grade), 'gradient', '#edf3ea'], [fmt.time(this.playback.time), 'time', '#edf3ea'],
+      [fmt.speed(n.speed), fmt.speedUnit(), '#edf3ea'], [fmt.pct(n.grade), 'gradient', '#edf3ea'],
+        [fmt.time(this.playback.time), 'time', '#edf3ea'],
     ];
     const wide = 190 * u;
     const [x, y, tall] = [40 * u, g.canvas.height - 150 * u, 110 * u];
@@ -166,7 +181,9 @@ export class Replay {
 
   private drawBar(): void {
     this.barAt = performance.now();
-    if (document.activeElement !== this.slider || !this.slider.matches(':active')) this.showPlace(interpolate([0, ...this.playback.ride.samples.t], [0, ...this.along], this.playback.time), true);
+    if (document.activeElement !== this.slider
+      || !this.slider.matches(':active')) this.showPlace(interpolate([0, ...this.playback.ride.samples.t], [0, ...this.along],
+      this.playback.time), true);
   }
 
   private showPlace(metres: number, live = false): void {
@@ -174,9 +191,11 @@ export class Replay {
     const { ride } = this;
     const { course } = this.playback;
     const end = this.along.at(-1)!;
-    const at = drawProfile(this.profile, { lapLength: Infinity, elevation: (d) => course.elevation(interpolate(this.along, ride.samples.d, d)) }, 0, end);
+    const at = drawProfile(this.profile, { lapLength: Infinity,
+      elevation: (d) => course.elevation(interpolate(this.along, ride.samples.d, d)) }, 0, end);
     dot(this.profile.getContext('2d')!, at(Math.min(metres, end - 0.02)), 5, '#ffc22e');
-    this.clock.textContent = `${fmt.time(live ? this.playback.time : timeAt(ride, this.along, metres))} of ${fmt.time(this.playback.length)}`;
+    this.clock.textContent = `${fmt.time(live ? this.playback.time
+      : timeAt(ride, this.along, metres))} of ${fmt.time(this.playback.length)}`;
   }
 
   film(id: CameraChoice): void {
@@ -205,9 +224,11 @@ export class Replay {
   private key = (e: KeyboardEvent): void => {
     if (e.target instanceof HTMLSelectElement) return;
     if (e.key === 'Escape') { if (this.clip) this.clip.cancelled = true; else this.close(); } else if (this.clip || e.ctrlKey) return;
-    else if (e.key === ' ') { if (e.target instanceof HTMLButtonElement || (e.target as HTMLInputElement).type === 'checkbox') return; this.toggle(); }
+    else if (e.key === ' ') { if (e.target instanceof HTMLButtonElement
+      || (e.target as HTMLInputElement).type === 'checkbox') return; this.toggle(); }
     else if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') this.seek(this.playback.time + (e.key === 'ArrowLeft' ? -SKIP : SKIP));
-    else if (e.key.toLowerCase() === 'c') this.film(CAMERAS[(CAMERAS.findIndex((x) => x.id === this.cameras.choice) + 1) % CAMERAS.length].id);
+    else if (e.key.toLowerCase() === 'c') this.film(CAMERAS[(CAMERAS.findIndex((x) => x.id === this.cameras.choice)
+      + 1) % CAMERAS.length].id);
     else if (e.key.toLowerCase() === 'h') this.el.classList.toggle('bare');
     else return;
     e.preventDefault();
@@ -245,7 +266,8 @@ export class Replay {
       }, () => clip.cancelled);
       if (video) {
         await window.api.saveClip(video, this.ride.courseName);
-        this.say('Clip saved in your Videos folder, under Cycling Trainer.', h('button', { onClick: () => void window.api.showClips().catch((e: Error) => this.say(e.message)) }, 'Open folder'));
+        this.say('Clip saved in your Videos folder, under Cycling Trainer.',
+          h('button', { onClick: () => void window.api.showClips().catch((e: Error) => this.say(e.message)) }, 'Open folder'));
       } else this.say('The clip was not saved.');
     } catch (e) { this.say(`The clip could not be saved: ${(e as Error).message}`); }
     this.clip = null;

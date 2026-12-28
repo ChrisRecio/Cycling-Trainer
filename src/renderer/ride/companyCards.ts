@@ -34,7 +34,8 @@ export class CompanyCards {
       this.say.toast(`${b.name} attacks`);
       this.say.say({ kind: 'race', text: `${b.name} attacks.` });
     }
-    this.race.replaceChildren(h('strong', {}, `Race: ${fmt.place(place!)} of ${race.bots.length + 1}`), h('span', {}, this.raceText(race, distance)));
+    this.race.replaceChildren(h('strong', {}, `Race: ${fmt.place(place!)} of ${race.bots.length + 1}`),
+      h('span', {}, this.raceText(race, distance)));
   }
 
   private raceText(race: NonNullable<RideSession['race']>, distance: number): string {

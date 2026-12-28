@@ -42,7 +42,8 @@ const PHASES: Record<RaceKind, { base: Week[]; build: Week[]; race: Week[]; tape
       week('Race effort', 'long-course-hills', 'endurance-60', 'long-course-3x35'),
       week('Race effort', 'sweet-spot-2x20', 'endurance-60', 'long-course-3x35'),
     ],
-    taper: [week('Lighter', 'sweet-spot-3x10', 'endurance-45', 'long-course-4x15'), week('Lighter still', 'tempo-3x8', 'recovery-30', 'endurance-60')],
+    taper: [week('Lighter', 'sweet-spot-3x10', 'endurance-45', 'long-course-4x15'),
+      week('Lighter still', 'tempo-3x8', 'recovery-30', 'endurance-60')],
   },
   half: {
     base: [
@@ -84,7 +85,8 @@ const PHASES: Record<RaceKind, { base: Week[]; build: Week[]; race: Week[]; tape
 const EASY_WEEK = week('Easy week and test', 'recovery-30', 'endurance-45', 'ftp-ramp');
 
 /** `n` of these weeks in order, spread evenly from first to last. A single one is the first: little time is no reason to start hard. */
-const pick = (from: Week[], n: number): Week[] => Array.from({ length: n }, (_, i) => from[n === 1 ? 0 : Math.round((i * (from.length - 1)) / (n - 1))]);
+const pick = (from: Week[], n: number): Week[] =>
+  Array.from({ length: n }, (_, i) => from[n === 1 ? 0 : Math.round((i * (from.length - 1)) / (n - 1))]);
 
 /** The first Monday a plan can start on: this week's if all its riding days are still ahead. */
 const firstMonday = (weekdays: number[], today: string): string => {
@@ -94,7 +96,8 @@ const firstMonday = (weekdays: number[], today: string): string => {
 const daysBetween = (a: string, b: string) => Math.round((dateOf(b).getTime() - dateOf(a).getTime()) / 86400_000);
 
 /** Weeks from the first possible start to the race, race week included. */
-export const weeksUntil = (date: string, weekdays: number[], today: string): number => Math.floor(daysBetween(firstMonday(weekdays, today), date) / 7) + 1;
+export const weeksUntil = (date: string, weekdays: number[], today: string): number =>
+  Math.floor(daysBetween(firstMonday(weekdays, today), date) / 7) + 1;
 
 /** The plan for a race, or null when there is too little time. `tested` says the FTP is recent enough to skip a first test. */
 export function buildRacePlan(race: Omit<Race, 'start'>, weekdays: number[], today: string, tested: boolean): PlanProgress | null {
@@ -112,7 +115,8 @@ export function buildRacePlan(race: Omit<Race, 'start'>, weekdays: number[], tod
   const middle = Math.round((hard - last) * 0.45);
   const weeks = [...pick(phases.base, hard - last - middle), ...pick(phases.build, middle), ...pick(phases.race, last)];
   const plan: Week[] = Array.from({ length: training }, (_, i) => (easy(i) ? EASY_WEEK : weeks.shift()!));
-  if (!tested && training > 1) plan[0] = { focus: `Test and ${plan[0].focus.toLowerCase()}`, rides: ['ftp-ramp', ...plan[0].rides.slice(1)] };
+  if (!tested && training > 1) plan[0] = { focus: `Test and ${plan[0].focus.toLowerCase()}`,
+    rides: ['ftp-ramp', ...plan[0].rides.slice(1)] };
   plan.push(...phases.taper.slice(-taper));
 
   const monday = mondayOf(race.date);
@@ -134,11 +138,13 @@ export function layOutRace(p: PlanProgress, weekdays: number[], today: string): 
     const raceWeek = i === weeks.length - 1;
     const left = w.rides.map((_, j) => rideKey(i, j)).filter(open);
     if (raceWeek) {
-      w.rides.forEach((_, j) => { if (left.includes(rideKey(i, j))) days[rideKey(i, j)] = addDays(date, j === w.rides.length - 1 ? -1 : -4); });
+      w.rides.forEach((_, j) => { if (left.includes(rideKey(i, j))) days[rideKey(i, j)] = addDays(date,
+        j === w.rides.length - 1 ? -1 : -4); });
       return;
     }
     const taken = w.rides.map((_, j) => rideKey(i, j)).filter((k) => p.done.includes(k)).map((k) => days[k]);
-    const free = [...weekdays].sort().map((d) => addDays(start, i * 7 + d)).filter((d) => d >= today && d < addDays(date, -1) && !taken.includes(d));
+    const free = [...weekdays].sort().map((d) => addDays(start, i * 7 + d)).filter((d) => d >= today && d < addDays(date, -1)
+      && !taken.includes(d));
     // With fewer days than rides, the last rides of the week keep their place: the long one matters most.
     const kept = free.length < left.length ? left.slice(left.length - free.length) : left;
     kept.forEach((k, n) => { days[k] = free[n]; });

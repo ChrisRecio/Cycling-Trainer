@@ -7,7 +7,7 @@ import type { Fuel } from '../../shared/rehearsal';
 import type { Ride } from '../../shared/rides';
 import type { RideSession } from '../../shared/session';
 import type { Devices } from '../devices';
-import type { WorldAssets } from '../world/world';
+import type { WorldAssets } from '../world/loading';
 
 export interface RideScreenOptions {
   session: RideSession;

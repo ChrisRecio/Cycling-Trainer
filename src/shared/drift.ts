@@ -76,12 +76,14 @@ export function heartDrift(ride: Pick<Ride, 'samples' | 'finish' | 'ftp'>): Drif
 
 /** Up to 5% is the usual mark of good endurance for the effort and length of the ride. */
 export const DRIFT_STEADY = 0.05;
-export const driftLevel = (drift: number): 'steady' | 'some' | 'much' => (drift <= DRIFT_STEADY ? 'steady' : drift <= 0.1 ? 'some' : 'much');
+export const driftLevel = (drift: number): 'steady' | 'some' | 'much' =>
+  (drift <= DRIFT_STEADY ? 'steady' : drift <= 0.1 ? 'some' : 'much');
 
 export interface DriftPoint { startedAt: string; drift: number; seconds: number; halves: [DriftHalf, DriftHalf] }
 
 /** The readings of the last half year, oldest first. Try-outs without a trainer do not count. */
-export function driftHistory(rides: { startedAt: string; demo: boolean; drift?: DriftReading }[], now = new Date(), days = 182): DriftPoint[] {
+export function driftHistory(rides: { startedAt: string; demo: boolean; drift?: DriftReading }[], now = new Date(),
+  days = 182): DriftPoint[] {
   const since = now.getTime() - days * 86400_000;
   return rides.flatMap(({ startedAt, demo, drift: r }) => (!demo && r?.ok && Date.parse(startedAt) >= since
     ? [{ startedAt, drift: r.drift, seconds: r.seconds, halves: r.halves }] : []))

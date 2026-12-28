@@ -65,7 +65,8 @@ const nameOf = (s: Segment) => (/^(Climb|Sprint) at /.test(s.name) ? s.name.spli
 
 const DIRECTION = { left: 'left', straight: 'straight on', right: 'right' };
 /** The town is said only when two ways have the same road name. */
-const wayOf = (w: Way, ways: Way[]) => `${DIRECTION[w.side]}, ${w.name}${w.towards && ways.some((o) => o !== w && o.name === w.name) ? ` towards ${w.towards}` : ''}`;
+const wayOf = (w: Way, ways: Way[]) =>
+  `${DIRECTION[w.side]}, ${w.name}${w.towards && ways.some((o) => o !== w && o.name === w.name) ? ` towards ${w.towards}` : ''}`;
 
 /* ---------- when to say it ---------- */
 
@@ -145,21 +146,24 @@ export class Announcer {
       const { segment } = active;
       const left = active.lap * course.lapLength + segment.end - distance;
       const near = imperial ? 804.672 : 1000;
-      if (segment.kind !== 'climb' || segment.end - segment.start < LONG_CLIMB || left > near || !this.once(`top ${segment.id} ${active.startedAt}`)) return [];
+      if (segment.kind !== 'climb' || segment.end - segment.start < LONG_CLIMB || left > near
+        || !this.once(`top ${segment.id} ${active.startedAt}`)) return [];
       return [{ kind: 'climbs', text: `${imperial ? 'Half a mile' : '1 kilometre'} to the top.` }];
     }
     const next = timer.next(distance, session.finish);
     if (!next || next.distance > Math.max(CLIMB.metres, CLIMB.seconds * session.speed)) return [];
     const { segment } = next;
     if (!this.once(`ahead ${segment.id} ${Math.round((distance + next.distance) / 10)}`)) return [];
-    const size = segment.kind === 'climb' ? ` ${sayDistance(segment.end - segment.start, imperial)} at ${plain(segment.avgGrade * 100)} percent.` : '';
+    const size = segment.kind === 'climb'
+      ? ` ${sayDistance(segment.end - segment.start, imperial)} at ${plain(segment.avgGrade * 100)} percent.` : '';
     return [{ kind: 'climbs', text: `${nameOf(segment)} in ${sayDistance(next.distance, imperial)}.${size}` }];
   }
 
   /** A climb or sprint was finished. `best` is the fastest time before this one. */
   effort(segment: Segment, seconds: number, best: number | undefined): Cue[] {
     if (this.held) return [];
-    const compared = best === undefined ? '' : seconds < best ? ' Your best yet.' : ` ${sayTime(Math.max(1, seconds - best))} off your best.`;
+    const compared = best === undefined ? '' : seconds < best ? ' Your best yet.'
+      : ` ${sayTime(Math.max(1, seconds - best))} off your best.`;
     return [{ kind: 'climbs', text: `${segment.kind === 'climb' ? 'Climb' : 'Sprint'} done in ${sayTime(seconds)}.${compared}` }];
   }
 
@@ -197,7 +201,8 @@ export class Announcer {
     this.raceAt = time;
     const lead = session.ghost.lead(time, session.distance);
     if (lead === null) return [];
-    return [{ kind: 'race', text: Math.abs(lead) < 1 ? 'Level with your past ride.' : `${sayTime(Math.abs(lead))} ${lead > 0 ? 'ahead of' : 'behind'} your past ride.` }];
+    return [{ kind: 'race', text: Math.abs(lead) < 1 ? 'Level with your past ride.'
+      : `${sayTime(Math.abs(lead))} ${lead > 0 ? 'ahead of' : 'behind'} your past ride.` }];
   }
 
   private standing(): string {
@@ -208,7 +213,8 @@ export class Announcer {
   /** The riders just ahead and just behind, in seconds at your own speed. */
   private gaps(): string {
     const { race, distance, speed } = this.session;
-    const by = race!.bots.filter((b) => !b.finished).map((b) => ({ name: b.name, gap: b.d - distance })).sort((a, b) => Math.abs(a.gap) - Math.abs(b.gap));
+    const by = race!.bots.filter((b) => !b.finished).map((b) => ({ name: b.name, gap: b.d - distance })).sort((a, b) =>
+      Math.abs(a.gap) - Math.abs(b.gap));
     const say = (r: { name: string; gap: number } | undefined, where: string) => {
       if (!r) return '';
       const seconds = Math.round(Math.abs(r.gap) / Math.max(3, speed));
@@ -233,6 +239,8 @@ export class Announcer {
     if (!this.once(`junction ${at}`)) return [];
     this.toldWay = way;
     const others = ways.filter((w) => w !== taken).map((w) => `${wayOf(w, ways)}${w.deadEnd ? ', a dead end' : ''}`);
-    return [{ kind: 'junctions', text: `Junction in ${sayDistance(junction.distance, this.imperial)}. You are going ${way}. ${others.length ? `Or ${others.join('. Or ')}.` : ''}`.trim() }];
+    return [{ kind: 'junctions',
+      text: `Junction in ${sayDistance(junction.distance, this.imperial)}. You are going ${way}. ${others.length
+      ? `Or ${others.join('. Or ')}.` : ''}`.trim() }];
   }
 }

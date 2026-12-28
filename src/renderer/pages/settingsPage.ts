@@ -45,7 +45,8 @@ export class SettingsPage implements Page {
         note('About 0.32 with hands on the hoods and 0.25 on aero bars. This matters most on flat roads.')),
       h('div', {}, numberField('Rolling resistance (Crr)', settings.crr, 0.002, 0.012, (v) => void save({ crr: v }), 0.0005),
         note('About 0.005 for road tyres on ordinary asphalt and 0.004 on very smooth roads.')),
-      checkField('Draft behind simulated riders, which makes you faster for the same power', settings.drafting, (drafting) => void save({ drafting })));
+      checkField('Draft behind simulated riders, which makes you faster for the same power', settings.drafting,
+        (drafting) => void save({ drafting })));
   }
 
   private numbersGroup(): HTMLElement {
@@ -60,7 +61,8 @@ export class SettingsPage implements Page {
     const { settings, save } = app;
     return group('Sound',
       percentField('Everything', settings.loudness, (v) => void save({ loudness: v })),
-      ...VOLUMES.map(({ id, name }) => percentField(name, settings.volumes[id], (v) => void save({ volumes: { ...app.settings.volumes, [id]: v } }))),
+      ...VOLUMES.map(({ id, name }) => percentField(name, settings.volumes[id],
+        (v) => void save({ volumes: { ...app.settings.volumes, [id]: v } }))),
       checkField('Play a chime for segments and workout steps', settings.sound, (sound) => void save({ sound })));
   }
 
@@ -79,19 +81,22 @@ export class SettingsPage implements Page {
           + 'Add one in the Windows settings, under Time and language, Speech.'),
       percentField('Voice loudness', voice.loudness, (v) => set({ loudness: v })),
       ...(now ? [selectField('Speaker', voices.map((v) => ({ id: v.name, name: v.name })), now.name, (name) => set({ name }))] : []),
-      ...CUES.map(({ id, name }) => checkField(name, !voice.off.includes(id), (on) => set({ off: toggled(app.settings.voice.off, id, !on) }))),
+      ...CUES.map(({ id, name }) => checkField(name, !voice.off.includes(id),
+        (on) => set({ off: toggled(app.settings.voice.off, id, !on) }))),
       ...(now ? [h('div', {}, h('button', { onClick: hear }, 'Hear the voice'))] : []));
   }
 
   private pictureGroup(): HTMLElement {
     const { rides, settings, save } = this.app;
     const last = rides.find((r) => r.picture)?.picture;
-    const field = selectField<Settings['graphics']>('Graphics', [{ id: 'full', name: 'Full detail' }, { id: 'light', name: 'Lighter, for slower PCs' }],
+    const field = selectField<Settings['graphics']>('Graphics',
+      [{ id: 'full', name: 'Full detail' }, { id: 'light', name: 'Lighter, for slower PCs' }],
       settings.graphics, (graphics) => void save({ graphics }));
     field.append(note('The ride draws less by itself when your graphics card gets too busy, and more again when it has room.'));
     if (last) field.append(note(`Last ride. ${pictureText(last)}`));
     return group('Picture', field,
-      h('div', {}, h('button', { onClick: () => { window.api.showPhotos().catch(() => notice('The folder could not be opened.')); } }, 'Show my ride photos')),
+      h('div', {}, h('button', { onClick: () => { window.api.showPhotos().catch(() => notice('The folder could not be opened.')); } },
+        'Show my ride photos')),
       note('Press P during a ride to take one.'));
   }
 
@@ -101,7 +106,8 @@ export class SettingsPage implements Page {
     const key = h('input', { type: 'password', autocomplete: 'off', placeholder: 'github_pat_…', value: this.typedKey,
       onInput: () => { this.typedKey = key.value; } });
     const saveKey = () => {
-      window.api.setUpdateKey(key.value).then(() => { this.typedKey = ''; }).catch((e: Error) => notice(e.message.replace(/^.*?Error: /, '')));
+      window.api.setUpdateKey(key.value).then(() => { this.typedKey = ''; }).catch((e: Error) =>
+        notice(e.message.replace(/^.*?Error: /, '')));
     };
     return group(`Version ${window.api.version}`,
       h('p', { class: update.state === 'error' ? 'status lost' : 'status' }, updateText(update)),

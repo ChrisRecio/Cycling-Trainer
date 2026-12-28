@@ -25,7 +25,8 @@ export function golden(site: Site, museum: number[]): void {
   const town = site.at(-105.2211, 39.7555);
   const far = Math.hypot(town[0] - peak[0], town[1] - peak[1]);
   const u: Point = [(town[0] - peak[0]) / far, (town[1] - peak[1]) / far];
-  const fall = (t: number) => site.height([peak[0] + u[0] * (t - 25), peak[1] + u[1] * (t - 25)]) - site.height([peak[0] + u[0] * (t + 25), peak[1] + u[1] * (t + 25)]);
+  const fall = (t: number) => site.height([peak[0] + u[0] * (t - 25), peak[1] + u[1] * (t - 25)])
+    - site.height([peak[0] + u[0] * (t + 25), peak[1] + u[1] * (t + 25)]);
   let out = 60;
   for (let t = 60; t < 700; t += 10) if (fall(t) > fall(out)) out = t;
   const c: Point = [peak[0] + u[0] * out, peak[1] + u[1] * out];
@@ -46,7 +47,8 @@ export function golden(site: Site, museum: number[]): void {
   });
   site.ground.clear(c, 30);
   site.glimpse(c, 1500, 6);
-  masts(site, [[-105.2442089, 39.7203202, 90], [-105.2378137, 39.7291572, 75], [-105.2360875, 39.7289151, 60], [-105.2349339, 39.7300867, 110], [-105.2358743, 39.7326294, 70], [-105.2372603, 39.7331264, 55]]);
+  masts(site, [[-105.2442089, 39.7203202, 90], [-105.2378137, 39.7291572, 75], [-105.2360875, 39.7289151, 60],
+    [-105.2349339, 39.7300867, 110], [-105.2358743, 39.7326294, 70], [-105.2372603, 39.7331264, 55]]);
   const outline = site.local(museum);
   site.place(outline[0], 4000, ({ walls, local }) => { site.building(walls, local, outline, 5, TIMBER, SLATE, 0.4, 2.5); });
 }
@@ -65,7 +67,8 @@ export function kona(site: Site, church: number[]): void {
     const base = top - 7;
     solid.box(sx, sy, base - 2, base + 15, 5, 5, 0.3, lava);
     solid.box(sx, sy, base + 15, base + 21, 4.2, 4.2, 0.3, WHITE);
-    for (let k = 0; k < 4; k++) solid.box(sx + Math.cos(0.3 + k * 1.571) * 2.1, sy + Math.sin(0.3 + k * 1.571) * 2.1, base + 16.5, base + 19.5, 0.2, 1.4, 0.3 + k * 1.571, BLACK);
+    for (let k = 0; k < 4; k++) solid.box(sx + Math.cos(0.3 + k * 1.571) * 2.1, sy + Math.sin(0.3 + k * 1.571) * 2.1, base + 16.5,
+      base + 19.5, 0.2, 1.4, 0.3 + k * 1.571, BLACK);
     solid.turned(sx, sy, base + 21, [[2.7, 0], [1.5, 3], [0, 13]], WHITE, 8);
   });
 }

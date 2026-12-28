@@ -47,7 +47,8 @@ export function parseErg(text: string, kind: 'erg' | 'mrc', fallbackName: string
 /* ---------- .fit: steps as Garmin devices keep them ---------- */
 
 const MSG = { workout: 26, step: 27 };
-const STEP = { duration: 1, length: 2, targetKind: 3, target: 4, low: 5, high: 6, targetKind2: 19, target2: 20, low2: 21, high2: 22, index: 254 };
+const STEP = { duration: 1, length: 2, targetKind: 3, target: 4, low: 5, high: 6, targetKind2: 19, target2: 20, low2: 21, high2: 22,
+  index: 254 };
 const TIMES = [0, 28, 31];
 const UNTIL_LAP = 5;
 const REPEAT = 6;
@@ -89,7 +90,8 @@ export function parseFitWorkout(bytes: Uint8Array, fallbackName: string, id: str
   const text = (v: number | string | undefined) => (typeof v === 'string' ? v : '');
   return build(pieces, {
     id, name: text(about.get(8)) || fallbackName,
-    description: [text(about.get(17)), untilLap ? 'Steps that ended when you pressed the lap button are 5 minutes long here.' : ''].filter(Boolean).join(' '),
+    description: [text(about.get(17)), untilLap ? 'Steps that ended when you pressed the lap button are 5 minutes long here.'
+      : ''].filter(Boolean).join(' '),
   });
 
   function targetOf(f: Map<number, number | string>): Target | null {
@@ -107,7 +109,8 @@ export function parseFitWorkout(bytes: Uint8Array, fallbackName: string, id: str
       const watts = low > 1000;
       return { unit: watts ? 'watts' : 'ftp', value: Math.round((low + high) / 2) - (watts ? 1000 : 0) };
     }
-    if (!NO_TARGET.includes(num(f, STEP.targetKind) ?? 2)) throw new Error('A step in this file aims for heart rate or speed instead of power.');
+    if (!NO_TARGET.includes(num(f,
+      STEP.targetKind) ?? 2)) throw new Error('A step in this file aims for heart rate or speed instead of power.');
     return null;
   }
 }

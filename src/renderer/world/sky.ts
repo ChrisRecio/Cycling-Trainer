@@ -103,11 +103,13 @@ export let light: Light = DAY;
 export function setWeather(w: Weather): void {
   const l = LIGHTS[w];
   const { grade } = l;
-  light = { ...l, grade: { ...grade, highlights: grade.highlights.clone().multiply(look.warm), saturation: grade.saturation * look.saturation } };
+  light = { ...l, grade: { ...grade, highlights: grade.highlights.clone().multiply(look.warm),
+    saturation: grade.saturation * look.saturation } };
   if (!snowy() || look.snowLine > 0) return;
   // Snow throws the light about, and a wet sky brings more of it.
   light.exposure *= 0.8;
-  if (l.wet) light = { ...light, wet: 0, snowing: true, haze: c(0.6, 0.64, 0.69), hazeLength: 620, hazeSun: c(0.62, 0.66, 0.7), zenith: c(0.44, 0.47, 0.51), rim: c(0.62, 0.65, 0.68), cloudLit: c(0.95, 0.98, 1.02), cloudShade: c(0.42, 0.45, 0.49), sunPower: 0.45 };
+  if (l.wet) light = { ...light, wet: 0, snowing: true, haze: c(0.6, 0.64, 0.69), hazeLength: 620, hazeSun: c(0.62, 0.66, 0.7),
+    zenith: c(0.44, 0.47, 0.51), rim: c(0.62, 0.65, 0.68), cloudLit: c(0.95, 0.98, 1.02), cloudShade: c(0.42, 0.45, 0.49), sunPower: 0.45 };
 }
 
 export const glsl = (c: THREE.Color | THREE.Vector3) => `vec3(${c.toArray().map((v) => v.toFixed(5)).join(', ')})`;

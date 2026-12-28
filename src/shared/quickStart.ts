@@ -32,7 +32,8 @@ export function lastSetup(rides: PastRide[], courses: Course[]): RideSetup | nul
   // The route may have been imported again since, and be shorter now.
   const inside = course.endless || (ride.startDistance <= end - SHORTEST && (ride.finishDistance ?? 0) <= end);
   return {
-    course, laps, start: inside && !course.endless ? ride.startDistance : 0, finish: (inside && !course.endless && ride.finishDistance) || null,
+    course, laps, start: inside && !course.endless ? ride.startDistance : 0,
+      finish: (inside && !course.endless && ride.finishDistance) || null,
     race: ride.race?.level ?? '', pacing: ride.pacing?.effort ?? 0, rehearse: !!ride.pacing?.fuel,
     ...(course instanceof Roads ? setOffAs(course, ride.route) : { place: 0, way: 0 }),
   };

@@ -33,7 +33,8 @@ export function calibrate({ devices, render }: App): void {
     close.textContent = c.over ? 'Close' : 'Cancel';
   };
   const begin = () => { devices.calibrate().catch(() => {}).finally(show); };
-  const d = openDialog({ class: 'calibration' }, h('h2', {}, 'Calibrate the trainer'), speed, text, h('div', { class: 'row' }, again, close));
+  const d = openDialog({ class: 'calibration' }, h('h2', {}, 'Calibrate the trainer'), speed, text,
+    h('div', { class: 'row' }, again, close));
   const timer = setInterval(show, 200);
   d.addEventListener('close', () => {
     clearInterval(timer);

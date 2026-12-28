@@ -27,7 +27,8 @@ export class Site {
   readonly groups: THREE.Group[] = [];
   readonly road: Point[] = [];
   readonly wire = new THREE.LineBasicMaterial({ color: 0x24282b });
-  private readonly plain = tall(snowcapped(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85, side: THREE.DoubleSide }), 0.95));
+  private readonly plain = tall(snowcapped(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85, side: THREE.DoubleSide }),
+    0.95));
   private readonly walls = facade();
 
   constructor(readonly course: Course, readonly ground: Ground) {
@@ -62,7 +63,8 @@ export class Site {
     for (let k = 0; k < Math.min(spots, from.length); k++) {
       const [x, y] = from[Math.floor(((k + 0.5) / spots) * from.length)];
       const away = Math.hypot(p[0] - x, p[1] - y);
-      for (let t = 12; t < Math.min(away, 190); t += 12) this.ground.clear([x + ((p[0] - x) * t) / away, y + ((p[1] - y) * t) / away], 9 + t * 0.09);
+      for (let t = 12; t < Math.min(away, 190); t += 12) this.ground.clear([x + ((p[0] - x) * t) / away, y + ((p[1] - y) * t) / away],
+        9 + t * 0.09);
     }
   }
 
@@ -94,12 +96,14 @@ export class Site {
   beside(outline: Point[], gap: number): Point[] {
     const [ux, uy] = this.facing(middle(outline));
     let out = outline;
-    for (let k = 0; k < 40 && out.some((p) => this.ground.sample(...p).roadDistance < gap); k++) out = out.map(([x, y]): Point => [x - ux, y - uy]);
+    for (let k = 0; k < 40 && out.some((p) => this.ground.sample(...p).roadDistance < gap); k++) out = out.map(([x, y]): Point =>
+      [x - ux, y - uy]);
     return out;
   }
 
   /** A plain building on its real outline. */
-  building(to: Solid, local: (p: Point) => Point, outline: Point[], tall: number, wall: THREE.Color, roof: THREE.Color, panes: number, rise: number): number {
+  building(to: Solid, local: (p: Point) => Point, outline: Point[], tall: number, wall: THREE.Color, roof: THREE.Color, panes: number,
+    rise: number): number {
     const [low, high] = this.under(outline);
     to.prism(outline.map(local), low - 4, high + tall, wall, { panes, roof, rise, run: 4 });
     this.ground.clear(middle(outline), Math.sqrt(Math.abs(area(outline))) * 0.8 + 3);
@@ -117,7 +121,8 @@ export class Site {
 
   dispose(): void {
     for (const g of this.groups) {
-      g.traverse((o) => { if (o instanceof THREE.Mesh || o instanceof THREE.LineSegments) (o.geometry as THREE.BufferGeometry).dispose(); });
+      g.traverse((o) => { if (o instanceof THREE.Mesh
+        || o instanceof THREE.LineSegments) (o.geometry as THREE.BufferGeometry).dispose(); });
     }
     for (const m of [this.plain, this.walls, this.wire]) m.dispose();
   }

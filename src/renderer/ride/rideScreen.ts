@@ -13,7 +13,9 @@ import type { Link } from '../devices';
 import { fmt, h } from '../ui/dom';
 import { RideSound } from '../ui/sound';
 import { Voice } from '../ui/voice';
-import { LANE, ownLook, World } from '../world/world';
+import { ownLook } from '../world/riders';
+import { LANE } from '../world/shown';
+import { World } from '../world/world';
 import { Backup } from './backup';
 import { CompanyCards } from './companyCards';
 import { DemoRider } from './demoRider';
@@ -31,7 +33,10 @@ import { WorkoutCard } from './workoutCard';
 const MAX_STEP = 0.1;
 const HINTS_FOR = 40; // seconds of riding before the list of keys goes away
 const TOAST_FOR = 7000; // ms
-/** Shortest time between drawn frames, ms. A 60 Hz screen draws every frame; a 144 Hz one every second frame, so the graphics card can rest. */
+/**
+ * Shortest time between drawn frames, ms. A 60 Hz screen draws every frame; a 144 Hz one every second frame, so the
+ * graphics card can rest.
+ */
 const FRAME_GAP = 13;
 /** The same while paused, when nothing moves. */
 const PAUSED_GAP = 500;
@@ -106,8 +111,10 @@ export class RideScreen implements Feedback {
     this.el = this.layout(host);
     this.el.style.visibility = 'hidden'; // until there is something to see
     document.body.append(this.el);
-    this.world = new World(scenery, session, host, o.assets, settings.graphics, ownLook(settings),
-      pickWeather(settings.weather), pickSeason(settings.timeOfYear, scenery.file.points[0][1]));
+    this.world = new World(scenery, session, host, o.assets, {
+      mine: ownLook(settings), detail: settings.graphics,
+      weather: pickWeather(settings.weather), season: pickSeason(settings.timeOfYear, scenery.file.points[0][1]),
+    });
     const { heard } = this.world;
     this.sound = new RideSound(new AudioContext(), settings.volumes, heard.weather, settings.loudness, heard.birds);
     this.voice = new Voice(settings.voice, settings.loudness, (talking) => { this.sound.talking = talking; });

@@ -16,10 +16,12 @@ export interface Conditions {
 export const CALM: Conditions = { wind: 0, from: 270, temp: 15, usedToHeat: false };
 export const WIND_MAX = 15;
 export const TEMP_RANGE = { min: 0, max: 38 };
-export const WINDS = ['North', 'Northeast', 'East', 'Southeast', 'South', 'Southwest', 'West', 'Northwest'].map((name, i) => ({ name, from: i * 45 }));
+export const WINDS = ['North', 'Northeast', 'East', 'Southeast', 'South', 'Southwest', 'West',
+  'Northwest'].map((name, i) => ({ name, from: i * 45 }));
 
 export function cleanConditions(c: Partial<Conditions> | null | undefined): Conditions {
-  const num = (v: unknown, lo: number, hi: number, fallback: number) => (typeof v === 'number' && Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : fallback);
+  const num = (v: unknown, lo: number, hi: number, fallback: number) =>
+    (typeof v === 'number' && Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : fallback);
   return {
     wind: num(c?.wind, 0, WIND_MAX, CALM.wind), from: num(c?.from, 0, 359, CALM.from),
     temp: num(c?.temp, TEMP_RANGE.min, TEMP_RANGE.max, CALM.temp), usedToHeat: c?.usedToHeat === true,

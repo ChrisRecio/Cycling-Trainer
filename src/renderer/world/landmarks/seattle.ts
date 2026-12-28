@@ -19,7 +19,8 @@ export function seattle(site: Site): void {
       const h = site.height(needle);
       for (let k = 0; k < 3; k++) {
         const leg = (r: number, up: number) => v(Math.cos(k * 2.094) * r, h + up, Math.sin(k * 2.094) * r);
-        for (const [r0, a, r1, b] of [[16, -4, 5, 60], [5, 60, 3.6, 113], [3.6, 113, 9, 152]]) solid.beam(leg(r0, a), leg(r1, b), 2.6, WHITE);
+        for (const [r0, a, r1, b] of [[16, -4, 5, 60], [5, 60, 3.6, 113], [3.6, 113, 9, 152]]) solid.beam(leg(r0, a), leg(r1, b),
+          2.6, WHITE);
       }
       solid.turned(0, 0, h, [[2.6, 0], [2.6, 150]], WHITE, 8);
       solid.turned(0, 0, h + 148, [[5, 0], [18, 5], [21, 7], [21, 8.5], [14, 10], [12, 14], [3, 17], [1, 22], [0.3, 36]], WHITE, 28);

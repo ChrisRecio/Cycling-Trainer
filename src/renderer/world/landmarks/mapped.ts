@@ -13,7 +13,8 @@ export function city(site: Site, list: number[][]): void {
     const id = `${Math.floor(outline[0][0] / 2500)},${Math.floor(outline[0][1] / 2500)}`;
     blocks.set(id, [...blocks.get(id) ?? [], { outline, tall, k }]);
   });
-  const colours = [paint(0.34, 0.4, 0.42), paint(0.4, 0.39, 0.36), paint(0.22, 0.28, 0.32), paint(0.52, 0.5, 0.46), paint(0.28, 0.33, 0.34), paint(0.36, 0.27, 0.22)];
+  const colours = [paint(0.34, 0.4, 0.42), paint(0.4, 0.39, 0.36), paint(0.22, 0.28, 0.32), paint(0.52, 0.5, 0.46),
+    paint(0.28, 0.33, 0.34), paint(0.36, 0.27, 0.22)];
   for (const block of blocks.values()) {
     const origin = block[0].outline[0];
     site.place(origin, 12000, ({ walls, local }) => {
@@ -34,16 +35,20 @@ export function city(site: Site, list: number[][]): void {
 
 /** The painted houses of a ski village. */
 export function resort(site: Site, list: number[][]): void {
-  const houses = list.map(([tall, ...rest]) => ({ tall, outline: site.local(rest) })).filter((h) => site.near(h.outline[0]) && site.ground.sample(...middle(h.outline)).roadDistance > 14);
+  const houses = list.map(([tall, ...rest]) => ({ tall, outline: site.local(rest) })).filter((h) => site.near(h.outline[0])
+    && site.ground.sample(...middle(h.outline)).roadDistance > 14);
   if (!houses.length) return;
-  const colours = [paint(0.62, 0.42, 0.18), paint(0.6, 0.52, 0.36), paint(0.45, 0.2, 0.14), paint(0.3, 0.38, 0.44), paint(0.62, 0.58, 0.5), paint(0.36, 0.42, 0.3)];
-  const roofs = [paint(0.32, 0.07, 0.05), paint(0.07, 0.17, 0.12), paint(0.09, 0.12, 0.17), paint(0.14, 0.13, 0.13), paint(0.3, 0.12, 0.05)];
+  const colours = [paint(0.62, 0.42, 0.18), paint(0.6, 0.52, 0.36), paint(0.45, 0.2, 0.14), paint(0.3, 0.38, 0.44), paint(0.62, 0.58, 0.5),
+    paint(0.36, 0.42, 0.3)];
+  const roofs = [paint(0.32, 0.07, 0.05), paint(0.07, 0.17, 0.12), paint(0.09, 0.12, 0.17), paint(0.14, 0.13, 0.13),
+    paint(0.3, 0.12, 0.05)];
   site.place(houses[0].outline[0], 6000, ({ walls, local }) => {
     houses.forEach(({ tall, outline }, k) => {
       const [low, high] = site.under(outline);
       site.ground.clear(middle(outline), Math.sqrt(area(outline)) * 0.75 + 4);
       const eaves = Math.max(5, tall * 0.78);
-      walls.prism(outline.map(local), low - 5, high + eaves, colours[k % colours.length], { panes: 0.62, roof: roofs[Math.floor(hash(k, 8) * roofs.length)], rise: Math.min(6, 2.5 + tall * 0.3), run: 5.5 });
+      walls.prism(outline.map(local), low - 5, high + eaves, colours[k % colours.length],
+        { panes: 0.62, roof: roofs[Math.floor(hash(k, 8) * roofs.length)], rise: Math.min(6, 2.5 + tall * 0.3), run: 5.5 });
     });
   });
 }
@@ -64,7 +69,8 @@ export function lift(site: Site, line: Point[], gondola: boolean): void {
     }
   }
   // The cable cannot dip and jump with every hollow.
-  for (let r = 0; r < 2; r++) for (let i = 1; i < spots.length - 1; i++) spots[i].h = Math.max(spots[i].h, (spots[i - 1].h + spots[i + 1].h) / 2 - 1.5);
+  for (let r = 0; r < 2; r++) for (let i = 1; i < spots.length - 1; i++) spots[i].h = Math.max(spots[i].h,
+    (spots[i - 1].h + spots[i + 1].h) / 2 - 1.5);
   const origin = line[0];
   const cable: number[] = [];
   const wide = gondola ? 3 : 2.3;
@@ -87,7 +93,8 @@ export function lift(site: Site, line: Point[], gondola: boolean): void {
         const gap = gondola ? 60 : 26;
         for (let d = gap / 2; d < long; d += gap) {
           const f = d / long;
-          const [cx, cy, ch] = [px + (x - px) * f + across[0] * s, py + (y - py) * f + across[1] * s, spots[i - 1].h + (h - spots[i - 1].h) * f];
+          const [cx, cy, ch] = [px + (x - px) * f + across[0] * s, py + (y - py) * f + across[1] * s,
+            spots[i - 1].h + (h - spots[i - 1].h) * f];
           solid.beam(v(cx, ch, cy), v(cx, ch - 2, cy), 0.1, STEEL);
           if (gondola) solid.box(cx, cy, ch - 4, ch - 2, 2, 1.7, turn, hash(i, d) < 0.5 ? RED : WHITE);
           else {

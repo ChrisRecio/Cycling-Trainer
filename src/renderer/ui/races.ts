@@ -22,7 +22,8 @@ export interface RacesHost {
   confirm(text: string, label: string, act: () => Promise<void>, keep?: string): void;
 }
 
-const record = (behind: number, ahead: number) => (behind === ahead ? `Level at ${behind}` : behind > ahead ? `You lead ${behind} to ${ahead}` : `They lead ${ahead} to ${behind}`);
+const record = (behind: number, ahead: number) =>
+  (behind === ahead ? `Level at ${behind}` : behind > ahead ? `You lead ${behind} to ${ahead}` : `They lead ${ahead} to ${behind}`);
 
 /** The Races tab: a season of races, and the riders you meet in them. */
 export class RacesTab {
@@ -41,20 +42,24 @@ export class RacesTab {
     const begin = async () => {
       const { host } = this;
       const now = new Date();
-      await host.saveSeason(newSeason(host.courses(), (c) => host.lapSeconds(c), this.length, this.level, Math.min(RIVALS.length, host.riders()), host.rides(), now.getTime(), now));
+      await host.saveSeason(newSeason(host.courses(), (c) => host.lapSeconds(c), this.length, this.level,
+        Math.min(RIVALS.length, host.riders()), host.rides(), now.getTime(), now));
       host.redraw();
     };
     return h('section', { class: 'panel' },
       h('h2', {}, old ? 'Start a new season' : 'Race a season'),
       h('p', {}, 'Six races on different routes, always against the same riders. The standings add up everyone\'s time.'),
       h('div', { class: 'options' },
-        h('label', {}, 'Field', h('select', { onChange: (e: Event) => { this.level = (e.target as HTMLSelectElement).value as RaceLevel; } },
+        h('label', {}, 'Field',
+          h('select', { onChange: (e: Event) => { this.level = (e.target as HTMLSelectElement).value as RaceLevel; } },
           ...RACE_LEVELS.map((l) => h('option', { value: l.id, selected: l.id === this.level }, l.name)))),
-        h('label', {}, 'Length', h('select', { onChange: (e: Event) => { this.length = (e.target as HTMLSelectElement).value as SeasonLength; } },
+        h('label', {}, 'Length',
+          h('select', { onChange: (e: Event) => { this.length = (e.target as HTMLSelectElement).value as SeasonLength; } },
           ...SEASON_LENGTHS.map((l) => h('option', { value: l.id, selected: l.id === this.length }, l.name))))),
       h('button', {
         class: old ? '' : 'primary',
-        onClick: () => (running ? this.host.confirm('Start a new season? This one stops here. Its rides stay under Past rides.', 'Start a new season', begin) : void begin()),
+        onClick: () => (running ? this.host.confirm('Start a new season? This one stops here. Its rides stay under Past rides.',
+          'Start a new season', begin) : void begin()),
       }, old ? 'Start a new season' : 'Start the season'));
   }
 
@@ -70,24 +75,29 @@ export class RacesTab {
     const c = next < 0 ? undefined : course(next);
     const stage = season.stages[next];
     return h('section', { class: 'panel season' },
-      h('h2', {}, next < 0 ? `Season finished: you are ${fmt.place(you)} of ${table.length}` : `Race ${next + 1} of ${season.stages.length}: ${stage.courseName}`),
-      c ? h('p', {}, `${fmt.distU(c.lapLength * stage.laps)}${stage.laps > 1 ? ` in ${stage.laps} laps` : ''}, ${fmt.height(c.gainPerLap * stage.laps)} of climbing. ${RACE_LEVELS.find((l) => l.id === season.level)!.name}, ${season.riders.length} riders.`) : null,
+      h('h2', {}, next < 0 ? `Season finished: you are ${fmt.place(you)} of ${table.length}`
+        : `Race ${next + 1} of ${season.stages.length}: ${stage.courseName}`),
+      c ? h('p', {}, `${fmt.distU(c.lapLength * stage.laps)}${stage.laps > 1 ? ` in ${stage.laps} laps`
+        : ''}, ${fmt.height(c.gainPerLap * stage.laps)} of climbing. ${RACE_LEVELS.find((l) => l.id === season.level)!.name}, ${season.riders.length} riders.`) : null,
       c ? h('div', { class: 'row' },
         h('button', { class: 'primary large', disabled: !host.trainerReady(), onClick: () => host.start(next, false) }, 'Race'),
         h('button', { onClick: () => host.start(next, true) }, 'Try without a trainer'),
         host.trainerHint()) : null,
-      next >= 0 ? h('p', { class: 'small' }, 'The first time you finish a race counts. A race you stop early, or try without a trainer, does not.') : null,
+      next >= 0 ? h('p', { class: 'small' },
+        'The first time you finish a race counts. A race you stop early, or try without a trainer, does not.') : null,
       h('div', { class: 'season-tables' },
         h('div', {}, h('h3', {}, 'Races'), h('table', {}, h('tbody', {}, ...season.stages.map((s, i) => {
           const r = results[i];
-          return h('tr', { class: i === next ? 'gold' : '' }, h('td', {}, String(i + 1)), h('td', {}, s.courseName, s.laps > 1 ? `, ${s.laps} laps` : ''),
+          return h('tr', { class: i === next ? 'gold' : '' }, h('td', {}, String(i + 1)),
+            h('td', {}, s.courseName, s.laps > 1 ? `, ${s.laps} laps` : ''),
             h('td', {}, r ? `${fmt.place(r.place)} of ${r.of}` : i === next ? 'Next' : ''),
             h('td', {}, r ? h('button', { onClick: () => host.openRide(r.rideId) }, 'Results') : null));
         })))),
         done ? h('div', {}, h('h3', {}, `Standings after ${done === 1 ? '1 race' : `${done} races`}`), h('table', {},
           h('thead', {}, h('tr', {}, ...['', 'Rider', 'Total time', 'Behind', 'Wins'].map((t) => h('th', {}, t)))),
           h('tbody', {}, ...table.map((r, i) => h('tr', { class: r.you ? 'gold' : '' }, h('td', {}, fmt.place(i + 1)), h('td', {}, r.name),
-            h('td', {}, fmt.time(r.seconds)), h('td', {}, i ? fmt.gap(r.seconds - table[0].seconds) : ''), h('td', {}, r.wins ? String(r.wins) : '')))))) : null));
+            h('td', {}, fmt.time(r.seconds)), h('td', {}, i ? fmt.gap(r.seconds - table[0].seconds) : ''),
+              h('td', {}, r.wins ? String(r.wins) : '')))))) : null));
   }
 
   private rivalsView(): HTMLElement {

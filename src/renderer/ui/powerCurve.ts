@@ -20,16 +20,19 @@ export function curveChart(lines: CurveLine[]): HTMLElement {
 
   const cursor = svg('line', { class: 'cursor', y1: 0, y2: H });
   const grid = Array.from({ length: top / step }, (_, i) => (i + 1) * step);
-  const chart = svg('svg', { viewBox: `0 0 ${W} ${H}`, preserveAspectRatio: 'none', role: 'img', 'aria-label': `Best power by length of time: ${lines.map((l) => l.name).join(', ')}` },
+  const chart = svg('svg', { viewBox: `0 0 ${W} ${H}`, preserveAspectRatio: 'none', role: 'img',
+    'aria-label': `Best power by length of time: ${lines.map((l) => l.name).join(', ')}` },
     ...grid.map((w) => svg('line', { class: 'base', x1: 0, x2: W, y1: y(w), y2: y(w) })),
-    ...lines.map((l) => svg('polyline', { class: l.kind, points: l.watts.map((w, i) => `${(across(CURVE_SECONDS[i]) * W).toFixed(1)},${y(w).toFixed(1)}`).join(' ') })), cursor);
+    ...lines.map((l) => svg('polyline', { class: l.kind,
+      points: l.watts.map((w, i) => `${(across(CURVE_SECONDS[i]) * W).toFixed(1)},${y(w).toFixed(1)}`).join(' ') })), cursor);
 
   const read = h('div', { class: 'legend' });
   const show = (i: number) => {
     const x = String(across(CURVE_SECONDS[i]) * W);
     cursor.setAttribute('x1', x);
     cursor.setAttribute('x2', x);
-    read.replaceChildren(...lines.map((l) => h('span', { class: l.kind }, `${l.name} ${l.watts[i] === undefined ? '--' : `${l.watts[i]} W`}`)),
+    read.replaceChildren(...lines.map((l) => h('span', { class: l.kind },
+      `${l.name} ${l.watts[i] === undefined ? '--' : `${l.watts[i]} W`}`)),
       h('span', {}, `over ${length(CURVE_SECONDS[i])}`));
   };
   const usual = Math.min(count - 1, CURVE_SECONDS.indexOf(300));
@@ -44,7 +47,8 @@ export function curveChart(lines: CurveLine[]): HTMLElement {
   show(usual);
   return h('div', { class: 'trend curve' }, read,
     h('div', { class: 'plot' }, chart, ...grid.map((w) => h('span', { class: 'level', style: `top:${(y(w) / H) * 100}%` }, `${w} W`))),
-    h('div', { class: 'marks' }, ...MARKS.filter((s) => across(s) <= 1).map((s) => h('span', { style: `left:${across(s) * 100}%; transform:translateX(${s === 1 ? 0 : across(s) > 0.97 ? -100 : -50}%)` }, length(s)))));
+    h('div', { class: 'marks' }, ...MARKS.filter((s) => across(s) <= 1).map((s) =>
+      h('span', { style: `left:${across(s) * 100}%; transform:translateX(${s === 1 ? 0 : across(s) > 0.97 ? -100 : -50}%)` }, length(s)))));
 }
 
 /** The ride's curve against the six weeks before it. */
@@ -59,6 +63,7 @@ export function rideCurve(ride: Ride, rides: HistoryRide[]): HTMLElement | null 
   return h('div', { class: 'power-curve' },
     h('div', { class: 'curve-head' }, h('strong', {}, 'Power curve'),
       h('span', {}, beaten.length ? `Your best in six weeks for ${beaten.map(length).join(', ').replace(/, ([^,]*)$/, ' and $1')}` : '')),
-    curveChart([...(before.length ? [{ name: 'Six weeks before', kind: 'before' as const, watts: before }] : []), { name: 'This ride', kind: 'ride', watts: curve }]),
+    curveChart([...(before.length ? [{ name: 'Six weeks before', kind: 'before' as const, watts: before }] : []),
+      { name: 'This ride', kind: 'ride', watts: curve }]),
     h('p', { class: 'small' }, 'The highest average power you held for each length of time.'));
 }

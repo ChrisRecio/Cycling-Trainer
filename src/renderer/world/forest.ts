@@ -25,7 +25,8 @@ interface Model extends Kind {
 }
 export interface Tree { x: number; y: number; z: number; kind: number; scale: number; tall: number; turn: number; tint: number; seed: number }
 
-export interface ForestAssets { models: Model[]; leaves: THREE.Texture; bark: Record<string, THREE.Texture>; barkN: Record<string, THREE.Texture> }
+export interface ForestAssets { models: Model[]; leaves: THREE.Texture; bark: Record<string, THREE.Texture>; barkN: Record<string,
+  THREE.Texture> }
 
 export async function loadForest(texture: (name: string, color: boolean) => Promise<THREE.Texture>): Promise<ForestAssets> {
   const names = ['oak', 'pine', 'birch'];
@@ -52,7 +53,8 @@ export async function loadForest(texture: (name: string, color: boolean) => Prom
       g.setIndex(new THREE.BufferAttribute(at('index'), 1));
       return g;
     };
-    return { ...k, wood: { near: wood(k.group === 'bush' ? 'far' : 'near'), far: wood('far') }, leaves: { near: leaf('near'), far: leaf('far') } };
+    return { ...k, wood: { near: wood(k.group === 'bush' ? 'far' : 'near'), far: wood('far') },
+      leaves: { near: leaf('near'), far: leaf('far') } };
   });
   const by = (list: THREE.Texture[]) => Object.fromEntries(names.map((n, i) => [n, list[i]]));
   return { models, leaves, bark: by(bark), barkN: by(barkN) };
@@ -99,14 +101,16 @@ export class Forest {
   private readonly time = { value: 0 };
   private slice = -1;
 
-  constructor(private readonly a: ForestAssets, private readonly ground: Ground, private readonly conifers: number, renderer: THREE.WebGLRenderer) {
+  constructor(private readonly a: ForestAssets, private readonly ground: Ground, private readonly conifers: number,
+    renderer: THREE.WebGLRenderer) {
     const bark: Record<string, Record<string, THREE.Material>> = { near: {}, far: {} };
     for (const n of Object.keys(a.bark)) {
       a.bark[n].wrapS = a.bark[n].wrapT = a.barkN[n].wrapS = a.barkN[n].wrapT = THREE.RepeatWrapping;
       bark.near[n] = this.barkMaterial(n, 0, this.twigs);
       bark.far[n] = this.barkMaterial(n, this.twigs, MIDDLE);
     }
-    const leaf = (level: 'near' | 'far', m: Model, veil = false) => leaves[`${level}${veil || (look.leaves === 'turned' && m.group !== 'conifer')}${veil}`]
+    const leaf = (level: 'near' | 'far', m: Model, veil = false) =>
+      leaves[`${level}${veil || (look.leaves === 'turned' && m.group !== 'conifer')}${veil}`]
       ??= level === 'near' ? this.leafMaterial(0, NEAR, m, veil) : this.leafMaterial(NEAR, MIDDLE, m, veil);
     const leaves: Record<string, THREE.Material> = {};
     for (const m of a.models) {
@@ -134,7 +138,8 @@ export class Forest {
           return im;
         };
         const l = make(m.leaves[level], leaf(level, m));
-        return { wood: make(m.wood[level], bark[level][m.bark]), leaves: l, veil: make(m.leaves[level], leaf(level, m, true), l), count: size };
+        return { wood: make(m.wood[level], bark[level][m.bark]), leaves: l, veil: make(m.leaves[level], leaf(level, m, true), l),
+          count: size };
       };
       this.pools.push({ near: pool('near', 90), far: pool('far', 420) });
     }
@@ -145,7 +150,8 @@ export class Forest {
   tick(seconds: number): void { this.time.value = seconds; }
 
   private barkMaterial(name: string, from: number, to: number): THREE.Material {
-    const m = new THREE.MeshStandardMaterial({ map: this.a.bark[name], normalMap: from ? null : this.a.barkN[name], roughness: 0.95, color: name === 'birch' ? 0xffffff : 0xb5aaa0 });
+    const m = new THREE.MeshStandardMaterial({ map: this.a.bark[name], normalMap: from ? null : this.a.barkN[name], roughness: 0.95,
+      color: name === 'birch' ? 0xffffff : 0xb5aaa0 });
     m.onBeforeCompile = (s) => {
       s.uniforms.time = this.time;
       s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying float vAway; uniform float time;')
@@ -165,16 +171,20 @@ export class Forest {
    */
   private leafMaterial(from: number, to: number, of: Model, veil: boolean): THREE.Material {
     const turned = look.leaves === 'turned' && of.group !== 'conifer';
-    const m = new THREE.MeshStandardMaterial({ map: this.a.leaves, alphaTest: 0.42, alphaToCoverage: true, roughness: 0.68, side: THREE.DoubleSide,
-      ...(veil ? { colorWrite: false } : { depthWrite: false, polygonOffset: true, polygonOffsetUnits: -2 }) }); // a hair closer, so it never loses to its own veil
+    const m = new THREE.MeshStandardMaterial({ map: this.a.leaves, alphaTest: 0.42, alphaToCoverage: true, roughness: 0.68,
+      side: THREE.DoubleSide,
+      // a hair closer, so it never loses to its own veil
+      ...(veil ? { colorWrite: false } : { depthWrite: false, polygonOffset: true, polygonOffsetUnits: -2 }) });
     m.onBeforeCompile = (s) => {
       s.uniforms.time = this.time;
-      s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute float shade; varying float vShade; varying float vAway; uniform float time;')
+      s.vertexShader = s.vertexShader.replace('#include <common>',
+        '#include <common>\nattribute float shade; varying float vShade; varying float vAway; uniform float time;')
         .replace('#include <begin_vertex>', `#include <begin_vertex>\n${FADE_VERTEX}\n${SWAY}
           vShade = shade;
           transformed += 0.022 * sin(time * vec3(3.1, 2.7, 3.7) + position.zxy * 5.0 + stand.x) * shade;
           ${skip(from, to)}`);
-      s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vShade; varying float vAway; float leafLight;')
+      s.fragmentShader = s.fragmentShader.replace('#include <common>',
+        '#include <common>\nvarying float vShade; varying float vAway; float leafLight;')
         .replace('#include <clipping_planes_fragment>', fadeFragment(from, to))
         .replace('#include <map_fragment>', `#include <map_fragment>
           leafLight = vShade;
@@ -183,12 +193,14 @@ export class Forest {
           vec2 texel = fwidth(vMapUv) * 2048.0;
           diffuseColor.a *= 1.0 + 0.32 * max(0.0, log2(max(texel.x, texel.y)));`)
         // Every card is lit as part of the crown, whichever way it faces.
-        .replace('#include <normal_fragment_begin>', 'vec3 normal = normalize(vNormal); vec3 nonPerturbedNormal = normal; float faceDirection = 1.0;')
+        .replace('#include <normal_fragment_begin>',
+          'vec3 normal = normalize(vNormal); vec3 nonPerturbedNormal = normal; float faceDirection = 1.0;')
         .replace('#include <aomap_fragment>', `reflectedLight.indirectDiffuse *= vShade; reflectedLight.indirectSpecular *= 0.35 * vShade;
           reflectedLight.directDiffuse *= 0.45 + 0.55 * vShade; reflectedLight.directSpecular *= 0.45;`)
         .replace('#include <opaque_fragment>', `${glow(0.85)}\n#include <opaque_fragment>`);
       // The veil needs the outline of the leaf and nothing after it.
-      if (veil) s.fragmentShader = s.fragmentShader.replace(/(#include <alphatest_fragment>)[^]*$/, '$1\n  gl_FragColor = diffuseColor;\n}');
+      if (veil) s.fragmentShader = s.fragmentShader.replace(/(#include <alphatest_fragment>)[^]*$/,
+        '$1\n  gl_FragColor = diffuseColor;\n}');
     };
     m.defines = { ...m.defines, DAPPLED: '' };
     m.customProgramCacheKey = () => `leaf${from}${turned}${veil}`;
@@ -202,7 +214,8 @@ export class Forest {
   private pictureMaterial(renderer: THREE.WebGLRenderer): THREE.MeshStandardMaterial {
     const rows = this.a.models.length;
     const target = () => {
-      const t = new THREE.WebGLRenderTarget(CELL * VIEWS, CELL * rows, { samples: 4, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, anisotropy: 4 });
+      const t = new THREE.WebGLRenderTarget(CELL * VIEWS, CELL * rows,
+        { samples: 4, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, anisotropy: 4 });
       this.targets.push(t);
       return t;
     };
@@ -223,12 +236,14 @@ export class Forest {
     const scene = new THREE.Scene();
     const holder = new THREE.Group();
     scene.add(holder);
-    const before = { target: renderer.getRenderTarget(), auto: renderer.autoClear, color: renderer.getClearColor(new THREE.Color()), alpha: renderer.getClearAlpha() };
+    const before = { target: renderer.getRenderTarget(), auto: renderer.autoClear, color: renderer.getClearColor(new THREE.Color()),
+      alpha: renderer.getClearAlpha() };
     renderer.autoClear = false;
     for (const mode of ['color', 'normal'] as const) {
       const t = mode === 'color' ? color : normal;
       renderer.setRenderTarget(t);
-      renderer.setClearColor(mode === 'color' ? new THREE.Color().setRGB(0.27, 0.33, 0.17, THREE.LinearSRGBColorSpace) : new THREE.Color().setRGB(0.5, 0.5, 0.6, THREE.LinearSRGBColorSpace), 0);
+      renderer.setClearColor(mode === 'color' ? new THREE.Color().setRGB(0.27, 0.33, 0.17, THREE.LinearSRGBColorSpace)
+        : new THREE.Color().setRGB(0.5, 0.5, 0.6, THREE.LinearSRGBColorSpace), 0);
       renderer.clear();
       this.a.models.forEach((m, row) => {
         const mats = [shoot(this.a.bark[m.bark], mode, true), shoot(this.a.leaves, mode, false)];
@@ -280,7 +295,8 @@ export class Forest {
           vTurn = spot.w;
           vCell = vec2((column + 0.008 + (position.x + 0.5) * 0.984) / ${VIEWS.toFixed(1)}, (form.z + 0.004 + position.y * 0.985) / ${rows.toFixed(1)});`);
       s.fragmentShader = s.fragmentShader
-        .replace('#include <common>', '#include <common>\nuniform sampler2D tColor, tNormal; varying vec2 vCell; varying float vTurn; varying float vAway; varying vec4 vHue; float leafLight;')
+        .replace('#include <common>',
+          '#include <common>\nuniform sampler2D tColor, tNormal; varying vec2 vCell; varying float vTurn; varying float vAway; varying vec4 vHue; float leafLight;')
         .replace('#include <clipping_planes_fragment>', `${DITHER}
           if (dither >= smoothstep(${(MIDDLE - BLEND).toFixed(1)}, ${MIDDLE.toFixed(1)}, vAway)) discard;`)
         .replace('#include <map_fragment>', `

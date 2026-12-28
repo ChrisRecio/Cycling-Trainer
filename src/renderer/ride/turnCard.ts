@@ -44,7 +44,8 @@ export class TurnCard {
     this.el.hidden = !junction;
     if (!junction) { this.shown = ''; return; }
     const { ways, picked, final } = junction;
-    this.text.textContent = final ? `${GOING[ways[picked].side]} onto ${ways[picked].name}` : `Junction in ${fmt.near(junction.distance)}. Choose with ← →`;
+    this.text.textContent = final ? `${GOING[ways[picked].side]} onto ${ways[picked].name}`
+      : `Junction in ${fmt.near(junction.distance)}. Choose with ← →`;
     // Replaced only when something changes, so a click is not lost.
     const show = JSON.stringify([ways.map((w) => [w.edge, w.dir]), picked, final]);
     if (show === this.shown) return;
@@ -59,7 +60,8 @@ export class TurnCard {
 
 /** The arrow points the way a road leaves the junction, with the road you come from at the bottom. */
 const wayText = (w: Way): (HTMLElement | null)[] => [
-  h('i', { class: 'way-arrow', style: `transform: rotate(${Math.round((-w.angle * 180) / Math.PI)}deg)`, 'aria-label': SIDES[w.side] }, '↑'),
+  h('i', { class: 'way-arrow', style: `transform: rotate(${Math.round((-w.angle * 180) / Math.PI)}deg)`,
+    'aria-label': SIDES[w.side] }, '↑'),
   h('strong', {}, w.name),
   w.towards ? h('span', { class: 'towards' }, `towards ${w.towards}`) : null,
   h('span', {}, `${w.deadEnd ? 'Dead end after' : 'Next junction:'} ${fmt.distU(w.length)}`),

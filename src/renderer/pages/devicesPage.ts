@@ -61,7 +61,8 @@ export class DevicesPage implements Page {
       h('p', { class: `status ${devices.link[kind]}` },
         saved ? `${saved.name} over ${saved.via === 'ant' ? 'ANT+' : 'Bluetooth'}. ${linkText(this.app, kind)}.` : 'Nothing chosen yet.'),
       saved ? h('div', { class: 'row' },
-        saved.via === 'ble' && devices.link[kind] !== 'live' ? h('button', { class: 'primary', onClick: () => void this.pairBle(kind) }, 'Connect') : null,
+        saved.via === 'ble' && devices.link[kind] !== 'live'
+          ? h('button', { class: 'primary', onClick: () => void this.pairBle(kind) }, 'Connect') : null,
         h('button', { onClick: forget }, 'Forget')) : null,
       h('ul', { class: 'found' }, ...found.map((d) => h('li', {}, h('span', {}, `${d.name} (ANT+)`),
         h('button', { onClick: () => void this.use(kind, d) }, 'Use this one')))),
@@ -110,7 +111,8 @@ export class DevicesPage implements Page {
       await this.use(kind, await devices.connectBle(kind, () => this.picked));
     } catch (e) {
       const { name, message } = e as Error;
-      this.bleNote = name === 'NotFoundError' ? 'No Bluetooth device was chosen. Check that Bluetooth is on and that no other app is using the device.'
+      this.bleNote = name === 'NotFoundError'
+        ? 'No Bluetooth device was chosen. Check that Bluetooth is on and that no other app is using the device.'
         : `Could not connect over Bluetooth: ${message}`;
     }
     this.blePicking = null;

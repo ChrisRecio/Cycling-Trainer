@@ -70,7 +70,8 @@ function stepText(run: WorkoutRun): HTMLElement[] {
     h('div', { class: 'now' }, h('b', {}, target === null ? 'Free' : `${target} W`), h('b', {}, fmt.time(Math.ceil(run.remaining)))),
     h('div', { class: 'average' }, h('span', {}, 'Average this step'),
       h('b', { class: verdict }, average === null ? '--' : `${Math.round(average)} W`)),
-    ...(previous ? [h('div', { class: 'average last' }, h('span', {}, `Last: ${previous.label}`), h('span', {}, `${Math.round(previous.average)} W`))] : []),
+    ...(previous ? [h('div', { class: 'average last' }, h('span', {}, `Last: ${previous.label}`),
+      h('span', {}, `${Math.round(previous.average)} W`))] : []),
     h('span', {}, whatNext(run, next)),
   ];
 }

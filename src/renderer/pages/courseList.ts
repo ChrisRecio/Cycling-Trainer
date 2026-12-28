@@ -28,7 +28,8 @@ export class CourseList {
     ];
     const shown = groups.filter(([, list]) => list.length)
       .map(([title, list]) => ({ title: h('h3', {}, title), items: list.map((x) => ({ x, el: this.item(x, x === chosen) })) }));
-    const none = h('p', { class: 'small', role: 'status' }, 'No route fits. ', h('button', { onClick: () => { this.showAll(); app.render(); } }, 'Show all'));
+    const none = h('p', { class: 'small', role: 'status' }, 'No route fits. ',
+      h('button', { onClick: () => { this.showAll(); app.render(); } }, 'Show all'));
     /** Hides what does not fit, without a redraw that would interrupt the typing. */
     const narrow = () => {
       for (const { title, items } of shown) {
@@ -46,8 +47,10 @@ export class CourseList {
             const first = e.key === 'Enter' && shown.flatMap(({ items }) => items).find(({ el }) => !el.hidden);
             if (first) this.open(first.x);
           } }),
-        h('select', { 'aria-label': 'Time for a lap', onChange: (e: Event) => { find.minutes = Number((e.target as HTMLSelectElement).value); narrow(); } },
-          ...LAP_TIMES.map((m) => h('option', { value: m, selected: m === find.minutes }, m ? `Up to ${fmt.about(m * 60)} a lap` : 'Laps of any length')))),
+        h('select', { 'aria-label': 'Time for a lap',
+          onChange: (e: Event) => { find.minutes = Number((e.target as HTMLSelectElement).value); narrow(); } },
+          ...LAP_TIMES.map((m) => h('option', { value: m, selected: m === find.minutes },
+            m ? `Up to ${fmt.about(m * 60)} a lap` : 'Laps of any length')))),
       none,
       ...shown.flatMap(({ title, items }) => [title, ...items.map(({ el }) => el)]),
       h('h3', {}, 'Add a route'),
@@ -57,7 +60,8 @@ export class CourseList {
 
   private fits(x: Course): boolean {
     const { words, minutes } = this.find;
-    return hasWords(`${x.file.name} ${x.file.location}`, words) && (!minutes || x instanceof Roads || lapTime(this.app.settings, x) <= minutes * 60);
+    return hasWords(`${x.file.name} ${x.file.location}`, words)
+      && (!minutes || x instanceof Roads || lapTime(this.app.settings, x) <= minutes * 60);
   }
 
   private open(x: Course): void {
@@ -73,6 +77,7 @@ export class CourseList {
       h('strong', {}, x.file.name),
       x instanceof Roads ? null : h('em', { title: `At ${Math.round(settings.ftp * EASY)} W` }, fmt.about(lapTime(settings, x))),
       h('span', {}, x.file.location),
-      h('span', {}, x instanceof Roads ? roadsText(x) : `${fmt.distU(x.lapLength)}${x.maxLaps > 1 ? ' a lap' : ''}, ${fmt.height(x.gainPerLap)} up`));
+      h('span', {}, x instanceof Roads ? roadsText(x)
+        : `${fmt.distU(x.lapLength)}${x.maxLaps > 1 ? ' a lap' : ''}, ${fmt.height(x.gainPerLap)} up`));
   }
 }

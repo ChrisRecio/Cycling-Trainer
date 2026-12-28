@@ -18,7 +18,8 @@ export interface Standing { name: string; you?: boolean; seconds: number; wins: 
 export interface StageResult { rideId: string; place: number; of: number; winner: string }
 
 /** Six races on different routes, each with the number of laps that comes closest to the wanted time. */
-export function newSeason(courses: readonly Course[], lapSeconds: (c: Course) => number, length: SeasonLength, level: RaceLevel, riders: number, rides: readonly RidesRaced[], seed: number, now = new Date()): Season {
+export function newSeason(courses: readonly Course[], lapSeconds: (c: Course) => number, length: SeasonLength, level: RaceLevel,
+  riders: number, rides: readonly RidesRaced[], seed: number, now = new Date()): Season {
   const rnd = random(seed);
   const { seconds } = SEASON_LENGTHS.find((l) => l.id === length)!;
   const options = courses.filter((c) => c.file.kind && STAGES.includes(c.file.kind)).map((c) => {
@@ -31,7 +32,8 @@ export function newSeason(courses: readonly Course[], lapSeconds: (c: Course) =>
     const i = Math.max(0, options.findIndex((o) => o.c.file.kind === kind));
     return options.splice(i, 1).map(({ c, laps }) => ({ courseId: c.file.id, courseName: c.file.name, laps }));
   });
-  return { id: `season-${now.getTime()}`, startedAt: now.toISOString(), level, riders: startList(riders, rides, seed).map((e) => e.name), stages };
+  return { id: `season-${now.getTime()}`, startedAt: now.toISOString(), level,
+    riders: startList(riders, rides, seed).map((e) => e.name), stages };
 }
 
 export const seasonEntries = (s: Season, rides: readonly RidesRaced[]): Entry[] => {
@@ -49,7 +51,8 @@ export function stageResults(s: Season, rides: readonly RidesRaced[]): (StageRes
 }
 
 function counted(s: Season, rides: readonly RidesRaced[]): (RidesRaced | undefined)[] {
-  const mine = rides.filter((r) => !r.demo && r.race?.season?.id === s.id && r.race.results).sort((a, b) => a.startedAt.localeCompare(b.startedAt));
+  const mine = rides.filter((r) => !r.demo && r.race?.season?.id === s.id
+    && r.race.results).sort((a, b) => a.startedAt.localeCompare(b.startedAt));
   return s.stages.map((_, i) => mine.find((r) => r.race!.season!.stage === i));
 }
 

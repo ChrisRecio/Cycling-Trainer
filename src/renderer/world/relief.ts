@@ -5,7 +5,8 @@ import { hash } from './noise';
  * Bumps and shine for a drawn picture: `normal` tilts the surface where the height changes, and `rough` is how matt it is.
  * `height` and `matt` are read from the picture's red and green, which the drawing function fills in.
  */
-export function relief(w: number, h: number, strength: number, draw: (g: CanvasRenderingContext2D) => void): { normalMap: THREE.Texture; roughnessMap: THREE.Texture } {
+export function relief(w: number, h: number, strength: number,
+  draw: (g: CanvasRenderingContext2D) => void): { normalMap: THREE.Texture; roughnessMap: THREE.Texture } {
   const c = document.createElement('canvas');
   c.width = w;
   c.height = h;

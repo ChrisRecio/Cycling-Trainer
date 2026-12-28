@@ -17,16 +17,20 @@ export interface RouteMapOptions {
 /** A map to draw a route on: every click adds the way to that point. */
 export class RouteMap {
   readonly el: HTMLElement;
-  private readonly canvas = h('canvas', { class: 'draw-map', tabIndex: 0, 'aria-label': 'Map. Click to add a point. Drag or use the arrow keys to move, and plus or minus to zoom.' });
+  private readonly canvas = h('canvas', { class: 'draw-map', tabIndex: 0,
+    'aria-label': 'Map. Click to add a point. Drag or use the arrow keys to move, and plus or minus to zoom.' });
   private readonly profile = h('canvas', { class: 'draw-profile' });
   private readonly figures = h('p', { role: 'status' });
   private readonly problem = h('p', { class: 'status lost', role: 'alert', hidden: true });
   private readonly found = h('div', { class: 'found' });
   private readonly name = h('input', { type: 'text', value: 'My route', maxLength: 80 });
   private readonly roads = h('input', { type: 'checkbox', checked: true });
-  private readonly undo = h('button', { onClick: () => { this.points.pop(); if (this.legs.length) this.legs.pop(); void this.changed(); } }, 'Undo');
+  private readonly undo = h('button',
+    { onClick: () => { this.points.pop(); if (this.legs.length) this.legs.pop(); void this.changed(); } }, 'Undo');
   private readonly home = h('button', { onClick: () => void this.add(this.points[0]) }, 'Close the loop');
-  private readonly back = h('button', { onClick: () => { this.legs.push(this.legs.flat().reverse()); this.points.push(this.points[0]); void this.changed(); } }, 'Same way back');
+  private readonly back = h('button',
+    { onClick: () => { this.legs.push(this.legs.flat().reverse()); this.points.push(this.points[0]); void this.changed(); } },
+    'Same way back');
   private readonly keep = h('button', { class: 'primary', onClick: () => void this.save() }, 'Save route');
   private centre: LonLat;
   private zoom = 13;
@@ -46,17 +50,20 @@ export class RouteMap {
       h('aside', { class: 'panel' },
         h('h2', {}, 'Draw a route'),
         h('p', { class: 'small' }, 'Click the map where you want to start, then click along the way.'),
-        h('form', { class: 'row', onSubmit: (e: Event) => { e.preventDefault(); void this.find(words.value); } }, words, h('button', {}, 'Find')),
+        h('form', { class: 'row', onSubmit: (e: Event) => { e.preventDefault(); void this.find(words.value); } }, words,
+          h('button', {}, 'Find')),
         this.found,
         h('label', { class: 'check' }, this.roads, 'Follow roads'),
         h('div', { class: 'row' }, this.undo, this.home, this.back),
         this.figures, this.problem,
         h('label', {}, 'Name', this.name),
         h('div', { class: 'row' }, this.keep, h('button', { onClick: () => o.onClose() }, 'Cancel')),
-        h('p', { class: 'small' }, 'The map, the roads and the heights come over the internet, so those services see the places you look at. The heights are less exact than on the built-in routes, which were measured by laser.')),
+        h('p', { class: 'small' },
+          'The map, the roads and the heights come over the internet, so those services see the places you look at. The heights are less exact than on the built-in routes, which were measured by laser.')),
       h('div', { class: 'draw-view' },
         h('div', { class: 'draw-frame' }, this.canvas,
-          h('div', { class: 'zoom' }, h('button', { 'aria-label': 'Zoom in', onClick: () => this.zoomBy(1) }, '+'), h('button', { 'aria-label': 'Zoom out', onClick: () => this.zoomBy(-1) }, '−')),
+          h('div', { class: 'zoom' }, h('button', { 'aria-label': 'Zoom in', onClick: () => this.zoomBy(1) }, '+'),
+            h('button', { 'aria-label': 'Zoom out', onClick: () => this.zoomBy(-1) }, '−')),
           h('span', { class: 'credit' }, '© OpenStreetMap contributors')),
         this.profile));
     this.listen();
@@ -210,7 +217,8 @@ export class RouteMap {
       const places = await window.api.findPlace(words);
       const go = (p: Place) => { this.centre = p.at; this.zoom = 14; this.found.replaceChildren(); this.draw(); };
       if (places.length === 1) go(places[0]);
-      else this.found.replaceChildren(...(places.length ? places.map((p) => h('button', { onClick: () => go(p) }, p.name)) : [h('p', {}, 'Nothing was found by that name.')]));
+      else this.found.replaceChildren(...(places.length ? places.map((p) => h('button', { onClick: () => go(p) }, p.name))
+        : [h('p', {}, 'Nothing was found by that name.')]));
     } catch (e) { this.say(e as Error); }
   }
 

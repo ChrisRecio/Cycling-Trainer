@@ -8,13 +8,14 @@ import { Devices } from '../devices';
 import { confirmDelete, notice } from '../ui/dialogs';
 import { h, setUnits } from '../ui/dom';
 import { RacesTab } from '../ui/races';
-import { WorkoutsTab } from '../ui/workouts';
+import { WorkoutsTab } from '../workouts/workouts';
 import type { App, Page, Tab } from './app';
 import { Choice } from './choice';
 import { linkText, toTrainer, trainerHint, trainerReady } from './trainer';
 
 const TABS: [Tab, string][] = [
-  ['ride', 'Ride'], ['races', 'Races'], ['workouts', 'Workouts'], ['devices', 'Trainer and sensors'], ['history', 'Past rides'], ['settings', 'Settings'],
+  ['ride', 'Ride'], ['races', 'Races'], ['workouts', 'Workouts'], ['devices', 'Trainer and sensors'], ['history', 'Past rides'],
+    ['settings', 'Settings'],
 ];
 
 /** What covers the tabs, so that nothing draws them again underneath. */
@@ -156,7 +157,8 @@ export class Shell implements App {
     }, `${name}: ${linkText(this, kind)}`);
     return h('div', { class: 'links' },
       update.state === 'ready'
-        ? h('button', { class: 'chip ready', onClick: () => void window.api.installUpdate() }, `Restart to update to ${update.version}`) : null,
+        ? h('button', { class: 'chip ready', onClick: () => void window.api.installUpdate() },
+          `Restart to update to ${update.version}`) : null,
       chip('trainer', 'Trainer'), chip('heartRate', 'Heart rate'));
   }
 

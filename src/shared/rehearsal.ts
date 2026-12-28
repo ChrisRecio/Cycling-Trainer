@@ -8,7 +8,8 @@ export const FUEL_MAX: Fuel = { carbs: 150, fluid: 1500 };
 const EVERY: Fuel = { carbs: 20 * 60, fluid: 15 * 60 }; // seconds
 
 export function cleanFuel(f: Partial<Fuel> | null | undefined): Fuel {
-  const num = (k: keyof Fuel) => { const v = f?.[k]; return typeof v === 'number' && Number.isFinite(v) ? Math.round(Math.min(FUEL_MAX[k], Math.max(0, v))) : DEFAULT_FUEL[k]; };
+  const num = (k: keyof Fuel) => { const v = f?.[k]; return typeof v === 'number' && Number.isFinite(v)
+    ? Math.round(Math.min(FUEL_MAX[k], Math.max(0, v))) : DEFAULT_FUEL[k]; };
   return { carbs: num('carbs'), fluid: num('fluid') };
 }
 
@@ -69,7 +70,8 @@ function partLength(length: number, unit: number): number {
  * Compares the watts of a ride with the plan it followed, up to the finish. Both are smoothed alike, so the
  * seconds it takes to answer a new target do not count as a mistake. `unit` is a kilometre or a mile in metres.
  */
-export function reviewPacing(ride: Pick<Ride, 'samples' | 'startDistance' | 'finish'> & { pacing?: PacingRecord }, unit: number): PacingReview | null {
+export function reviewPacing(ride: Pick<Ride, 'samples' | 'startDistance' | 'finish'> & { pacing?: PacingRecord },
+  unit: number): PacingReview | null {
   const { samples: s, startDistance: start } = ride;
   const targets = ride.pacing?.targets;
   if (!targets?.length) return null;

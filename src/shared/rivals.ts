@@ -21,11 +21,16 @@ export interface Style {
 }
 
 export const STYLES = [
-  { id: 'climber', name: 'Climber', about: 'Light, and pushes hardest where it is steep.', kg: [52, 62], power: 1.075, air: 0.99, climbs: 1.7, sprint: 1.5, attacks: 2 },
-  { id: 'sprinter', name: 'Sprinter', about: 'Heavy and strong on the flat. Do not take them to the last 300 metres.', kg: [76, 88], power: 0.955, air: 0.985, climbs: 0.6, sprint: 2.5, attacks: 0.5 },
-  { id: 'timeTrialist', name: 'Time trialist', about: 'Low on the bike and steady all day, with no sprint.', kg: [68, 80], power: 0.955, air: 0.945, climbs: 0.6, sprint: 1.5, attacks: 0.5 },
-  { id: 'attacker', name: 'Attacker', about: 'Tries to get away again and again.', kg: [60, 72], power: 1.02, air: 0.995, climbs: 1.2, sprint: 1.8, attacks: 6 },
-  { id: 'allRounder', name: 'All-rounder', about: 'No weak spot, and nothing they are best at.', kg: [62, 76], power: 1.02, air: 0.965, climbs: 1, sprint: 2, attacks: 2 },
+  { id: 'climber', name: 'Climber', about: 'Light, and pushes hardest where it is steep.', kg: [52, 62], power: 1.075, air: 0.99,
+    climbs: 1.7, sprint: 1.5, attacks: 2 },
+  { id: 'sprinter', name: 'Sprinter', about: 'Heavy and strong on the flat. Do not take them to the last 300 metres.', kg: [76, 88],
+    power: 0.955, air: 0.985, climbs: 0.6, sprint: 2.5, attacks: 0.5 },
+  { id: 'timeTrialist', name: 'Time trialist', about: 'Low on the bike and steady all day, with no sprint.', kg: [68, 80], power: 0.955,
+    air: 0.945, climbs: 0.6, sprint: 1.5, attacks: 0.5 },
+  { id: 'attacker', name: 'Attacker', about: 'Tries to get away again and again.', kg: [60, 72], power: 1.02, air: 0.995, climbs: 1.2,
+    sprint: 1.8, attacks: 6 },
+  { id: 'allRounder', name: 'All-rounder', about: 'No weak spot, and nothing they are best at.', kg: [62, 76], power: 1.02, air: 0.965,
+    climbs: 1, sprint: 2, attacks: 2 },
 ] as const satisfies readonly Style[];
 
 export interface Rival {

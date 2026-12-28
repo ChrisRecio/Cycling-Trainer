@@ -68,7 +68,8 @@ export class Playback {
   get numbers(): ReplayNumbers {
     const { samples: s } = this.ride;
     const i = Math.min(this.at, s.t.length - 1); // a sample holds the second before it
-    return { power: s.power[i], hr: s.hr[i], cadence: s.cadence[i], speed: this.speed, grade: this.dir * this.course.gradeAt(this.distance) };
+    return { power: s.power[i], hr: s.hr[i], cadence: s.cadence[i], speed: this.speed,
+      grade: this.dir * this.course.gradeAt(this.distance) };
   }
 
   /** Where the rider is at another moment, for a camera that waits there. */
@@ -114,7 +115,8 @@ export class RaceTracks {
   static of(ride: Ride, course: Course, body: RiderBody, drafting: boolean): RaceTracks | null {
     const { race: setup, ftp, samples } = ride;
     if (!setup || !ftp || (!ride.scene && !setup.results)) return null;
-    const race = new RaceField({ ...setup, course, start: ride.startDistance, finish: finishOf(course, ride.laps ?? course.maxLaps, ride.finishDistance), body, ftp, drafting });
+    const race = new RaceField({ ...setup, course, start: ride.startDistance,
+      finish: finishOf(course, ride.laps ?? course.maxLaps, ride.finishDistance), body, ftp, drafting });
     const seconds = Math.ceil(samples.t.at(-1)!) + 1;
     const d = race.bots.map(() => new Float32Array(seconds + 1));
     const cadence = race.bots.map(() => new Uint8Array(seconds + 1));

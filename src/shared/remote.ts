@@ -1,5 +1,6 @@
 /** What a paired phone may ask of a ride. */
-export const REMOTE_COMMANDS = ['pause', 'resume', 'end', 'harder', 'easier', 'skip', 'minute', 'hold', 'lock', 'camera', 'photo', 'tuck', 'rejoin', 'turn', 'left', 'right'] as const;
+export const REMOTE_COMMANDS = ['pause', 'resume', 'end', 'harder', 'easier', 'skip', 'minute', 'hold', 'lock', 'camera', 'photo', 'tuck',
+  'rejoin', 'turn', 'left', 'right'] as const;
 export type RemoteCommand = (typeof REMOTE_COMMANDS)[number];
 
 /** What the phone shows, ready to print. */

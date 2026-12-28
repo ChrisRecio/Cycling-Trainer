@@ -11,7 +11,8 @@ export class PlanCard {
   private readonly reminders: FuelReminders | null;
   private reminded: { text: string; until: number } | null = null;
 
-  constructor(private readonly o: Pick<RideScreenOptions, 'session' | 'plan' | 'fuel'>, private readonly state: RideState, private readonly say: Feedback) {
+  constructor(private readonly o: Pick<RideScreenOptions, 'session' | 'plan' | 'fuel'>, private readonly state: RideState,
+    private readonly say: Feedback) {
     this.reminders = o.fuel && new FuelReminders(o.fuel, o.session.time);
   }
 
@@ -56,7 +57,8 @@ export class PlanCard {
     const next = plan.next(distance);
     return [
       h('strong', {}, 'Pacing plan'),
-      h('div', { class: 'now' }, h('b', {}, `${plan.target(distance)} W`), h('b', { class: lead < -5 ? '' : 'good' }, `${lead >= 0 ? '+' : '−'}${off}`)),
+      h('div', { class: 'now' }, h('b', {}, `${plan.target(distance)} W`),
+        h('b', { class: lead < -5 ? '' : 'good' }, `${lead >= 0 ? '+' : '−'}${off}`)),
       h('span', {}, `${off} ${lead >= 0 ? 'ahead of' : 'behind'} the plan. Finish in about ${fmt.time(plan.seconds - lead)}`),
       next && next.distance < 3000 ? h('span', {}, `${next.watts} W in ${fmt.near(next.distance)}`) : '',
       this.fuelLine() ?? '',

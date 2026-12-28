@@ -38,7 +38,10 @@ export interface RideSummary {
   avgPower: number;
   avgHr: number;
   finished: boolean;
-  /** The ride up to the finish line, when the rider reached it. What follows is cooling down. Missing in rides saved before version 0.17. */
+  /**
+   * The ride up to the finish line, when the rider reached it. What follows is cooling down. Missing in rides saved
+   * before version 0.17.
+   */
   finish?: { seconds: number; avgPower: number; avgHr: number };
   /** The rider turned around on the way, so times for the whole route do not count. */
   turned?: boolean;
@@ -68,7 +71,8 @@ export interface Ride extends RideSummary {
   efforts: SegmentEffort[];
 }
 
-export type RideHeader = Pick<Ride, 'id' | 'courseId' | 'courseName' | 'startedAt' | 'startDistance' | 'finishDistance' | 'demo' | 'workout' | 'race' | 'pacing' | 'laps' | 'route' | 'ftp' | 'scene'>;
+export type RideHeader = Pick<Ride,
+  'id' | 'courseId' | 'courseName' | 'startedAt' | 'startDistance' | 'finishDistance' | 'demo' | 'workout' | 'race' | 'pacing' | 'laps' | 'route' | 'ftp' | 'scene'>;
 
 export function emptySamples(): RideSamples {
   return { t: [], wall: [], d: [], power: [], hr: [], cadence: [], speed: [] };
@@ -126,7 +130,9 @@ export function summarize(
     distance: ridden(samples.d, header.startDistance).at(-1) ?? 0,
     seconds: n ? samples.t[n - 1] : 0,
     ascent, avgPower: mean(samples.power), avgHr: meanPositive(samples.hr),
-    finished, ...(finished && { finish: { seconds: samples.t[line], avgPower: mean(samples.power.slice(0, race)), avgHr: meanPositive(samples.hr.slice(0, race)) } }),
+    finished, ...(finished
+      && { finish: { seconds: samples.t[line], avgPower: mean(samples.power.slice(0, race)),
+      avgHr: meanPositive(samples.hr.slice(0, race)) } }),
     ...(turned && { turned }), samples, efforts,
   };
 }
@@ -171,14 +177,16 @@ export function leaderboards(
  * Times for the whole route from the start line to the finish, by number of laps, fastest first.
  * Rides of only a part of it do not count.
  */
-export function routeTimes(rides: (RideSummary & { efforts?: unknown })[], course: { id: string; lapLength: number }): Map<number, BoardEntry[]> {
+export function routeTimes(rides: (RideSummary & { efforts?: unknown })[], course: { id: string; lapLength: number }): Map<number,
+  BoardEntry[]> {
   const boards = new Map<number, BoardEntry[]>();
   for (const r of rides) {
     if (r.courseId !== course.id || r.demo || !r.finished || r.turned || r.startDistance > 0 || r.finishDistance) continue;
     const laps = r.finish && r.laps ? r.laps : Math.round(r.distance / course.lapLength);
     if (laps < 1) continue;
     boards.set(laps, [...(boards.get(laps) ?? []), {
-      segmentId: 'route', lap: 0, ...(r.finish ?? { seconds: r.seconds, avgPower: r.avgPower, avgHr: r.avgHr }), rideId: r.id, startedAt: r.startedAt,
+      segmentId: 'route', lap: 0, ...(r.finish ?? { seconds: r.seconds, avgPower: r.avgPower, avgHr: r.avgHr }), rideId: r.id,
+        startedAt: r.startedAt,
     }]);
   }
   for (const b of boards.values()) b.sort((x, y) => x.seconds - y.seconds || x.startedAt.localeCompare(y.startedAt));
@@ -186,7 +194,8 @@ export function routeTimes(rides: (RideSummary & { efforts?: unknown })[], cours
 }
 
 /** Times for the same part of a course, fastest first, whichever lap it was ridden on. */
-export function sectionTimes(rides: (RideSummary & { efforts?: unknown })[], course: Pick<Course, 'lapLength' | 'isLoop'> & { id: string }, { start, finish }: Section): BoardEntry[] {
+export function sectionTimes(rides: (RideSummary & { efforts?: unknown })[], course: Pick<Course, 'lapLength' | 'isLoop'> & { id: string },
+  { start, finish }: Section): BoardEntry[] {
   const L = course.lapLength;
   return rides.flatMap((r) => {
     if (r.courseId !== course.id || r.demo || !r.finish || r.turned || !(r.finishDistance || r.laps)) return [];

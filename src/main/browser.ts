@@ -54,7 +54,8 @@ export class BrowserWindowOutside extends EventEmitter<{ closed: [] }> {
     const b = new BrowserWindowOutside(child);
     try {
       await b.call('Target.setDiscoverTargets', { discover: true });
-      const window = { url, newWindow: true, background: minimized, ...(minimized ? { windowState: 'minimized' } : { width: 560, height: 800 }) };
+      const window = { url, newWindow: true, background: minimized,
+        ...(minimized ? { windowState: 'minimized' } : { width: 560, height: 800 }) };
       b.target = (await b.call('Target.createTarget', window) as { targetId: string }).targetId;
       b.page = (await b.call('Target.attachToTarget', { targetId: b.target, flatten: true }) as { sessionId: string }).sessionId;
       return b;

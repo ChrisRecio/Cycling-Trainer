@@ -8,7 +8,8 @@ import { encodeFit } from '../shared/fit';
 import { cleanProgress, type PlanProgress } from '../shared/plans';
 import { RaceField } from '../shared/race';
 import { asRidden, openCourse, type Stretch } from '../shared/roads';
-import { effortStats, emptySamples, rideTotals, SAMPLE_KEYS, summarize, type Ride, type RideHeader, type RideSamples } from '../shared/rides';
+import { effortStats, emptySamples, rideTotals, SAMPLE_KEYS, summarize, type Ride, type RideHeader,
+  type RideSamples } from '../shared/rides';
 import type { SegmentEffort } from '../shared/segments';
 import { finishOf } from '../shared/session';
 import { cleanSettings } from '../shared/settings';

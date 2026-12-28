@@ -5,7 +5,8 @@ import type { RideSamples } from './rides';
 export const BEST_SECONDS = [5, 60, 300, 1200, 3600] as const;
 /** Lengths of the power curve, seconds: close together where power falls fast. */
 export const CURVE_SECONDS = [
-  1, 2, 3, 5, 7, 10, 15, 20, 30, 45, 60, 90, 120, 180, 240, 300, 420, 600, 900, 1200, 1800, 2700, 3600, 5400, 7200, 10800, 14400, 18000, 21600,
+  1, 2, 3, 5, 7, 10, 15, 20, 30, 45, 60, 90, 120, 180, 240, 300, 420, 600, 900, 1200, 1800, 2700, 3600, 5400, 7200, 10800, 14400,
+    18000, 21600,
 ] as const;
 const BIN = 10; // watts
 
@@ -62,7 +63,8 @@ export function bestCurve(curves: number[][]): number[] {
 /** The best of the six weeks before a moment, not counting try-outs. */
 export function curveBefore(rides: HistoryRide[], before: string): number[] {
   const end = Date.parse(before);
-  return bestCurve(rides.filter((r) => !r.demo && Date.parse(r.startedAt) < end && Date.parse(r.startedAt) >= end - RECENT_DAYS * 86400_000).map((r) => r.stats.curve));
+  return bestCurve(rides.filter((r) => !r.demo && Date.parse(r.startedAt) < end
+    && Date.parse(r.startedAt) >= end - RECENT_DAYS * 86400_000).map((r) => r.stats.curve));
 }
 
 export function rideStats(samples: RideSamples): RideStats {
@@ -84,7 +86,8 @@ export function rideStats(samples: RideSamples): RideStats {
 }
 
 /** Training load of a ride: 100 is an hour as hard as you can hold. */
-export const trainingLoad = (seconds: number, weightedPower: number, ftp: number): number => (seconds / 3600) * (weightedPower / ftp) ** 2 * 100;
+export const trainingLoad = (seconds: number, weightedPower: number, ftp: number): number =>
+  (seconds / 3600) * (weightedPower / ftp) ** 2 * 100;
 
 /** Power zones by share of FTP. The last has no upper end. */
 export const ZONES: { name: string; from: number }[] = [

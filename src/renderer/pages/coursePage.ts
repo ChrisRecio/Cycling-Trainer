@@ -37,7 +37,8 @@ export function coursePage(app: App, c: Course, { list, more }: RideParts): HTML
         ...stretch.fields, ...companyFields(app, !!choice.race),
         pacingField(choice, () => usualEffort(settings, c, choice.partOf(c)), app.render), seasonField(app)),
       choice.pacing
-        ? pacingCard(pacingPlan(app, c, choice.pacing, choice.partOf(c), settings.raceDay), choice, settings, conditionsChanged, app.render) : null,
+        ? pacingCard(pacingPlan(app, c, choice.pacing, choice.partOf(c), settings.raceDay), choice, settings, conditionsChanged,
+          app.render) : null,
       goRow(app),
       c.file.attribution ? h('p', { class: 'small' }, c.file.attribution) : null));
 }
@@ -63,13 +64,15 @@ function courseHead(app: App, c: Course): HTMLElement {
       partly ? bestPart(app, c, part) : bestRoute(app, c, choice.laps)),
     c.file.kind ? null : h('button', {
       class: 'danger',
-      onClick: () => confirmDelete(`Remove "${c.file.name}"? Rides on it stay, but can no longer be raced or exported.`, 'Remove route', remove),
+      onClick: () => confirmDelete(`Remove "${c.file.name}"? Rides on it stay, but can no longer be raced or exported.`,
+        'Remove route', remove),
     }, 'Remove'));
 }
 
 function lapsField(app: App, c: Course): HTMLElement {
   const { choice } = app;
-  return selectField('Laps', Array.from({ length: c.maxLaps }, (_, i) => ({ id: String(i + 1), name: String(i + 1) })), String(choice.laps), (laps) => {
+  return selectField('Laps', Array.from({ length: c.maxLaps }, (_, i) => ({ id: String(i + 1), name: String(i + 1) })),
+    String(choice.laps), (laps) => {
     choice.laps = Number(laps);
     choice.set(c, sectionBetween(choice.start, choice.finish ?? Infinity, c.lapLength * choice.laps));
     app.render();
@@ -112,4 +115,5 @@ function ghostField(app: App, c: Course): HTMLElement {
 }
 
 const raceField = ({ choice, render }: App): HTMLElement =>
-  selectField<RaceLevel | ''>('Race simulated riders', [{ id: '', name: 'No' }, ...RACE_LEVELS], choice.race, (level) => { choice.race = level; render(); });
+  selectField<RaceLevel | ''>('Race simulated riders', [{ id: '', name: 'No' }, ...RACE_LEVELS], choice.race,
+    (level) => { choice.race = level; render(); });
